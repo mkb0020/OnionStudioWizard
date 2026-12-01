@@ -223,17 +223,38 @@ const PLATFORM = {
   },
   style: 'fluted',
 };
-/* PLATFORM COLUMNS (map/platformColumn.png, 800 x 400, 100 PX CELLS = 1 TILE). O SWITCHES BETWEEN THESE AND THE tileTest SLABS ABOVE (REBUILDS THE TEST LEVEL).
-   SOURCE PX: slab = THE TWO-LAYER STONE STRIP (ONE TILE TALL, cells 100 PX WIDE, PICKED AT RANDOM PER TILE; THE TOP OF IT IS THE ONE-WAY SURFACE).
-   capital = LEDGE + CURVE + RINGS UNDER THE SLAB (4 TILES WIDE, CENTRED ON THE COLUMN). shaft = THE 2-TILE-WIDE SHAFT, REPEATED DOWN FROM THE CAPITAL TO THE FLOOR (NO BASE YET).
-   minW = NARROWER PLATFORMS ARE WIDENED TO THIS (TILES) IN THIS MODE SO THE 4-WIDE CAPITAL NEVER STICKS OUT PAST THE SLAB.
-   COLUMNS (CENTRES, TILES FROM THE SLAB'S LEFT EDGE): w <= 5 -> 1 IN THE MIDDLE, w 6-9 -> 2 AT 2 AND w-2, w 10+ -> 3. A PLATFORM CAN SET ITS OWN WITH pcols: [ ... ]. ART ONLY, LIKE THE OLD COLUMNS. */
+/* PLATFORM COLUMNS (map/platformColumn.png, 400 x 400 FOR NOW, 100 PX CELLS = 1 TILE). O SWITCHES BETWEEN THESE AND THE tileTest SLABS ABOVE (REBUILDS THE TEST LEVEL).
+   CELLS ARE [col, row] FROM 0. flip = DRAWN MIRRORED. ADD VARIATIONS BY ADDING CELLS TO THE LISTS (mid / left / right) ONCE THE SHEET GROWS.
+   slab    = ROW 1: THE PLATFORM (ONE TILE TALL, THE TOP OF IT IS THE ONE-WAY SURFACE). mid CELLS PICKED AT RANDOM; THE LEFT CORNER IS MIRRORED FOR THE RIGHT.
+   capital = THE LEFT HALF OF THE COLUMN TOPPER (ROWS 3-4, COLS 1-2: SOURCE RECT 2 x 2 TILES), MIRRORED FOR THE OTHER HALF -> 4 x 2 TILES, CENTRED ON THE COLUMN, RIGHT UNDER THE SLAB.
+   base    = THE RIGHT HALF OF THE COLUMN BASE (ROWS 3-4, COLS 3-4), MIRRORED THE SAME WAY, STANDING ON THE FLOOR.
+   shaft   = ROW 2, COLS 2-3: THE 2-TILE-WIDE, 1-TILE-TALL SHAFT, STACKED BETWEEN THE TOPPER AND THE BASE.
+   A COLUMN SHORTER THAN capital + base (4 TILES) SHARES ITS HEIGHT: THE TOPPER KEEPS ITS TOP ROWS, THE BASE ITS BOTTOM ROWS.
+   minW = NARROWER PLATFORMS ARE WIDENED TO THIS (TILES) IN THIS MODE SO A 4-WIDE TOPPER NEVER STICKS OUT PAST THE SLAB.
+   COLUMNS (CENTRES, TILES FROM THE SLAB'S LEFT EDGE): w <= 5 -> 1 IN THE MIDDLE, WIDER -> 2, ONE NEAR EACH END (CENTRES AT 2 AND w-2). A PLATFORM CAN SET ITS OWN WITH pcols: [ ... ]. ART ONLY, LIKE THE OLD COLUMNS. */
 const PLATFORM_COLS = {
   on: true, src: 'assets/images/map/platformColumn.png', cell: 100,
-  slab: { x: 400, y: 0, cells: 4 },
-  capital: { x: 400, y: 100, w: 400, h: 250 },
-  shaft: { x: 100, y: 0, w: 200, h: 400 },
+  slab: {
+    mid:   [[1, 0], [2, 0], [3, 0]],
+    left:  [{ c: [0, 0] }],
+    right: [{ c: [0, 0], flip: true }],
+  },
+  capital: { x: 0, y: 200, w: 200, h: 200 },
+  base:    { x: 200, y: 200, w: 200, h: 200 },
+  shaft:   { x: 100, y: 100, w: 200, h: 100 },
   minW: 4,
+};
+/* DECOR (map/decor.png, 4 x 2 CELLS OF 100 PX: 0 FERN, 1 MUSHROOMS, 2 SPIKY PLANT, 3 BULB PLANT, 4 GLOW STALKS, 5 SHELF FUNGUS, 6 CRYSTAL, 7 CRYSTAL CLUSTER).
+   SPRINKLED (SEEDED, SO THE SAME EVERY TIME) ON THE GROUND AND ON PLATFORM TOPS, STANDING ON THE SURFACE, KEPT CLEAR OF THE TORCHES.
+   size = DRAWN SIZE OF ONE 100 PX CELL (WORLD PX), scale = RANDOM RANGE ON TOP OF THAT. ground = { every: AVERAGE GAP IN TILES, cluster: MAX PLANTS PER SPOT }. platformChance = CHANCE A PLATFORM GETS ONE.
+   BIOLUMINESCENCE: AFTER THE DARKNESS IS DRAWN, EACH PIECE IS PAINTED AGAIN AT glow.art STRENGTH (SO IT SHOWS THROUGH THE DARK) WITH A SOFT ADDITIVE HALO OF ITS colors[] ENTRY
+   (glow.halo = HALO STRENGTH, glow.radius = HALO SIZE IN CELL SIZES, glow.pulse = HOW MUCH IT BREATHES). on: false = NO DECOR. */
+const DECOR = {
+  on: true, src: 'assets/images/map/decor.png', cell: 100, cols: 4, count: 8,
+  size: 60, scale: [0.8, 1.2], seed: 777,
+  ground: { every: 7, cluster: 3, torchClear: 50 }, platformChance: 0.6,
+  colors: ['#67febd', '#a55aff', '#67febd', '#00ffff', '#00ffff', '#58e84c', '#dc4ce8', '#830cde'],
+  glow: { art: 0.17, halo: 0.1, radius: 1.1, pulse: 0.15 },
 };
 /* THE TEST LEVEL'S PLATFORMS, ALL IN TILES: x = LEFT EDGE (TILES FROM THE LEFT OF THE LEVEL), w = WIDTH, h = SLAB TOP ABOVE THE GROUND.
    OPTIONAL: style = A COLUMN STYLE ABOVE; cols = WHICH TILES GET A COLUMN (0 = LEFT TILE, 0.5 = BETWEEN TILES 0 AND 1...).
@@ -294,8 +315,9 @@ function buildPlatforms() {   // SLABS (ONE-WAY) + THEIR COLUMNS (ART). LOWEST F
   for (const { pd, y } of list) {
     if (PC.on) {   // PLATFORM COLUMNS: RANDOM SLAB CELLS + 2-WIDE COLUMNS (cx = CENTRE, top = UNDER THE SLAB, floor = FIRST SURFACE BELOW)
       const w = Math.max(PC.minW, pd.w | 0), ox = pd.x * C, o = { x: ox, y, w: w * C, h: C, slab: [], pc: [] };
-      for (let i = 0; i < w; i++) o.slab.push(Math.floor(rand() * PC.slab.cells));
-      const at = Array.isArray(pd.pcols) ? pd.pcols : w <= 5 ? [w / 2] : w <= 9 ? [2, w - 2] : [2, w / 2, w - 2];
+      const pick = a => a[Math.floor(rand() * a.length)];
+      for (let i = 0; i < w; i++) o.slab.push(i === 0 ? pick(PC.slab.left) : i === w - 1 ? pick(PC.slab.right) : { c: pick(PC.slab.mid) });
+      const at = Array.isArray(pd.pcols) ? pd.pcols : w <= 5 ? [w / 2] : [2, w - 2];
       for (const c of at) { const cx = ox + c * C, top = y + C, floor = surfaceBelow(cx, top); if (isFinite(floor) && floor > top) o.pc.push({ cx, top, floor }); }
       oneWays.push(o); continue;
     }
@@ -311,6 +333,33 @@ function buildPlatforms() {   // SLABS (ONE-WAY) + THEIR COLUMNS (ART). LOWEST F
     }
     oneWays.push(o);
   }
+}
+let decorItems = [];   // { x, y (SURFACE), i (CELL), s (DRAWN SIZE), flip, phase }
+function buildDecor() {
+  decorItems = []; if (!DECOR.on) return;
+  const D = DECOR, rand = makeRng(D.seed), C = TILE, size = () => D.size * (D.scale[0] + rand() * (D.scale[1] - D.scale[0]));
+  const clear = x => lamps.every(l => Math.abs(l.x - x) > D.ground.torchClear) && walls.every(w => x < w.x - 20 || x > w.x + w.w + 20);
+  const add = (x, y) => { if (clear(x)) decorItems.push({ x, y, i: Math.floor(rand() * D.count), s: size(), flip: rand() < 0.5, phase: rand() * 6.28 }); };
+  for (let x = 3 * C; x < GROUND_W - 3 * C; x += C * D.ground.every * (0.5 + rand())) {   // GROUND: LITTLE CLUSTERS
+    const n = 1 + Math.floor(rand() * D.ground.cluster);
+    for (let j = 0; j < n; j++) add(x + (j - (n - 1) / 2) * D.size * 0.55 + (rand() - 0.5) * 12, GROUND_Y);
+  }
+  for (const o of oneWays) if (rand() < D.platformChance) add(o.x + C * 0.8 + rand() * (o.w - C * 1.6), o.y);   // PLATFORMS: ONE EACH, OFF THE CORNERS
+  decorItems.sort((a, b) => a.s - b.s);   // SMALL ONES BEHIND
+}
+function drawDecor(vl, vr, glowPass) {
+  const im = IMG.decor, D = DECOR; if (!im || !D.on) return;
+  for (const d of decorItems) {
+    if (d.x + d.s < vl || d.x - d.s > vr) continue;
+    const sx = (d.i % D.cols) * D.cell, sy = Math.floor(d.i / D.cols) * D.cell, x = d.x - d.s / 2, y = d.y - d.s + 2;   // CELL BOTTOM ON THE SURFACE (+2 PX TO SIT IN IT)
+    if (glowPass) {
+      const p = 1 + D.glow.pulse * Math.sin(clockT * 1.6 + d.phase), r = d.s * D.glow.radius * p;
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = D.glow.halo * p; ctx.drawImage(lightSprite(D.colors[d.i]), d.x - r, d.y - d.s * 0.45 - r, r * 2, r * 2);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = D.glow.art;
+    }
+    drawCell(im, sx, sy, D.cell, D.cell, x, y, d.s, d.s, d.flip);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 function columnRows(st, hc) {   // SHEET ROWS, TOP TO BOTTOM, FOR A COLUMN hc CELLS TALL
   if (hc >= st.top.length + st.bot.length + 1) return OSWTiles.propRows(st, hc);
@@ -353,7 +402,7 @@ function mapSolids(g, C) {   // MERGE RUNS OF '#' INTO RECTS (ROW RUNS, THEN STA
   return out;
 }
 function loadDefaultLevel() {
-  solids.length = walls.length = oneWays.length = lamps.length = 0; MAP.on = false; MAP.grid = null; buildLevel(); lamps.push(...defaultLamps());
+  solids.length = walls.length = oneWays.length = lamps.length = 0; MAP.on = false; MAP.grid = null; buildLevel(); lamps.push(...defaultLamps()); buildDecor();
   LEVEL_MIN_X = 0; LEVEL_MAX_X = 13500; FALL_Y = GROUND_Y + 300; FLOOR_MAX = GROUND_Y; SPAWN = { x: 100, y: GROUND_Y };
   spawnCritters(); resetWorm();
 }
@@ -422,6 +471,7 @@ async function loadAssets() {
     const tw = sheetTweak(key); if (tw.snapFeet || (tw.snapFrames && tw.snapFrames.length)) measureFootGaps(key, im, sh.frames);
   }
   IMG.spell = await loadImg(SPELL.src); try { IMG.catSpell = await loadImg(CAT_SPELL.src); } catch (e) { console.warn('[play] no cat spell sheet (' + e.message + ')'); } IMG.swoosh = await loadImg(SWOOSH.src); IMG.puff = await loadImg(PUFF.src); IMG.spawn = await loadImg(SPAWN_FX.src); IMG.torch = await loadImg(TORCH.src); IMG.flame = await loadImg(TORCH.flameSrc); IMG.cloakBack = await loadImg(CLOAK.backSrc); IMG.cloakFront = await loadImg(CLOAK.frontSrc);
+  try { IMG.decor = await loadImg(DECOR.src); } catch (e) { console.warn('[play] no decor (' + e.message + ')'); }
   try { IMG.platformCol = await loadImg(PLATFORM_COLS.src); } catch (e) { console.warn('[play] no platform columns, using the tileTest slabs (' + e.message + ')'); PLATFORM_COLS.on = false; }
   IMG.bricks = await loadImg(PLATFORM.src);   // SLABS, COLUMNS + GROUND BRICKS (SAME SHEET AS TILE LAB)
   IMG.column = await loadImg('assets/images/map/column.png');   // CLIMBABLE WALLS
@@ -2205,6 +2255,7 @@ function drawLevel(vl, vr) {
   if (MAP.on) { drawMapLevel(vl, vr); return; }
   drawGround(vl, vr);
   drawPlatforms(vl, vr);
+  drawDecor(vl, vr, false);
   for (const w of walls) { if (w.x > vr || w.x + w.w + COLUMN_FRAME < vl) continue; for (const p of w.pieces) ctx.drawImage(IMG.column, p.frame * COLUMN_SRC, 0, COLUMN_SRC, COLUMN_SRC, w.x - COLUMN_SHAFT_INSET * COLUMN_K, w.y + p.y, COLUMN_FRAME, p.h); }
 }
 function drawGround(vl, vr) {   // BIG BRICKS (GROUND_H SQUARE, PICKED BY POSITION SO THEY NEVER CHANGE) OR A REPEATING IMAGE
@@ -2221,16 +2272,26 @@ function drawGround(vl, vr) {   // BIG BRICKS (GROUND_H SQUARE, PICKED BY POSITI
     ctx.drawImage(im, (t % SC) * T, Math.floor(t / SC) * T, T, T, i * B, GROUND_Y, B, B);
   }
 }
-function drawPlatformCols(vl, vr) {   // PLATFORM COLUMNS MODE: SHAFTS, THEN CAPITALS, THEN THE SLABS ON TOP
-  const PC = PLATFORM_COLS, im = IMG.platformCol, C = PLATFORM.cell, k = C / PC.cell, S = PC.shaft, K = PC.capital, sw = S.w * k, sh = S.h * k, kw = K.w * k, kh = K.h * k;
+function drawCell(im, sx, sy, sw, sh, dx, dy, dw, dh, flip) {   // ONE SOURCE RECT, OPTIONALLY MIRRORED IN PLACE
+  if (!flip) { ctx.drawImage(im, sx, sy, sw, sh, dx, dy, dw, dh); return; }
+  ctx.save(); ctx.translate(dx + dw, dy); ctx.scale(-1, 1); ctx.drawImage(im, sx, sy, sw, sh, 0, 0, dw, dh); ctx.restore();
+}
+function drawPlatformCols(vl, vr) {   // PLATFORM COLUMNS MODE: SHAFTS, BASES, CAPITALS, THEN THE SLABS ON TOP
+  const PC = PLATFORM_COLS, im = IMG.platformCol, C = PLATFORM.cell, k = C / PC.cell, S = PC.shaft, K = PC.capital, B = PC.base, sw = S.w * k, sh = S.h * k;
   const vis = o => o.pc && o.x - C <= vr && o.x + o.w + C >= vl;
   for (const o of oneWays) if (vis(o)) for (const c of o.pc) {
-    ctx.save(); ctx.beginPath(); ctx.rect(c.cx - kw / 2, c.top, kw, c.floor - c.top); ctx.clip();   // NEVER DRAWS PAST THE FLOOR (A SHORT COLUMN JUST CROPS THE CAPITAL)
-    for (let yy = c.top + kh; yy < c.floor; yy += sh) ctx.drawImage(im, S.x, S.y, S.w, S.h, c.cx - sw / 2, yy, sw, sh);
-    ctx.drawImage(im, K.x, K.y, K.w, K.h, c.cx - kw / 2, c.top, kw, kh);
+    const n = Math.max(1, Math.round((c.floor - c.top) / C)), full = K.h / PC.cell + B.h / PC.cell;   // TILES AVAILABLE / WANTED
+    const capRows = n >= full ? K.h / PC.cell : Math.min(K.h / PC.cell, Math.ceil(n / 2)), baseRows = n >= full ? B.h / PC.cell : Math.min(B.h / PC.cell, n - capRows);
+    const capBot = c.top + capRows * C, baseTop = c.floor - baseRows * C, hw = K.w * k;
+    ctx.save(); ctx.beginPath(); ctx.rect(c.cx - hw - 1, c.top, hw * 2 + 2, c.floor - c.top); ctx.clip();
+    for (let yy = capBot; yy < baseTop; yy += sh) ctx.drawImage(im, S.x, S.y, S.w, S.h, c.cx - sw / 2, yy, sw, sh);   // THE BASE COVERS ANY OVERHANG
+    if (baseRows > 0) { const sy = B.y + B.h - baseRows * PC.cell, h = baseRows * PC.cell;   // BOTTOM ROWS OF THE BASE: SOURCE IS THE RIGHT HALF
+      drawCell(im, B.x, sy, B.w, h, c.cx, baseTop, B.w * k, h * k, false); drawCell(im, B.x, sy, B.w, h, c.cx - B.w * k, baseTop, B.w * k, h * k, true); }
+    const ch = capRows * PC.cell;   // TOP ROWS OF THE CAPITAL: SOURCE IS THE LEFT HALF
+    drawCell(im, K.x, K.y, K.w, ch, c.cx - hw, c.top, hw, ch * k, false); drawCell(im, K.x, K.y, K.w, ch, c.cx, c.top, hw, ch * k, true);
     ctx.restore();
   }
-  for (const o of oneWays) if (vis(o)) o.slab.forEach((t, i) => ctx.drawImage(im, PC.slab.x + t * PC.cell, PC.slab.y, PC.cell, PC.cell, o.x + i * C, o.y, C, C));
+  for (const o of oneWays) if (vis(o)) o.slab.forEach((t, i) => drawCell(im, t.c[0] * PC.cell, t.c[1] * PC.cell, PC.cell, PC.cell, o.x + i * C, o.y, C, C, t.flip));
 }
 function drawPlatforms(vl, vr) {   // EVERY COLUMN FIRST, THEN THE SLABS, SO A SLAB ALWAYS SITS IN FRONT OF THE CAPITALS UNDER IT
   if (oneWays.some(o => o.pc)) { if (IMG.platformCol) drawPlatformCols(vl, vr); return; }
@@ -2316,7 +2377,9 @@ function render(alpha) {
     ctx.strokeStyle = '#00ffff'; ctx.strokeRect(x - HIT_W / 2 + .5, y - HIT_H + .5, HIT_W, HIT_H);
     const bc = capeColliders(); if (bc) { ctx.strokeStyle = '#dc4ce8'; for (const c of bc) { ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.stroke(); } }   // CAPE BODY CIRCLES
   }
-  ctx.restore(); drawLighting(x, y, cam.x + shake.x, cam.y + shake.y); drawHud();
+  ctx.restore(); drawLighting(x, y, cam.x + shake.x, cam.y + shake.y);
+  if (lighting.on && !MAP.on) { ctx.save(); ctx.translate(Math.round(W / 2 - cam.x - shake.x), Math.round(H / 2 - cam.y - shake.y)); drawDecor(cam.x - W / 2 - 60, cam.x + W / 2 + 60, true); ctx.restore(); }   // BIOLUMINESCENCE OVER THE DARK
+  drawHud();
 }
 
 /* ---------- LOOP ---------- */
@@ -2447,7 +2510,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { PLATFORM, PLATFORM_COLS, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { PLATFORM, PLATFORM_COLS, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
