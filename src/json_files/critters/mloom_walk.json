@@ -1,0 +1,89 @@
+{
+  "tool": "Critter Rig",
+  "critter": "mloom",
+  "exported": "2026-12-01T12:54:04.261Z",
+  "src": "mloom_walk.png",
+  "frames": 12,
+  "frame": 500,
+  "fps": 8.57,
+  "cycleSeconds": 1.4,
+  "stepPx": 8.06,
+  "anchorX": 310,
+  "facing": "right",
+  "feet": "on the cell bottom",
+  "play": "walk: { src: 'mloom_walk.png', frames: 12, fps: 8.57 },   // and set stepPx: 8.06, anchorX: 310 on the mloom entry",
+  "gait": {
+    "cycleSec": 1.4,
+    "duty": 0.62,
+    "stride": 120,
+    "frontLag": 0.25,
+    "swingPeak": 0.4,
+    "bob": 5,
+    "bobPhase": 0.1,
+    "pitch": 1.5,
+    "bodyY": 0,
+    "headBob": 4,
+    "headNod": 3,
+    "headLag": 0.08,
+    "fLift": 40,
+    "fFold": 100,
+    "fCurl": 45,
+    "bladeFollow": 0.6,
+    "pastFollow": 0.3,
+    "fReach": 0,
+    "bLift": 32,
+    "bFold": 40,
+    "bCurl": 30,
+    "bReach": 0,
+    "farTint": 0.4,
+    "farColor": "#170032",
+    "farDx": 10,
+    "farDy": -12
+  },
+  "pivots": {
+    "bodyPivot": [
+      620,
+      730
+    ],
+    "neck": [
+      850,
+      705
+    ],
+    "shoulder": [
+      687,
+      660
+    ],
+    "fShoulder": [
+      655,
+      780
+    ],
+    "elbow": [
+      634,
+      827
+    ],
+    "wrist": [
+      662,
+      965
+    ],
+    "fPaw": [
+      702,
+      981
+    ],
+    "hip": [
+      401,
+      712
+    ],
+    "knee": [
+      385,
+      808
+    ],
+    "hock": [
+      305,
+      855
+    ],
+    "bPaw": [
+      371,
+      978
+    ]
+  }
+}
