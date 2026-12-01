@@ -1,0 +1,34 @@
+{
+  "meta": {
+    "tool": "Critter Rig",
+    "about": "Four-legged rig for Mloom. Pivots are pixels in the 1000x1000 frame (x right, y down). Gait values match the sliders in Critter Rig. Edit here or use Export config in the tool.",
+    "frameOrder": "0 full mannequin (ghost), 1 head, 2 body, 3-7 front leg (blade, upper arm, forearm, pastern, paw), 8-11 back leg (thigh, shin, metatarsus, paw)"
+  },
+  "name": "mloom",
+  "sheet": "assets/images/critters/mloom_mannequin.png",
+  "frame": 1000,
+  "frames": { "ghost": 0, "head": 1, "body": 2, "blade": 3, "upper": 4, "fore": 5, "pastern": 6, "fpaw": 7, "thigh": 8, "shin": 9, "meta": 10, "bpaw": 11 },
+  "groundY": 999,
+  "pivots": {
+    "bodyPivot": [620, 730],
+    "neck": [850, 705],
+    "shoulder": [687, 660],
+    "fShoulder": [655, 780],
+    "elbow": [634, 827],
+    "wrist": [662, 965],
+    "fPaw": [702, 981],
+    "hip": [401, 712],
+    "knee": [385, 808],
+    "hock": [305, 855],
+    "bPaw": [371, 978]
+  },
+  "gait": {
+    "cycleSec": 1.4, "duty": 0.62, "stride": 120, "frontLag": 0.25, "swingPeak": 0.4,
+    "bob": 5, "bobPhase": 0.1, "pitch": 1.5, "bodyY": 0,
+    "headBob": 4, "headNod": 3, "headLag": 0.08,
+    "fLift": 40, "fFold": 100, "fCurl": 45, "bladeFollow": 0.6, "pastFollow": 0.3, "fReach": 0,
+    "bLift": 32, "bFold": 40, "bCurl": 30, "bReach": 0,
+    "farTint": 0.4, "farColor": "#170032", "farDx": 10, "farDy": -12
+  },
+  "export": { "frames": 12, "cell": 500, "name": "mloom_walk" }
+}

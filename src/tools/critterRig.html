@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../">  <!-- OSW: resolves assets/, json_files/, css/ from src/ whether run in the app or opened from src/tools/ -->
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="js/oswClient.js"></script>  <!-- OSW: bridge to the shell (exports) -->
+<link rel="stylesheet" href="assets/css/rigStyles.css">
+<title>Critter Rig</title>
+<style>
+#cv{cursor:default}
+body.piv #cv{cursor:crosshair}
+.row .v{white-space:nowrap}
+.legend{display:flex;gap:10px;margin:4px 0 2px;font-size:11px}
+.legend b{font-weight:normal}
+#warn{color:#ff9a9e}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="bar">
+  <span class="title">CRITTER//RIG</span>
+  <button class="btn" id="play" title="Play / pause (Space)">⏸</button>
+  <button class="btn" id="stepB" title="Back one export frame">◀</button>
+  <button class="btn" id="stepF" title="Forward one export frame">▶</button>
+  <input type="range" id="scrub" min="0" max="1000" value="0" title="Scrub the cycle">
+  <select id="speed" title="Playback speed"></select>
+  <span class="sep"></span>
+  <button class="btn on" id="tBones" title="Skeleton lines and joints">Bones</button>
+  <button class="btn" id="tGhost" title="Frame 1 of the sheet (the full mannequin) behind the rig">Ghost</button>
+  <button class="btn on" id="tFar" title="Far-side legs (copies of the near legs, half a cycle apart, tinted)">Far legs</button>
+  <button class="btn on" id="tFloor" title="Floor marks that move at walking speed: a planted paw should stay still against them">Floor</button>
+  <button class="btn" id="tPiv" title="Pivot editor: shows the rest pose; drag the joint dots onto the art">Pivots</button>
+  <span class="sep"></span>
+  <button class="btn" id="cfgExport" title="Save the sliders + pivots as <name>_rig.json">⬇ Config</button>
+  <button class="btn" id="cfgImport" title="Load a <name>_rig.json">⬆ Config</button>
+  <input type="file" id="cfgFile" accept=".json,application/json" hidden>
+  <button class="btn" id="reset" title="Back to the values in json_files/critters/<name>_rig.json">Reset</button>
+</div>
+<div class="dock left" id="dock"></div>
+<div id="hud"></div>
+
+<script>
+/* ======================================================================
+   CRITTER RIG — side-view four-legged walk (first critter: Mloom)
+   Faces +x (right). Screen y points down. Angles in degrees, canvas
+   convention: positive = clockwise on screen, so for a bone pointing
+   down, + swings its tip BACK; for a bone pointing forward, + tips it DOWN.
+
+   HOW IT MOVES
+   Each leg has a paw target that is planted on the floor and slides back
+   at walking speed during STANCE (duty of the cycle), then lifts and arcs
+   forward during SWING. The leg is solved back up from the paw:
+     back leg : paw joint -> metatarsus at a chosen world angle -> hock,
+                then 2-bone IK hip -> knee -> hock (knee bends forward)
+     front leg: paw joint -> pastern at a chosen world angle -> wrist,
+                shoulder blade swings round its top, then 2-bone IK
+                shoulder joint -> elbow -> wrist (elbow bends back)
+   Bone lengths come from the pivots, so the art never stretches.
+   Walk order (lateral walk, like the dog reference): near back, near front
+   (+frontLag), far back (+.5), far front (+.5 +frontLag).
+
+   ART: one sheet of 1000x1000 frames, each part drawn IN PLACE on the
+   mannequin (frames listed in json_files/critters/<name>_rig.json). Only
+   one front and one back leg are drawn; the far legs are copies, tinted.
+   ====================================================================== */
+const D2R=Math.PI/180, CRITTER='mloom', CFG_URL='json_files/critters/'+CRITTER+'_rig.json';
+const STORE_KEY='critterRig_'+CRITTER+'_v1', UI_KEY='critterRigUi_v1';
+/* Built-in copy of the config, only used when fetch() fails (page opened from file://). Keep in step with the JSON. */
+const CFG_FALLBACK={name:'mloom',sheet:'assets/images/critters/mloom_mannequin.png',frame:1000,
+  frames:{ghost:0,head:1,body:2,blade:3,upper:4,fore:5,pastern:6,fpaw:7,thigh:8,shin:9,meta:10,bpaw:11},groundY:999,
+  pivots:{bodyPivot:[620,730],neck:[850,705],shoulder:[687,660],fShoulder:[655,780],elbow:[634,827],wrist:[662,965],fPaw:[702,981],hip:[401,712],knee:[385,808],hock:[305,855],bPaw:[371,978]},
+  gait:{cycleSec:1.4,duty:.62,stride:120,frontLag:.25,swingPeak:.4,bob:5,bobPhase:.1,pitch:1.5,bodyY:0,headBob:4,headNod:3,headLag:.08,
+    fLift:40,fFold:100,fCurl:45,bladeFollow:.6,pastFollow:.3,fReach:0,bLift:32,bFold:40,bCurl:30,bReach:0,farTint:.4,farColor:'#170032',farDx:10,farDy:-12},
+  export:{frames:12,cell:500,name:'mloom_walk'}};
+
+/* ---------- sliders: [key, label, min, max, step, tip] grouped by dock section ---------- */
+const SLIDERS={
+  'Gait':[
+    ['cycleSec','Cycle (s)',.5,3,.05,'Seconds for one full cycle (all four paws step once)'],
+    ['duty','Paw down %',.45,.8,.01,'Part of the cycle each paw is planted. Walk ~.6-.65; lower = more time in the air'],
+    ['stride','Stride (px)',40,260,1,'How far a planted paw slides back, in art px (1000 frame)'],
+    ['frontLag','Front after back',0,.5,.01,'How long after the back paw lands the same-side front paw lands (.25 = even 4-beat walk)'],
+    ['swingPeak','Lift peak',.2,.8,.01,'Where in the swing the paw is highest (lower = lifts early and snappy)']],
+  'Body & head':[
+    ['bob','Body bob (px)',0,20,.5,'Up/down bounce of the body, twice per cycle'],
+    ['bobPhase','Bob timing',0,.5,.01,'Shifts when the body is lowest'],
+    ['pitch','Body rock (°)',0,8,.1,'Nose-down / nose-up rock once per cycle'],
+    ['bodyY','Body height (px)',-40,40,1,'+ lowers the body (bends the legs more), - raises it'],
+    ['headBob','Head bob (px)',0,20,.5,'Extra head bounce on top of the body'],
+    ['headNod','Head nod (°)',0,15,.1,'Head tilts with the bounce'],
+    ['headLag','Head lag',0,.25,.01,'Head moves a little after the body']],
+  'Front leg':[
+    ['fLift','Lift (px)',0,120,1,'How high the front paw lifts in the swing'],
+    ['fFold','Wrist fold (°)',0,160,1,'Pastern folds back under the forearm in the swing (dogs flick it a lot)'],
+    ['fCurl','Paw curl (°)',0,120,1,'Extra paw tip-down in the swing'],
+    ['bladeFollow','Blade swing',0,1.2,.01,'How much the shoulder blade swings with the leg (more = longer reach)'],
+    ['pastFollow','Pastern lean',0,1,.01,'Pastern leans with the leg while planted'],
+    ['fReach','Paw spot (px)',-80,80,1,'Moves where the front paw plants (+ = further forward)']],
+  'Back leg':[
+    ['bLift','Lift (px)',0,120,1,'How high the back paw lifts in the swing'],
+    ['bFold','Hock fold (°)',0,120,1,'Metatarsus folds back in the swing'],
+    ['bCurl','Paw curl (°)',0,120,1,'Extra paw tip-down in the swing'],
+    ['bReach','Paw spot (px)',-80,80,1,'Moves where the back paw plants (+ = further forward)']],
+  'Far legs':[
+    ['farTint','Darken',0,1,.01,'How much the far legs are tinted toward the colour below'],
+    ['farDx','Shift x (px)',-60,60,1,'Far legs sit this far forward of the near ones'],
+    ['farDy','Shift y (px)',-60,20,1,'Far legs sit this far down (- = higher on screen, reads as further away)']]
+};
+
+/* ---------- state ---------- */
+let CFG=null, BASE=null, G=null, PIV=null, IMG=null, PARTS={}, TINT={}, ready=false;
+let playing=true, phase=0, speedMul=1, lastT=0, show={bones:true,ghost:false,far:true,floor:true,piv:false}, dragPiv=null, selPiv=null, warn='';
+const $=id=>document.getElementById(id), clone=o=>JSON.parse(JSON.stringify(o));
+const cv=$('cv'); let ctx=cv.getContext('2d'), W=0, H=0, DPR=1;
+
+/* ---------- small vector helpers ---------- */
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]], add=(a,b)=>[a[0]+b[0],a[1]+b[1]], len=a=>Math.hypot(a[0],a[1]);
+const ang=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0]), dir=t=>[Math.cos(t),Math.sin(t)], mul=(a,k)=>[a[0]*k,a[1]*k];
+const rot=(p,c,t)=>{const s=Math.sin(t),k=Math.cos(t),x=p[0]-c[0],y=p[1]-c[1];return [c[0]+x*k-y*s,c[1]+x*s+y*k];};
+const wrapPI=t=>{while(t>Math.PI)t-=2*Math.PI;while(t<-Math.PI)t+=2*Math.PI;return t;};
+const fr=x=>x-Math.floor(x), smooth=s=>s*s*(3-2*s);
+
+/* ---------- rest-pose numbers derived from the pivots ---------- */
+let REST={};
+function derive(){const P=PIV;
+  REST={
+    L:{upper:len(sub(P.elbow,P.fShoulder)),fore:len(sub(P.wrist,P.elbow)),past:len(sub(P.fPaw,P.wrist)),
+       thigh:len(sub(P.knee,P.hip)),shin:len(sub(P.hock,P.knee)),meta:len(sub(P.bPaw,P.hock))},
+    aPast:ang(P.wrist,P.fPaw), aMeta:ang(P.hock,P.bPaw),
+    aBladeToWrist:ang(P.shoulder,P.wrist), aThigh:ang(P.hip,P.knee),
+    // which side each joint bends to: sign of the cross product in the drawn pose (elbow back, knee forward)
+    bendF:Math.sign(cross(sub(P.wrist,P.fShoulder),sub(P.elbow,P.fShoulder)))||-1,
+    bendV:Math.sign(cross(sub(P.bPaw,P.hip),add(sub(P.knee,P.hip),sub(P.bPaw,P.hock))))||1};   // back leg: side the virtual thigh+metatarsus bone bends to
+}
+function cross(a,b){return a[0]*b[1]-a[1]*b[0];}
+
+/* 2-bone IK: from A, bones L1 then L2, reach for T. Returns {j:middle joint, e:end, ok:reached} */
+function ik2(A,T,L1,L2,bend){const v=sub(T,A);let d=len(v),ok=true;const lo=Math.abs(L1-L2)+1e-3,hi=L1+L2-1e-3;
+  if(d>hi){d=hi;ok=false;} if(d<lo){d=lo;ok=false;}
+  const base=Math.atan2(v[1],v[0]), a=Math.acos(Math.max(-1,Math.min(1,(L1*L1+d*d-L2*L2)/(2*L1*d))));
+  const j=add(A,mul(dir(base+bend*a),L1)), e=add(A,mul(dir(base),d)); return {j,e,ok};}
+
+/* ---------- the pose at cycle phase t (0..1) ----------
+   Returns world positions of every joint + the rotation of each part, for near and far legs. */
+function paw(p,lift,reach){const g=G, du=g.duty, s=g.stride;
+  if(p<du) return {x:reach+s*(.5-p/du), y:0, swing:0, s:0};
+  const q=(p-du)/(1-du), pk=g.swingPeak, w=q<pk?.5*q/pk:.5+.5*(q-pk)/(1-pk);
+  return {x:reach+s*(-.5+smooth(q)), y:-lift*Math.sin(Math.PI*w), swing:q<.8?Math.sin(Math.PI*q/.8):0, s:q};}   // swing = fold/curl amount: peaks early, back to flat at 80% so the paw reaches out flat before it lands
+
+function pose(t){const g=G, P=PIV;
+  const bobT=fr(t-g.bobPhase), bodyDy=g.bodyY+g.bob*.5*(1-Math.cos(4*Math.PI*bobT))-g.bob*.5;   // 0 at the top, +bob at the lowest (twice per cycle)
+  const bodyRot=g.pitch*D2R*Math.sin(2*Math.PI*t);
+  const bodyXf=pt=>add(rot(pt,P.bodyPivot,bodyRot),[0,bodyDy]);
+  const hT=fr(t-g.headLag), headDy=g.headBob*.5*(1-Math.cos(4*Math.PI*fr(hT-g.bobPhase)))-g.headBob*.5;
+  const headRot=bodyRot+g.headNod*D2R*Math.sin(4*Math.PI*fr(hT-g.bobPhase));
+  const o={t,bodyRot,bodyDy,neck:add(bodyXf(P.neck),[0,headDy]),headRot,legs:[]};
+  for(const far of [false,true]){
+    const off=far?[g.farDx,g.farDy]:[0,0], ph=far?.5:0;
+    o.legs.push(backLeg(fr(t-ph),bodyXf,off,far));
+    o.legs.push(frontLeg(fr(t-ph-g.frontLag),bodyXf,off,far));
+  }
+  return o;}
+
+/* Back leg: the metatarsus is tied to the thigh (dogs' "reciprocal apparatus": bend the knee and the hock bends with it, so thigh
+   and metatarsus stay about parallel). Thigh + metatarsus then act as ONE virtual bone of fixed length, and the leg is a plain
+   2-bone IK: virtual bone + shin. Hock fold opens that tie in the swing so the paw tucks up behind. */
+function backLeg(p,bodyXf,off,far){const g=G,P=P_(),R=REST;
+  const H=add(bodyXf(P.hip),off), f=paw(p,g.bLift,g.bReach);
+  const T=[P.bPaw[0]+f.x+off[0],P.bPaw[1]+f.y+off[1]];                     // paw joint target (world)
+  const L1=R.L.thigh,L3=R.L.meta, c=R.aMeta-R.aThigh+g.bFold*D2R*f.swing;  // metatarsus angle = thigh angle + c
+  const vx=L1+L3*Math.cos(c), vy=L3*Math.sin(c), Lv=Math.hypot(vx,vy), dv=Math.atan2(vy,vx);   // virtual bone: length Lv, sits dv past the thigh
+  const s=ik2(H,T,Lv,R.L.shin,R.bendV);
+  const aTh=ang(H,s.j)-dv, aMeta=aTh+c;
+  const knee=add(H,mul(dir(aTh),L1)), hock=add(knee,mul(dir(ang(s.j,s.e)),R.L.shin)), J=add(hock,mul(dir(aMeta),L3));
+  return leg(s.ok);
+  function leg(ok){return {kind:'back',far,ok,hip:H,knee,hock,paw:J,target:T,aMeta,pawRot:g.bCurl*D2R*f.swing,swing:f.s,planted:f.y===0};}}
+
+function frontLeg(p,bodyXf,off,far){const g=G,P=P_(),R=REST;
+  const S=add(bodyXf(P.shoulder),off), f=paw(p,g.fLift,g.fReach);
+  const T=[P.fPaw[0]+f.x+off[0],P.fPaw[1]+f.y+off[1]];
+  const lean=wrapPI(ang(S,T)-ang(P.shoulder,P.fPaw));
+  const aPast=R.aPast+g.pastFollow*lean+g.fFold*D2R*f.swing;
+  const Wt=sub(T,mul(dir(aPast),R.L.past));                                // wrist target
+  const bodyRot=curBodyRot;
+  const blade=bodyRot+g.bladeFollow*wrapPI(ang(S,Wt)-R.aBladeToWrist);    // blade swings round its top toward the wrist
+  const J1=add(rot(P.fShoulder,P.shoulder,blade),sub(S,P.shoulder));
+  const s=ik2(J1,Wt,R.L.upper,R.L.fore,R.bendF);
+  const J=add(s.e,mul(dir(aPast),R.L.past));
+  return {kind:'front',far,ok:s.ok,shoulder:S,blade,fShoulder:J1,elbow:s.j,wrist:s.e,paw:J,target:T,aPast,pawRot:g.fCurl*D2R*f.swing,swing:f.s,planted:f.y===0};}
+let curBodyRot=0; const P_=()=>PIV;
+
+/* ---------- drawing parts ----------
+   Each part is cropped to its bounding box once (PARTS[name] = {c:canvas, x, y}). A bone is drawn by mapping its rest
+   pivot A0 onto the live joint A and turning it by (live angle - rest angle). Lengths never change, so no stretching. */
+function cutParts(){PARTS={};const F=CFG.frame;
+  for(const [name,idx] of Object.entries(CFG.frames)){
+    const c=document.createElement('canvas');c.width=F;c.height=F;const x=c.getContext('2d',{willReadFrequently:true});
+    x.drawImage(IMG,idx*F,0,F,F,0,0,F,F);
+    const d=x.getImageData(0,0,F,F).data;let x0=F,y0=F,x1=-1,y1=-1;
+    for(let y=0;y<F;y++)for(let i=0;i<F;i++)if(d[(y*F+i)*4+3]>8){if(i<x0)x0=i;if(i>x1)x1=i;if(y<y0)y0=y;if(y>y1)y1=y;}
+    if(x1<0){PARTS[name]=null;continue;}
+    x0=Math.max(0,x0-2);y0=Math.max(0,y0-2);x1=Math.min(F-1,x1+2);y1=Math.min(F-1,y1+2);
+    const o=document.createElement('canvas');o.width=x1-x0+1;o.height=y1-y0+1;o.getContext('2d').drawImage(c,-x0,-y0);
+    PARTS[name]={c:o,x:x0,y:y0};}
+  TINT={};}
+function tinted(name){const key=name+'|'+G.farTint+'|'+G.farColor;if(TINT[name]&&TINT[name].key===key)return TINT[name];
+  const p=PARTS[name];if(!p)return null;const c=document.createElement('canvas');c.width=p.c.width;c.height=p.c.height;const x=c.getContext('2d');
+  x.drawImage(p.c,0,0);x.globalCompositeOperation='source-atop';x.globalAlpha=G.farTint;x.fillStyle=G.farColor;x.fillRect(0,0,c.width,c.height);
+  return TINT[name]={c,x:p.x,y:p.y,key};}
+function drawPart(c,name,A0,A,theta,far){const p=far?tinted(name):PARTS[name];if(!p)return;
+  c.save();c.translate(A[0],A[1]);c.rotate(theta);c.translate(-A0[0],-A0[1]);c.drawImage(p.c,p.x,p.y);c.restore();}
+const boneRot=(A0,B0,A,B)=>ang(A,B)-ang(A0,B0);
+
+function drawLeg(c,L){const P=PIV,R=REST;
+  if(L.kind==='back'){
+    drawPart(c,'bpaw',P.bPaw,L.paw,L.aMeta-R.aMeta+L.pawRot,L.far);
+    drawPart(c,'meta',P.hock,L.hock,L.aMeta-R.aMeta,L.far);
+    drawPart(c,'shin',P.knee,L.knee,boneRot(P.knee,P.hock,L.knee,L.hock),L.far);
+    drawPart(c,'thigh',P.hip,L.hip,boneRot(P.hip,P.knee,L.hip,L.knee),L.far);
+  }else{
+    drawPart(c,'fpaw',P.fPaw,L.paw,L.aPast-R.aPast+L.pawRot,L.far);
+    drawPart(c,'pastern',P.wrist,L.wrist,L.aPast-R.aPast,L.far);
+    drawPart(c,'fore',P.elbow,L.elbow,boneRot(P.elbow,P.wrist,L.elbow,L.wrist),L.far);
+    drawPart(c,'upper',P.fShoulder,L.fShoulder,boneRot(P.fShoulder,P.elbow,L.fShoulder,L.elbow),L.far);
+    drawPart(c,'blade',P.shoulder,L.shoulder,L.blade,L.far);
+  }}
+
+/* full critter at phase t onto context c (already transformed to art space). Order: far legs, body, near legs, head. */
+function drawCritter(c,t){const o=poseAt(t);
+  if(show.far||c!==ctx) for(const L of o.legs) if(L.far) drawLeg(c,L);
+  drawPart(c,'body',PIV.bodyPivot,add(PIV.bodyPivot,[0,o.bodyDy]),o.bodyRot,false);
+  for(const L of o.legs) if(!L.far) drawLeg(c,L);
+  drawPart(c,'head',PIV.neck,o.neck,o.headRot,false);
+  return o;}
+function poseAt(t){curBodyRot=G.pitch*D2R*Math.sin(2*Math.PI*t);return pose(t);}
+
+/* ---------- view ---------- */
+function dockW(){const d=$('dock');return d.classList.contains('collapsed')?0:d.offsetWidth;}
+function resize(){DPR=devicePixelRatio||1;const L=dockW();W=innerWidth-L;H=innerHeight-40;
+  document.documentElement.style.setProperty('--dockL',L+'px');
+  cv.width=W*DPR;cv.height=H*DPR;cv.style.left=L+'px';cv.style.top='40px';cv.style.width=W+'px';cv.style.height=H+'px';}
+function view(){const box=[180,440,1060,1040], s=Math.min(W/(box[2]-box[0]),H/(box[3]-box[1]))*.95;   // the part of the 1000 frame Mloom lives in, plus room to lift
+  return {s,ox:(W-(box[2]-box[0])*s)/2-box[0]*s,oy:(H-(box[3]-box[1])*s)/2-box[1]*s};}
+
+function render(){if(!ready)return;const v=view();
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,H);
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#170032');g.addColorStop(1,'#0c001f');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.setTransform(DPR*v.s,0,0,DPR*v.s,DPR*v.ox,DPR*v.oy);
+  const gy=CFG.groundY;
+  // floor + moving marks (move at ground speed: stride / duty per cycle)
+  ctx.lineWidth=2/v.s;ctx.strokeStyle='#830cde';ctx.beginPath();ctx.moveTo(-2000,gy);ctx.lineTo(3000,gy);ctx.stroke();
+  if(show.floor&&!show.piv){const per=G.stride/G.duty, sh=-fr(phase)*per, gap=per/2;ctx.strokeStyle='#67FEBD66';
+    for(let x=((sh%gap)+gap)%gap-gap+100;x<1100;x+=gap){ctx.beginPath();ctx.moveTo(x,gy);ctx.lineTo(x-14,gy+22);ctx.stroke();}}
+  if(show.ghost||show.piv){ctx.globalAlpha=show.piv?.45:.3;const p=PARTS.ghost;if(p)ctx.drawImage(p.c,p.x,p.y);ctx.globalAlpha=1;}
+  if(show.piv){drawRest(ctx);drawPivots(ctx,v);hud(null);return;}
+  const o=drawCritter(ctx,phase);
+  if(show.bones)drawBones(ctx,o,v);
+  hud(o);}
+
+function drawRest(c){for(const n of ['body','thigh','shin','meta','bpaw','blade','upper','fore','pastern','fpaw','head']){const p=PARTS[n];if(p){c.globalAlpha=.85;c.drawImage(p.c,p.x,p.y);}}c.globalAlpha=1;}
+
+function drawBones(c,o,v){const lw=2.5/v.s;c.lineWidth=lw;c.lineCap='round';
+  for(const L of o.legs){if(L.far&&!show.far)continue;const col=L.far?'#ff69b4':'#00ffff';c.strokeStyle=col;c.fillStyle=col;
+    const pts=L.kind==='back'?[L.hip,L.knee,L.hock,L.paw]:[L.shoulder,L.fShoulder,L.elbow,L.wrist,L.paw];
+    c.globalAlpha=L.far?.7:1;c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.stroke();
+    for(const p of pts){c.beginPath();c.arc(p[0],p[1],4.5/v.s,0,7);c.fill();}
+    if(!L.ok){c.strokeStyle='#ff4a4a';c.beginPath();c.arc(L.target[0],L.target[1],9/v.s,0,7);c.stroke();}
+    if(L.planted){c.fillStyle='#fecd39';c.beginPath();c.arc(L.target[0],L.target[1]+14/v.s,3.5/v.s,0,7);c.fill();}}
+  c.globalAlpha=1;c.fillStyle='#dc4ce8';c.beginPath();c.arc(o.neck[0],o.neck[1],5/v.s,0,7);c.fill();}
+
+/* ---------- pivot editor ---------- */
+const PIV_INFO=[['bodyPivot','Body turn point'],['neck','Neck (head turns here)'],['shoulder','Shoulder blade top'],['fShoulder','Shoulder joint'],['elbow','Elbow'],['wrist','Wrist'],['fPaw','Front paw joint'],
+  ['hip','Hip'],['knee','Knee'],['hock','Hock'],['bPaw','Back paw joint']];
+function drawPivots(c,v){c.lineWidth=2/v.s;c.strokeStyle='#ffffffaa';
+  const chain=(ks)=>{c.beginPath();ks.forEach((k,i)=>{const p=PIV[k];i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]);});c.stroke();};
+  chain(['shoulder','fShoulder','elbow','wrist','fPaw']);chain(['hip','knee','hock','bPaw']);
+  c.font=(13/v.s)+'px Consolas';
+  for(const [k,label] of PIV_INFO){const p=PIV[k],sel=k===selPiv;c.fillStyle=sel?'#fecd39':(k==='bodyPivot'||k==='neck'?'#dc4ce8':'#00ffff');
+    c.beginPath();c.arc(p[0],p[1],(sel?8:6)/v.s,0,7);c.fill();c.fillStyle='#fff';c.fillText(label,p[0]+9/v.s,p[1]-7/v.s);}}
+function canvasToArt(e){const r=cv.getBoundingClientRect(),v=view();return [(e.clientX-r.left-v.ox)/v.s,(e.clientY-r.top-v.oy)/v.s];}
+cv.addEventListener('pointerdown',e=>{if(!show.piv||!ready)return;const a=canvasToArt(e),v=view();let best=null,bd=18/v.s;
+  for(const [k] of PIV_INFO){const d=len(sub(PIV[k],a));if(d<bd){bd=d;best=k;}}
+  if(best){dragPiv=best;selPiv=best;cv.setPointerCapture(e.pointerId);buildPivList();render();}});
+cv.addEventListener('pointermove',e=>{if(!dragPiv)return;const a=canvasToArt(e);PIV[dragPiv]=[Math.round(a[0]*2)/2,Math.round(a[1]*2)/2];derive();syncPivRow(dragPiv);render();});
+cv.addEventListener('pointerup',()=>{if(dragPiv){dragPiv=null;save();}});
+
+/* ---------- HUD ---------- */
+function hud(o){const n=CFG.export.frames, f=Math.floor(fr(phase)*n+1e-6)+1;
+  if(!o){$('hud').innerHTML='PIVOTS: drag a dot onto the art (rest pose shown)<small>Joint = centre of the overlap where two parts meet. Lengths update live.</small>';return;}
+  const bad=o.legs.filter(L=>!L.ok&&(show.far||!L.far)).map(L=>(L.far?'far ':'near ')+L.kind);
+  const step=stepPx();
+  $('hud').innerHTML='phase '+fr(phase).toFixed(3)+' · export frame '+f+'/'+n+(bad.length?' · <span id="warn">can\'t reach: '+bad.join(', ')+'</span>':'')+
+    '<small>cyan = near legs, pink = far legs, yellow dot = paw planted, red ring = paw target out of reach (lower Stride / raise Blade swing / lower the body). '+
+    'Walk speed '+(G.stride/G.duty/G.cycleSec).toFixed(0)+' art px/s · stepPx at '+CFG.export.cell+' cell: '+step.toFixed(2)+'</small>';}
+/* art px (in the exported cell) a planted paw slides per exported frame: what PLAY's CRITTER_KINDS stepPx wants */
+function stepPx(){const e=CFG.export;return G.stride/G.duty/e.frames*(e.cell/CFG.frame);}
+
+/* ---------- loop ---------- */
+function tick(now){const dt=Math.min(.1,(now-(lastT||now))/1000);lastT=now;
+  if(playing&&ready&&!show.piv){phase=fr(phase+dt*speedMul/G.cycleSec);$('scrub').value=Math.round(phase*1000);}
+  render();requestAnimationFrame(tick);}
+
+/* ---------- dock UI ---------- */
+function sec(title,open){const s=document.createElement('div');s.className='sec'+(open?' open':'');
+  const h=document.createElement('button');h.className='sec-h';h.textContent=title;h.onclick=()=>s.classList.toggle('open');
+  const b=document.createElement('div');b.className='sec-b';s.append(h,b);$('dock').append(s);return b;}
+const fmt=(v,st)=>st>=1?String(Math.round(v)):v.toFixed(st>=.1?1:2);
+function buildDock(){const dk=$('dock');dk.innerHTML='';let first=true;
+  for(const [name,rows] of Object.entries(SLIDERS)){const b=sec(name,first);first=false;
+    for(const [k,label,mn,mx,st,tip] of rows){const r=document.createElement('div');r.className='row';r.title=tip;
+      r.innerHTML='<label>'+label+'</label><input type="range" min="'+mn+'" max="'+mx+'" step="'+st+'"><span class="v"></span>';
+      const inp=r.querySelector('input'),v=r.querySelector('.v');inp.value=G[k];v.textContent=fmt(G[k],st);inp.dataset.k=k;
+      inp.oninput=()=>{G[k]=+inp.value;v.textContent=fmt(G[k],st);save();};
+      inp.ondblclick=()=>{G[k]=BASE.gait[k];inp.value=G[k];v.textContent=fmt(G[k],st);save();};
+      b.append(r);}
+    if(name==='Far legs'){const r=document.createElement('div');r.className='row';r.innerHTML='<label>Tint colour</label><input type="color"><span></span>';
+      const c=r.querySelector('input');c.value=G.farColor;c.oninput=()=>{G.farColor=c.value;save();};b.append(r);}
+  }
+  const n=document.createElement('div');n.className='note';n.textContent='Double-click a slider to put it back to the JSON value.';$('dock').firstChild.querySelector('.sec-b').append(n);
+  const pv=sec('Pivots',false);pv.id='pivSec';buildPivList();
+  const ex=sec('Export sheet',false);buildExport(ex);}
+function buildPivList(){const b=$('pivSec');if(!b)return;b.innerHTML='<div class="note" style="margin-top:0">Turn on <b>Pivots</b> in the top bar to drag these on the art. A joint sits at the centre of the overlap of the two parts it links. Saved in this browser; ⬇ Config writes them to a file.</div>';
+  const hd=document.createElement('div');hd.className='pvrow hd';hd.innerHTML='<span>joint</span><span>x</span><span>y</span>';b.append(hd);
+  for(const [k,label] of PIV_INFO){const r=document.createElement('div');r.className='pvrow'+(k===selPiv?' sel':'');r.dataset.k=k;
+    r.innerHTML='<span class="rl">'+label+'</span><input type="number" step=".5"><input type="number" step=".5">';
+    const [ix,iy]=r.querySelectorAll('input');
+    r.querySelector('.rl').onclick=()=>{selPiv=k;buildPivList();};
+    const upd=()=>{PIV[k]=[+ix.value,+iy.value];derive();save();markPiv(r,k);};ix.oninput=upd;iy.oninput=upd;b.append(r);syncPivRow(k,r);}
+  const btns=document.createElement('div');btns.className='pvbtns';const rs=document.createElement('button');rs.className='btn';rs.textContent='Reset pivots';
+  rs.onclick=()=>{PIV=clone(BASE.pivots);derive();save();buildPivList();};btns.append(rs);b.append(btns);}
+function syncPivRow(k,r){r=r||document.querySelector('.pvrow[data-k="'+k+'"]');if(!r)return;const [ix,iy]=r.querySelectorAll('input');ix.value=PIV[k][0];iy.value=PIV[k][1];markPiv(r,k);}
+function markPiv(r,k){const m=JSON.stringify(PIV[k])!==JSON.stringify(BASE.pivots[k]);r.querySelectorAll('input').forEach(i=>i.classList.toggle('mod',m));}
+
+function buildExport(b){const e=CFG.export;
+  b.innerHTML='<div class="row" title="Frames in the loop (frame 1 = phase 0)"><label>Frames</label><input type="number" id="exN" min="2" max="48" step="1"><span></span></div>'+
+    '<div class="row" title="Cell size in px. The 1000 frame is scaled to fit, floor on the cell bottom (Mloom idle uses 500)"><label>Cell (px)</label><input type="number" id="exCell" min="100" max="1000" step="10"><span></span></div>'+
+    '<div class="row"><label>Name</label><input type="text" id="exName" style="width:100%;background:#170032;border:1px solid #830cde88;color:#c4b5fd;padding:3px 4px;border-radius:3px;font:inherit"><span></span></div>'+
+    '<div class="row"><label>Far legs</label><input type="checkbox" id="exFar" checked><span></span></div>'+
+    '<button class="btn" id="expGo">⬇ Export walk sheet</button><div id="expStatus" class="note"></div>'+
+    '<div class="note">Writes &lt;name&gt;.png (one row of frames, facing right) and &lt;name&gt;.json (fps, stepPx, anchorX and a ready CRITTER_KINDS line for PLAY). In the Wizard it goes to the export folder; in a browser it downloads. Drop the PNG in assets/images/critters/.</div>';
+  $('exN').value=e.frames;$('exCell').value=e.cell;$('exName').value=e.name;
+  $('exN').oninput=()=>{e.frames=Math.max(2,Math.min(48,Math.round(+$('exN').value||12)));save();};
+  $('exCell').oninput=()=>{e.cell=Math.max(100,Math.min(1000,Math.round(+$('exCell').value||500)));save();};
+  $('exName').oninput=()=>{e.name=$('exName').value.trim().replace(/[^\w\-]+/g,'_')||'critter_walk';save();};
+  $('expGo').onclick=exportSheet;}
+
+/* ---------- export: one row of cells, feet on the cell bottom ---------- */
+function renderSheet(withFar){const e=CFG.export,n=e.frames,cell=e.cell,k=cell/CFG.frame;
+  const sh=document.createElement('canvas');sh.width=cell*n;sh.height=cell;const c=sh.getContext('2d');c.imageSmoothingQuality='high';
+  const keepFar=show.far;show.far=withFar;
+  for(let i=0;i<n;i++){c.setTransform(k,0,0,k,i*cell,(CFG.frame-1-CFG.groundY)*k);c.save();c.beginPath();c.rect(0,-CFG.frame,CFG.frame,CFG.frame*2);c.clip();drawCritterExport(c,i/n,withFar);c.restore();}
+  show.far=keepFar;return sh;}
+function drawCritterExport(c,t,withFar){const o=poseAt(t);
+  if(withFar)for(const L of o.legs)if(L.far)drawLeg(c,L);
+  drawPart(c,'body',PIV.bodyPivot,add(PIV.bodyPivot,[0,o.bodyDy]),o.bodyRot,false);
+  for(const L of o.legs)if(!L.far)drawLeg(c,L);
+  drawPart(c,'head',PIV.neck,o.neck,o.headRot,false);}
+function sheetMeta(){const e=CFG.export,k=e.cell/CFG.frame,fps=+(e.frames/G.cycleSec).toFixed(2),step=+stepPx().toFixed(2),ax=Math.round(PIV.bodyPivot[0]*k);
+  return {tool:'Critter Rig',critter:CFG.name,exported:new Date().toISOString(),src:e.name+'.png',frames:e.frames,frame:e.cell,fps,cycleSeconds:G.cycleSec,
+    stepPx:step,anchorX:ax,facing:'right',feet:'on the cell bottom',
+    play:"walk: { src: '"+e.name+".png', frames: "+e.frames+", fps: "+fps+" },   // and set stepPx: "+step+", anchorX: "+ax+(e.cell!==500?', frame: '+e.cell:'')+" on the "+CFG.name+" entry",
+    gait:clone(G),pivots:clone(PIV)};}
+async function exportSheet(){const st=$('expStatus'),btn=$('expGo');btn.disabled=true;st.className='note';st.textContent='Rendering…';
+  try{const sh=renderSheet($('exFar').checked),png=await canvasBlob(sh),e=CFG.export;
+    const json=new Blob([JSON.stringify(sheetMeta(),null,2)],{type:'application/json'});
+    const where=await saveFile(e.name+'.png',png);await saveFile(e.name+'.json',json);
+    st.textContent='Saved '+e.name+'.png ('+sh.width+'×'+sh.height+') + .json'+(where?' to '+where:'');}
+  catch(err){console.error(err);st.className='note err';st.textContent='Export failed: '+(err&&err.message||err);}
+  finally{btn.disabled=false;}}
+const canvasBlob=c=>new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('could not make a PNG')),'image/png'));
+async function saveFile(name,blob){
+  if(window.OSWClient&&OSWClient.hosted){try{const r=await OSWClient.exports.save({name,blob});return r&&r.path?r.path.replace(/[\\/][^\\/]*$/,''):'';}catch(e){if(!/NOT_DESKTOP/.test(e.message))throw e;}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);return '';}
+
+/* ---------- config save / load ---------- */
+function save(){try{localStorage.setItem(STORE_KEY,JSON.stringify({base:BASE,gait:G,pivots:PIV,export:CFG.export}));}catch(e){}}
+function restore(){try{const o=JSON.parse(localStorage.getItem(STORE_KEY)||'null');
+    if(o&&JSON.stringify(o.base)===JSON.stringify(BASE)){Object.assign(G,o.gait);Object.assign(PIV,o.pivots);Object.assign(CFG.export,o.export);}}catch(e){}}
+function cfgOut(){const o=clone(BASE);o.gait=clone(G);o.pivots=clone(PIV);o.export=clone(CFG.export);o.meta=Object.assign({},o.meta||{},{exported:new Date().toISOString()});return o;}
+$('cfgExport').onclick=async e=>{const b=new Blob([JSON.stringify(cfgOut(),null,2)],{type:'application/json'});await saveFile(CFG.name+'_rig.json',b);e.target.textContent='Saved ✓';setTimeout(()=>e.target.textContent='⬇ Config',1400);};
+$('cfgImport').onclick=()=>$('cfgFile').click();
+$('cfgFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());
+  if(o.gait)Object.assign(G,o.gait);if(o.pivots)Object.assign(PIV,o.pivots);if(o.export)Object.assign(CFG.export,o.export);derive();save();buildDock();}catch(err){alert('Not a rig config: '+err.message);}e.target.value='';};
+$('reset').onclick=()=>{G=clone(BASE.gait);PIV=clone(BASE.pivots);CFG.export=clone(BASE.export);derive();save();buildDock();};
+
+/* ---------- top bar ---------- */
+for(const s of [.25,.5,1,1.5,2]){const o=document.createElement('option');o.value=s;o.textContent=s+'×';if(s===1)o.selected=true;$('speed').append(o);}
+$('speed').onchange=e=>{speedMul=+e.target.value;e.target.blur();};
+const setPlay=p=>{playing=p;$('play').textContent=p?'⏸':'▶';};
+$('play').onclick=e=>{setPlay(!playing);e.target.blur();};
+$('scrub').oninput=e=>{setPlay(false);phase=+e.target.value/1000;};
+const stepFrame=d=>{setPlay(false);const n=CFG.export.frames;phase=fr((Math.round(phase*n)+d)/n);$('scrub').value=Math.round(phase*1000);};
+$('stepB').onclick=e=>{stepFrame(-1);e.target.blur();};$('stepF').onclick=e=>{stepFrame(1);e.target.blur();};
+const toggles={tBones:'bones',tGhost:'ghost',tFar:'far',tFloor:'floor',tPiv:'piv'};
+for(const [id,k] of Object.entries(toggles)){$(id).classList.toggle('on',!!show[k]);
+  $(id).onclick=e=>{show[k]=!show[k];e.target.classList.toggle('on',show[k]);document.body.classList.toggle('piv',show.piv);
+    if(k==='piv'){const s=$('pivSec');if(s&&show.piv)s.parentNode.classList.add('open');}
+    try{localStorage.setItem(UI_KEY,JSON.stringify(show));}catch(_){}e.target.blur();};}
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+  if(e.code==='Space'){e.preventDefault();setPlay(!playing);}else if(e.key==='ArrowLeft')stepFrame(-1);else if(e.key==='ArrowRight')stepFrame(1);});
+addEventListener('resize',resize);
+
+/* ---------- boot ---------- */
+(async function boot(){
+  try{const ui=JSON.parse(localStorage.getItem(UI_KEY)||'null');if(ui){Object.assign(show,ui,{piv:false});for(const [id,k] of Object.entries(toggles))$(id).classList.toggle('on',!!show[k]);}}catch(e){}
+  try{const r=await fetch(CFG_URL,{cache:'no-store'});if(!r.ok)throw 0;CFG=await r.json();}catch(e){CFG=clone(CFG_FALLBACK);}
+  CFG.gait=Object.assign({},CFG_FALLBACK.gait,CFG.gait);CFG.export=Object.assign({},CFG_FALLBACK.export,CFG.export);
+  BASE=clone({gait:CFG.gait,pivots:CFG.pivots,export:CFG.export});G=clone(CFG.gait);PIV=clone(CFG.pivots);
+  restore();derive();buildDock();resize();
+  IMG=new Image();IMG.onload=()=>{cutParts();ready=true;};IMG.onerror=()=>{$('hud').textContent='Could not load '+CFG.sheet+' (open the tool in the Wizard or over http)';};
+  IMG.src=CFG.sheet+'?v='+Date.now();
+  requestAnimationFrame(tick);
+})();
+window.__critter={get G(){return G;},get PIV(){return PIV;},poseAt,renderSheet,sheetMeta,stepPx,get ready(){return ready;},setPhase:p=>{setPlay(false);phase=p;}};   // test hook
+</script>
+</body>
+</html>
