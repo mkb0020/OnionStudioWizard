@@ -66,6 +66,8 @@
 
   - PLAY hide UI (Nov 30): H or the eye button in the top-right corner hides the header bar (map / character / cape / audio) and the HUD debug text for a clean view of the game. The button stays, faded, so the pen can always bring the UI back; errors still show; works while paused; remembered in localStorage `playUiHidden_v1`. Tested in headless Chrome (key, button, survives reload); needs a first look in the real app
 
+  - PLAY platform columns, new sheet (Dec 1): `map/platformColumn.png` re-laid out (still 4 x 4 of 100 px): top-left 2 x 2 = slab tiles ([0,1] = left corner, mirrored for the right; the other three = random middles), top-right = two 2-wide glyph shaft pieces, bottom-left = full base, bottom-right = full cap (neither is mirrored any more). Columns are now 2 tiles wide, so `minW` is 2. Shaft pieces stack per column from `PLATFORM_COLS.shaft`: `pieces` (a, b, plus `plain` = a glyph-free slice stretched to a tile), `pattern` 'random' (by `weights`, never the same glyph twice in a row) or a repeating list like ['a', 'plain', 'b', 'plain']; a platform can set its own with `shaft: [...]` in `PLATS`. New glyphs = add a piece + a weight. Tested in headless Chrome; needs a first look in the real app
+
  ## Todo Items
 
   - [x] Scaffold the Tauri 2 shell in OnionStudioWizard (static frontend, no bundler), with the rail, the PrettyKit chrome, and the draw tool and Rig Lab loaded as-is.

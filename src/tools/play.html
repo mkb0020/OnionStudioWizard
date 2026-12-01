@@ -228,26 +228,38 @@ const PLATFORM = {
   },
   style: 'fluted',
 };
-/* PLATFORM COLUMNS (map/platformColumn.png, 400 x 400 FOR NOW, 100 PX CELLS = 1 TILE). O SWITCHES BETWEEN THESE AND THE tileTest SLABS ABOVE (REBUILDS THE TEST LEVEL).
-   CELLS ARE [col, row] FROM 0. flip = DRAWN MIRRORED. ADD VARIATIONS BY ADDING CELLS TO THE LISTS (mid / left / right) ONCE THE SHEET GROWS.
-   slab    = ROW 1: THE PLATFORM (ONE TILE TALL, THE TOP OF IT IS THE ONE-WAY SURFACE). mid CELLS PICKED AT RANDOM; THE LEFT CORNER IS MIRRORED FOR THE RIGHT.
-   capital = THE LEFT HALF OF THE COLUMN TOPPER (ROWS 3-4, COLS 1-2: SOURCE RECT 2 x 2 TILES), MIRRORED FOR THE OTHER HALF -> 4 x 2 TILES, CENTRED ON THE COLUMN, RIGHT UNDER THE SLAB.
-   base    = THE RIGHT HALF OF THE COLUMN BASE (ROWS 3-4, COLS 3-4), MIRRORED THE SAME WAY, STANDING ON THE FLOOR.
-   shaft   = ROW 2, COLS 2-3: THE 2-TILE-WIDE, 1-TILE-TALL SHAFT, STACKED BETWEEN THE TOPPER AND THE BASE.
-   A COLUMN SHORTER THAN capital + base (4 TILES) SHARES ITS HEIGHT: THE TOPPER KEEPS ITS TOP ROWS, THE BASE ITS BOTTOM ROWS.
-   minW = NARROWER PLATFORMS ARE WIDENED TO THIS (TILES) IN THIS MODE SO A 4-WIDE TOPPER NEVER STICKS OUT PAST THE SLAB.
-   COLUMNS (CENTRES, TILES FROM THE SLAB'S LEFT EDGE): w <= 5 -> 1 IN THE MIDDLE, WIDER -> 2, ONE NEAR EACH END (CENTRES AT 2 AND w-2). A PLATFORM CAN SET ITS OWN WITH pcols: [ ... ]. ART ONLY, LIKE THE OLD COLUMNS. */
+/* PLATFORM COLUMNS (map/platformColumn.png, 400 x 400, 100 PX CELLS = 1 TILE). O SWITCHES BETWEEN THESE AND THE tileTest SLABS ABOVE (REBUILDS THE TEST LEVEL).
+   SHEET LAYOUT (Dec 1 VERSION), CELLS ARE [col, row] FROM 0:
+     TOP-LEFT 2 x 2     = SLAB TILES. [0,0] [1,0] [1,1] = MIDDLES (PICKED AT RANDOM), [0,1] = THE LEFT CORNER, MIRRORED FOR THE RIGHT END.
+     TOP-RIGHT 2 x 2    = THE SHAFT: EACH ROW IS ONE 2-WIDE x 1-TALL PIECE WITH A GLYPH (THE GLYPH SITS ACROSS BOTH TILES).
+     BOTTOM-LEFT 2 x 2  = THE BASE (FULL, NOT MIRRORED), STANDING ON THE FLOOR.
+     BOTTOM-RIGHT 2 x 2 = THE CAP (FULL, NOT MIRRORED), RIGHT UNDER THE SLAB.
+   shaft.pieces = NAMED SHAFT PIECES (SOURCE RECTS). stretch: true = A THIN GLYPH-FREE SLICE STRETCHED TO A FULL TILE (THE STRIPES ARE VERTICAL, SO IT IS A CLEAN PLAIN PIECE).
+   shaft.pattern = HOW THE PIECES STACK, TOP -> BOTTOM: 'random' (USES shaft.weights, NEVER THE SAME GLYPH TWICE IN A ROW) OR A LIST OF PIECE NAMES THAT REPEATS, e.g. ['a', 'plain', 'b', 'plain'].
+   A PLATFORM CAN SET ITS OWN WITH shaft: [...] IN PLATS. NEW GLYPHS: ADD A PIECE (SAY c: { x, y, w: 200, h: 100 }) AND GIVE IT A WEIGHT.
+   A COLUMN SHORTER THAN cap + base (4 TILES) SHARES ITS HEIGHT: THE CAP KEEPS ITS TOP ROWS, THE BASE ITS BOTTOM ROWS.
+   minW = NARROWER PLATFORMS ARE WIDENED TO THIS (TILES) IN THIS MODE (LEFT CORNER + RIGHT CORNER).
+   COLUMNS (CENTRES, TILES FROM THE SLAB'S LEFT EDGE): w <= 5 -> 1 IN THE MIDDLE, WIDER -> 2, ONE NEAR EACH END (CENTRES AT 2 AND w-2). A PLATFORM CAN SET ITS OWN WITH pcols: [ ... ]. ART ONLY. */
 const PLATFORM_COLS = {
   on: true, src: 'assets/images/map/platformColumn.png', cell: 100,
   slab: {
-    mid:   [[1, 0], [2, 0], [3, 0]],
-    left:  [{ c: [0, 0] }],
-    right: [{ c: [0, 0], flip: true }],
+    mid:   [[0, 0], [1, 0], [1, 1]],
+    left:  [{ c: [0, 1] }],
+    right: [{ c: [0, 1], flip: true }],
   },
-  capital: { x: 0, y: 200, w: 200, h: 200 },
-  base:    { x: 200, y: 200, w: 200, h: 200 },
-  shaft:   { x: 100, y: 100, w: 200, h: 100 },
-  minW: 4,
+  cap:  { x: 200, y: 200, w: 200, h: 200 },
+  base: { x: 0,   y: 200, w: 200, h: 200 },
+  shaft: {
+    pieces: {
+      a:     { x: 200, y: 0,   w: 200, h: 100 },                  // TOP GLYPH ROW
+      b:     { x: 200, y: 100, w: 200, h: 100 },                  // HOURGLASS GLYPH ROW
+      plain: { x: 200, y: 186, w: 200, h: 8, stretch: true },     // NO GLYPH (SLICE UNDER THE HOURGLASS, STRETCHED)
+    },
+    pattern: 'random',
+    weights: { a: 1, b: 1, plain: 1.5 },
+    seed: 4242,
+  },
+  minW: 2,
 };
 /* DECOR (map/decor.png, 4 x 2 CELLS OF 100 PX: 0 FERN, 1 MUSHROOMS, 2 SPIKY PLANT, 3 BULB PLANT, 4 GLOW STALKS, 5 SHELF FUNGUS, 6 CRYSTAL, 7 CRYSTAL CLUSTER).
    SPRINKLED (SEEDED, SO THE SAME EVERY TIME) ON THE GROUND AND ON PLATFORM TOPS, STANDING ON THE SURFACE, KEPT CLEAR OF THE TORCHES.
@@ -316,14 +328,14 @@ function buildPlatforms() {   // SLABS (ONE-WAY) + THEIR COLUMNS (ART). LOWEST F
   const C = PLATFORM.cell, S = PLATFORM.slab, rand = makeRng(TILE_SEED);
   const surfaceBelow = (x, top) => { let f = Infinity; for (const o of [...solids, ...oneWays]) if (x >= o.x && x <= o.x + o.w && o.y >= top && o.y < f) f = o.y; return f; };
   const list = PLATS.map(pd => ({ pd, y: GROUND_Y - Math.max(1, pd.h | 0) * C })).sort((a, b) => b.y - a.y);
-  const PC = PLATFORM_COLS;
+  const PC = PLATFORM_COLS, srand = makeRng(PC.shaft.seed);
   for (const { pd, y } of list) {
     if (PC.on) {   // PLATFORM COLUMNS: RANDOM SLAB CELLS + 2-WIDE COLUMNS (cx = CENTRE, top = UNDER THE SLAB, floor = FIRST SURFACE BELOW)
       const w = Math.max(PC.minW, pd.w | 0), ox = pd.x * C, o = { x: ox, y, w: w * C, h: C, slab: [], pc: [] };
       const pick = a => a[Math.floor(rand() * a.length)];
       for (let i = 0; i < w; i++) o.slab.push(i === 0 ? pick(PC.slab.left) : i === w - 1 ? pick(PC.slab.right) : { c: pick(PC.slab.mid) });
       const at = Array.isArray(pd.pcols) ? pd.pcols : w <= 5 ? [w / 2] : [2, w - 2];
-      for (const c of at) { const cx = ox + c * C, top = y + C, floor = surfaceBelow(cx, top); if (isFinite(floor) && floor > top) o.pc.push({ cx, top, floor }); }
+      for (const c of at) { const cx = ox + c * C, top = y + C, floor = surfaceBelow(cx, top); if (isFinite(floor) && floor > top) o.pc.push({ cx, top, floor, seg: shaftSegments(Math.round((floor - top) / C), pd.shaft, srand) }); }
       oneWays.push(o); continue;
     }
     const w = Math.max(1, pd.w | 0), slab = [];
@@ -338,6 +350,18 @@ function buildPlatforms() {   // SLABS (ONE-WAY) + THEIR COLUMNS (ART). LOWEST F
     }
     oneWays.push(o);
   }
+}
+function shaftSegments(n, own, rand) {   // n SHAFT PIECE NAMES, TOP -> BOTTOM (MORE THAN THE SHAFT NEEDS IS FINE: THE DRAW TAKES THE FIRST ONES)
+  const S = PLATFORM_COLS.shaft, pat = Array.isArray(own) ? own : S.pattern, out = [];
+  const names = Object.keys(S.pieces).filter(k => (S.weights[k] || 0) > 0);
+  for (let i = 0; i < n; i++) {
+    if (Array.isArray(pat)) { out.push(S.pieces[pat[i % pat.length]] ? pat[i % pat.length] : names[0]); continue; }
+    const prev = out[i - 1], pool = names.filter(k => k !== prev || S.pieces[k].stretch);   // NO GLYPH TWICE IN A ROW (PLAIN MAY REPEAT)
+    let r = rand() * pool.reduce((t, k) => t + S.weights[k], 0), pick = pool[pool.length - 1];
+    for (const k of pool) { r -= S.weights[k]; if (r < 0) { pick = k; break; } }
+    out.push(pick);
+  }
+  return out;
 }
 let decorItems = [];   // { x, y (SURFACE), i (CELL), s (DRAWN SIZE), flip, phase }
 function buildDecor() {
@@ -2282,22 +2306,23 @@ function drawCell(im, sx, sy, sw, sh, dx, dy, dw, dh, flip) {   // ONE SOURCE RE
   if (!flip) { ctx.drawImage(im, sx, sy, sw, sh, dx, dy, dw, dh); return; }
   ctx.save(); ctx.translate(dx + dw, dy); ctx.scale(-1, 1); ctx.drawImage(im, sx, sy, sw, sh, 0, 0, dw, dh); ctx.restore();
 }
-function drawPlatformCols(vl, vr) {   // PLATFORM COLUMNS MODE: SHAFTS, BASES, CAPITALS, THEN THE SLABS ON TOP
-  const PC = PLATFORM_COLS, im = IMG.platformCol, C = PLATFORM.cell, k = C / PC.cell, S = PC.shaft, K = PC.capital, B = PC.base, sw = S.w * k, sh = S.h * k;
+function drawPlatformCols(vl, vr) {   // PLATFORM COLUMNS MODE: SHAFTS, BASES, CAPS, THEN THE SLABS ON TOP
+  const PC = PLATFORM_COLS, im = IMG.platformCol, C = PLATFORM.cell, U = PC.cell, k = C / U, K = PC.cap, B = PC.base, SP = PC.shaft.pieces;
   const vis = o => o.pc && o.x - C <= vr && o.x + o.w + C >= vl;
   for (const o of oneWays) if (vis(o)) for (const c of o.pc) {
-    const n = Math.max(1, Math.round((c.floor - c.top) / C)), full = K.h / PC.cell + B.h / PC.cell;   // TILES AVAILABLE / WANTED
-    const capRows = n >= full ? K.h / PC.cell : Math.min(K.h / PC.cell, Math.ceil(n / 2)), baseRows = n >= full ? B.h / PC.cell : Math.min(B.h / PC.cell, n - capRows);
-    const capBot = c.top + capRows * C, baseTop = c.floor - baseRows * C, hw = K.w * k;
+    const n = Math.max(1, Math.round((c.floor - c.top) / C)), full = K.h / U + B.h / U;   // TILES AVAILABLE / WANTED
+    const capRows = n >= full ? K.h / U : Math.min(K.h / U, Math.ceil(n / 2)), baseRows = n >= full ? B.h / U : Math.min(B.h / U, n - capRows);
+    const capBot = c.top + capRows * C, baseTop = c.floor - baseRows * C, hw = Math.max(K.w, B.w) * k / 2;
     ctx.save(); ctx.beginPath(); ctx.rect(c.cx - hw - 1, c.top, hw * 2 + 2, c.floor - c.top); ctx.clip();
-    for (let yy = capBot; yy < baseTop; yy += sh) ctx.drawImage(im, S.x, S.y, S.w, S.h, c.cx - sw / 2, yy, sw, sh);   // THE BASE COVERS ANY OVERHANG
-    if (baseRows > 0) { const sy = B.y + B.h - baseRows * PC.cell, h = baseRows * PC.cell;   // BOTTOM ROWS OF THE BASE: SOURCE IS THE RIGHT HALF
-      drawCell(im, B.x, sy, B.w, h, c.cx, baseTop, B.w * k, h * k, false); drawCell(im, B.x, sy, B.w, h, c.cx - B.w * k, baseTop, B.w * k, h * k, true); }
-    const ch = capRows * PC.cell;   // TOP ROWS OF THE CAPITAL: SOURCE IS THE LEFT HALF
-    drawCell(im, K.x, K.y, K.w, ch, c.cx - hw, c.top, hw, ch * k, false); drawCell(im, K.x, K.y, K.w, ch, c.cx, c.top, hw, ch * k, true);
+    for (let yy = capBot, i = 0; yy < baseTop; yy += C, i++) {   // ONE TILE-TALL PIECE PER ROW, IN THE COLUMN'S OWN ORDER
+      const S = SP[c.seg[i]] || SP[Object.keys(SP)[0]];
+      ctx.drawImage(im, S.x, S.y, S.w, S.h, c.cx - S.w * k / 2, yy, S.w * k, S.stretch ? C : S.h * k);
+    }
+    if (baseRows > 0) { const h = baseRows * U; ctx.drawImage(im, B.x, B.y + B.h - h, B.w, h, c.cx - B.w * k / 2, baseTop, B.w * k, h * k); }   // BOTTOM ROWS OF THE BASE
+    const ch = capRows * U; ctx.drawImage(im, K.x, K.y, K.w, ch, c.cx - K.w * k / 2, c.top, K.w * k, ch * k);                                     // TOP ROWS OF THE CAP
     ctx.restore();
   }
-  for (const o of oneWays) if (vis(o)) o.slab.forEach((t, i) => drawCell(im, t.c[0] * PC.cell, t.c[1] * PC.cell, PC.cell, PC.cell, o.x + i * C, o.y, C, C, t.flip));
+  for (const o of oneWays) if (vis(o)) o.slab.forEach((t, i) => drawCell(im, t.c[0] * U, t.c[1] * U, U, U, o.x + i * C, o.y, C, C, t.flip));
 }
 function drawPlatforms(vl, vr) {   // EVERY COLUMN FIRST, THEN THE SLABS, SO A SLAB ALWAYS SITS IN FRONT OF THE CAPITALS UNDER IT
   if (oneWays.some(o => o.pc)) { if (IMG.platformCol) drawPlatformCols(vl, vr); return; }
