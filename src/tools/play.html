@@ -12,7 +12,7 @@
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#030013}
   canvas{display:block;width:100vw;height:100vh;outline:none}
-  #ui{position:fixed;top:10px;right:12px;display:flex;gap:8px;align-items:center;font:12px Consolas,monospace;color:#9090C0;z-index:5}
+  #ui{position:fixed;top:10px;right:52px;display:flex;gap:8px;align-items:center;font:12px Consolas,monospace;color:#9090C0;z-index:5}
   #ui select{background:#170032;border:1px solid #830cde;color:#c4b5fd;padding:4px 6px;border-radius:3px;font:inherit}
   #ui select:hover{border-color:#00ffff;color:#00ffff}
   #ui button{background:#170032;border:1px solid #830cde;color:#c4b5fd;padding:4px 8px;border-radius:3px;font:inherit;cursor:pointer}
@@ -20,11 +20,16 @@
   #ui .aud{display:flex;gap:4px;align-items:center;padding-left:6px;border-left:1px solid #37025a}
   #ui input[type=range]{width:64px;accent-color:#dc4ce8;cursor:pointer}
   #ui button.on{border-color:#dc4ce8;color:#FFC7FF;box-shadow:0 0 6px rgba(220,76,232,.6)}
+  #uiTog{position:fixed;top:8px;right:10px;width:32px;height:28px;padding:0;background:#170032;border:1px solid #830cde;color:#c4b5fd;border-radius:3px;font:15px Consolas,monospace;cursor:pointer;z-index:6;transition:opacity .2s}
+  #uiTog:hover{border-color:#00ffff;color:#00ffff;opacity:1}
+  body.uiHidden #ui{display:none}
+  body.uiHidden #uiTog{opacity:.3;border-color:#37025a}
   #err{position:fixed;left:14px;top:12px;max-width:560px;padding:10px 14px;background:#170032;border:1px solid #ff6200;color:#ff9a9e;font:13px Consolas,monospace;z-index:20;box-shadow:0 0 14px rgba(255,98,0,.5)}
 </style>
 </head>
 <body>
 <canvas id="game" tabindex="0"></canvas>
+<button id="uiTog" title="Hide / show the UI: header buttons + debug text (H)">&#9673;</button>
 <div id="ui"><span id="uiLbl" hidden>CHARACTER</span><span id="mapLbl" hidden>MAP</span><select id="mapSel" hidden title="The level: the built-in test level, or a map saved from Tile Lab"></select><select id="charSel" hidden title="Where the physics numbers come from: a character sheet (character.json) or the built-in defaults"></select><button id="capeExp" title="Download the live cape tuning as cape_config.json (a template to edit, or a saved version)">&#11015; CAPE</button><button id="capeImp" title="Load a cape config .json (a saved version); missing keys fall back to the built-in numbers">&#11014; CAPE</button><input type="file" id="capeFile" accept=".json,application/json" hidden><span class="aud"><button id="musBtn" title="Music on / off (M)">&#9835; MUSIC</button><input type="range" id="musVol" min="0" max="100" title="Music volume"></span><span class="aud"><span>SFX</span><input type="range" id="sfxVol" min="0" max="100" title="Sound effects volume"><button id="blipBtn" title="Placeholder blips (P): sounds with no file yet play a short beep, each at its own pitch, so you can hear where they fire">BLIPS</button></span></div>
 
 <script>
@@ -527,6 +532,7 @@ const slashSparks = [];
 const doubleJump = { t: 0, pre: 0, post: 0, angle: 0, angVel: 0, dir: 1, ghostAcc: 0, moteAcc: 0, ghostN: 0 };   // pre / post = TIME LEFT ON THE flipIn / flipOut FRAMES (t = TIME LEFT ON THE SPIN)
 const spells = [], swooshes = [];
 const cam = { x: 100, y: GROUND_Y - CAM_Y_OFFSET, fy: GROUND_Y - CAM_Y_OFFSET };   // fy = THE HEIGHT THE DEAD ZONE IS CENTRED ON (cam.y EASES TOWARD IT)
+let uiHidden = false;   // H / TOP-RIGHT BUTTON: HIDES THE HEADER BAR AND THE HUD TEXT (REMEMBERED IN localStorage playUiHidden_v1)
 let showHitboxes = false, physSource = 'defaults (Kaplay values)';
 
 function spawnPlayer(x = SPAWN.x, y = SPAWN.y) {
@@ -2329,6 +2335,7 @@ function drawSwooshes() {   // BOTTOM-ANCHORED, SAME CELL SIZE AS THE PLAYER FRA
   }
 }
 function drawHud() {
+  if (uiHidden) return;   // H / THE EYE BUTTON: CLEAN VIEW, NOTHING OVER THE GAME
   ctx.font = '12px Consolas, monospace'; ctx.textBaseline = 'top';
   const lines = [
     'grounded: ' + P.grounded + '   anim: ' + currentAnim + '   sheet: ' + P.sheet + ' frame ' + P.frame,
@@ -2345,7 +2352,7 @@ function drawHud() {
     'slash (F): ' + slashHud(),
     'pet (C): ' + (pet.phase === 'none' ? (pet.msgT > 0 ? pet.msg : 'ready') : pet.phase + (pet.dbg ? '   reach ' + (pet.dbg.reach * 100).toFixed(0) + '%   shoulder ' + pet.dbg.r1.toFixed(1) + 'deg   elbow ' + pet.dbg.r2.toFixed(1) + 'deg' : '')),
     'audio: ' + audioHud(),
-    'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   C head pats (hold)   J worm   R respawn   F1 hitboxes   M music   P blips   O platform art',
+    'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   C head pats (hold)   J worm   R respawn   H hide UI   F1 hitboxes   M music   P blips   O platform art',
   ];
   lines.forEach((t, i) => { ctx.fillStyle = i === lines.length - 1 ? '#657383' : '#00ffff'; ctx.fillText(t, 20, 20 + i * 15); });
 }
@@ -2417,6 +2424,24 @@ async function useCharacter(slug) {
   if (!slug) { applyPhysics(null, ''); await loadCapeProfile('', null); return; }
   try { const c = await OSWClient.library.character.get(slug); applyPhysics(c && c.physics, slug + '/character.json'); if (!c) physSource = slug + ' has no character.json, using defaults'; await loadCapeProfile(slug, c); }
   catch (e) { applyPhysics(null, ''); physSource = 'defaults (library error: ' + (e.message || e) + ')'; await loadCapeProfile('', null); }
+}
+/* ---------- HIDE / SHOW UI ----------
+   H (OR THE EYE BUTTON TOP RIGHT, FOR THE PEN) HIDES THE HEADER BAR AND THE HUD TEXT. THE BUTTON STAYS, FADED,
+   SO THERE IS ALWAYS A WAY BACK WITHOUT THE KEYBOARD. ERRORS (#err) STILL SHOW. WORKS WHILE PAUSED. */
+function setUiHidden(on) {
+  uiHidden = !!on; document.body.classList.toggle('uiHidden', uiHidden);
+  const b = document.getElementById('uiTog'); b.innerHTML = uiHidden ? '&#9678;' : '&#9673;'; b.title = (uiHidden ? 'Show' : 'Hide') + ' the UI: header buttons + debug text (H)';
+  try { localStorage.setItem('playUiHidden_v1', uiHidden ? '1' : ''); } catch (e) { /* STORAGE CAN BE UNAVAILABLE */ }
+}
+function initUiToggle() {
+  let pref = ''; try { pref = localStorage.getItem('playUiHidden_v1') || ''; } catch (e) { /* IGNORE */ }
+  setUiHidden(pref === '1');
+  document.getElementById('uiTog').onclick = e => { setUiHidden(!uiHidden); e.currentTarget.blur(); cv.focus(); };
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.key || '').toLowerCase() !== 'h') return;
+    const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
+    e.preventDefault(); setUiHidden(!uiHidden);
+  });
 }
 async function initMaps() {
   if (!(window.OSWClient && OSWClient.hosted)) return;
@@ -2508,7 +2533,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   try { await loadAssets(); } catch (e) { showError(e); return; }
   await loadCapeConfig(); initCapeConfigUI();   // BEFORE THE CHARACTER, SO THE SHEET'S cape.sim GOES ON TOP OF THE FILE
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
-  initCharacters(); initMaps(); initAudio();
+  initCharacters(); initMaps(); initAudio(); initUiToggle();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
   window.__play = { PLATFORM, PLATFORM_COLS, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
