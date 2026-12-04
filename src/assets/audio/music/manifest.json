@@ -1,0 +1,513 @@
+{
+ "bpm": 140,
+ "key": "D minor",
+ "beatsPerBar": 4,
+ "barsPerSection": 8,
+ "sectionSeconds": 13.714285714285714,
+ "drums": {
+  "A_original": "drums/drums_A_original.wav",
+  "B_explore": "drums/drums_B_explore.wav",
+  "C_bounce": "drums/drums_C_bounce.wav",
+  "D_tension": "drums/drums_D_tension.wav",
+  "E_breakdown": "drums/drums_E_breakdown.wav"
+ },
+ "sections": [
+  {
+   "id": 1,
+   "mood": "Lunar",
+   "chords": "bars01-16",
+   "drums": "A_original",
+   "bars": [
+    1,
+    8
+   ],
+   "808": "808/808_01_Lunar-bars01-16_A_original.wav",
+   "arp": "arp/arp_01_Lunar-bars01-16_A_original.wav",
+   "lead": "lead/lead_01_Lunar-bars01-16_A_original.wav",
+   "leadMelody": "L1_flute",
+   "midbass": "midbass/midbass_01_Lunar-bars01-16_A_original.wav",
+   "pad": "pad/pad_01_Lunar-bars01-16_A_original.wav"
+  },
+  {
+   "id": 2,
+   "mood": "Lunar",
+   "chords": "bars01-16",
+   "drums": "B_explore",
+   "bars": [
+    9,
+    16
+   ],
+   "808": "808/808_02_Lunar-bars01-16_B_explore.wav",
+   "arp": "arp/arp_02_Lunar-bars01-16_B_explore.wav",
+   "lead": "lead/lead_02_Lunar-bars01-16_B_explore.wav",
+   "leadMelody": "L1_answer",
+   "midbass": "midbass/midbass_02_Lunar-bars01-16_B_explore.wav",
+   "pad": "pad/pad_02_Lunar-bars01-16_B_explore.wav"
+  },
+  {
+   "id": 3,
+   "mood": "Lunar",
+   "chords": "bars01-16",
+   "drums": "C_bounce",
+   "bars": [
+    17,
+    24
+   ],
+   "808": "808/808_03_Lunar-bars01-16_C_bounce.wav",
+   "arp": "arp/arp_03_Lunar-bars01-16_C_bounce.wav",
+   "lead": "lead/lead_03_Lunar-bars01-16_C_bounce.wav",
+   "leadMelody": "L1_flute",
+   "midbass": "midbass/midbass_03_Lunar-bars01-16_C_bounce.wav",
+   "pad": "pad/pad_03_Lunar-bars01-16_C_bounce.wav"
+  },
+  {
+   "id": 4,
+   "mood": "Lunar",
+   "chords": "bars01-16",
+   "drums": "D_tension",
+   "bars": [
+    25,
+    32
+   ],
+   "808": "808/808_04_Lunar-bars01-16_D_tension.wav",
+   "arp": "arp/arp_04_Lunar-bars01-16_D_tension.wav",
+   "lead": "lead/lead_04_Lunar-bars01-16_D_tension.wav",
+   "leadMelody": "L1_answer",
+   "midbass": "midbass/midbass_04_Lunar-bars01-16_D_tension.wav",
+   "pad": "pad/pad_04_Lunar-bars01-16_D_tension.wav"
+  },
+  {
+   "id": 5,
+   "mood": "Lunar",
+   "chords": "bars01-16",
+   "drums": "E_breakdown",
+   "bars": [
+    33,
+    40
+   ],
+   "808": "808/808_05_Lunar-bars01-16_E_breakdown.wav",
+   "arp": "arp/arp_05_Lunar-bars01-16_E_breakdown.wav",
+   "lead": "lead/lead_05_Lunar-bars01-16_E_breakdown.wav",
+   "leadMelody": "L1_flute",
+   "midbass": "midbass/midbass_05_Lunar-bars01-16_E_breakdown.wav",
+   "pad": "pad/pad_05_Lunar-bars01-16_E_breakdown.wav"
+  },
+  {
+   "id": 6,
+   "mood": "Lunar",
+   "chords": "bars17-24",
+   "drums": "A_original",
+   "bars": [
+    41,
+    48
+   ],
+   "808": "808/808_06_Lunar-bars17-24_A_original.wav",
+   "arp": "arp/arp_06_Lunar-bars17-24_A_original.wav",
+   "lead": "lead/lead_06_Lunar-bars17-24_A_original.wav",
+   "leadMelody": "L2",
+   "midbass": "midbass/midbass_06_Lunar-bars17-24_A_original.wav",
+   "pad": "pad/pad_06_Lunar-bars17-24_A_original.wav"
+  },
+  {
+   "id": 7,
+   "mood": "Lunar",
+   "chords": "bars17-24",
+   "drums": "B_explore",
+   "bars": [
+    49,
+    56
+   ],
+   "808": "808/808_07_Lunar-bars17-24_B_explore.wav",
+   "arp": "arp/arp_07_Lunar-bars17-24_B_explore.wav",
+   "lead": "lead/lead_07_Lunar-bars17-24_B_explore.wav",
+   "leadMelody": "L2",
+   "midbass": "midbass/midbass_07_Lunar-bars17-24_B_explore.wav",
+   "pad": "pad/pad_07_Lunar-bars17-24_B_explore.wav"
+  },
+  {
+   "id": 8,
+   "mood": "Lunar",
+   "chords": "bars17-24",
+   "drums": "C_bounce",
+   "bars": [
+    57,
+    64
+   ],
+   "808": "808/808_08_Lunar-bars17-24_C_bounce.wav",
+   "arp": "arp/arp_08_Lunar-bars17-24_C_bounce.wav",
+   "lead": "lead/lead_08_Lunar-bars17-24_C_bounce.wav",
+   "leadMelody": "L2",
+   "midbass": "midbass/midbass_08_Lunar-bars17-24_C_bounce.wav",
+   "pad": "pad/pad_08_Lunar-bars17-24_C_bounce.wav"
+  },
+  {
+   "id": 9,
+   "mood": "Lunar",
+   "chords": "bars17-24",
+   "drums": "D_tension",
+   "bars": [
+    65,
+    72
+   ],
+   "808": "808/808_09_Lunar-bars17-24_D_tension.wav",
+   "arp": "arp/arp_09_Lunar-bars17-24_D_tension.wav",
+   "lead": "lead/lead_09_Lunar-bars17-24_D_tension.wav",
+   "leadMelody": "L2",
+   "midbass": "midbass/midbass_09_Lunar-bars17-24_D_tension.wav",
+   "pad": "pad/pad_09_Lunar-bars17-24_D_tension.wav"
+  },
+  {
+   "id": 10,
+   "mood": "Lunar",
+   "chords": "bars17-24",
+   "drums": "E_breakdown",
+   "bars": [
+    73,
+    80
+   ],
+   "808": "808/808_10_Lunar-bars17-24_E_breakdown.wav",
+   "arp": "arp/arp_10_Lunar-bars17-24_E_breakdown.wav",
+   "lead": "lead/lead_10_Lunar-bars17-24_E_breakdown.wav",
+   "leadMelody": "L2",
+   "midbass": "midbass/midbass_10_Lunar-bars17-24_E_breakdown.wav",
+   "pad": "pad/pad_10_Lunar-bars17-24_E_breakdown.wav"
+  },
+  {
+   "id": 11,
+   "mood": "Lunar",
+   "chords": "bars25-32",
+   "drums": "A_original",
+   "bars": [
+    81,
+    88
+   ],
+   "808": "808/808_11_Lunar-bars25-32_A_original.wav",
+   "arp": "arp/arp_11_Lunar-bars25-32_A_original.wav",
+   "lead": "lead/lead_11_Lunar-bars25-32_A_original.wav",
+   "leadMelody": "L3_slow",
+   "midbass": "midbass/midbass_11_Lunar-bars25-32_A_original.wav",
+   "pad": "pad/pad_11_Lunar-bars25-32_A_original.wav"
+  },
+  {
+   "id": 12,
+   "mood": "Lunar",
+   "chords": "bars25-32",
+   "drums": "B_explore",
+   "bars": [
+    89,
+    96
+   ],
+   "808": "808/808_12_Lunar-bars25-32_B_explore.wav",
+   "arp": "arp/arp_12_Lunar-bars25-32_B_explore.wav",
+   "lead": "lead/lead_12_Lunar-bars25-32_B_explore.wav",
+   "leadMelody": "L3_slow",
+   "midbass": "midbass/midbass_12_Lunar-bars25-32_B_explore.wav",
+   "pad": "pad/pad_12_Lunar-bars25-32_B_explore.wav"
+  },
+  {
+   "id": 13,
+   "mood": "Lunar",
+   "chords": "bars25-32",
+   "drums": "C_bounce",
+   "bars": [
+    97,
+    104
+   ],
+   "808": "808/808_13_Lunar-bars25-32_C_bounce.wav",
+   "arp": "arp/arp_13_Lunar-bars25-32_C_bounce.wav",
+   "lead": "lead/lead_13_Lunar-bars25-32_C_bounce.wav",
+   "leadMelody": "L3_slow",
+   "midbass": "midbass/midbass_13_Lunar-bars25-32_C_bounce.wav",
+   "pad": "pad/pad_13_Lunar-bars25-32_C_bounce.wav"
+  },
+  {
+   "id": 14,
+   "mood": "Lunar",
+   "chords": "bars25-32",
+   "drums": "D_tension",
+   "bars": [
+    105,
+    112
+   ],
+   "808": "808/808_14_Lunar-bars25-32_D_tension.wav",
+   "arp": "arp/arp_14_Lunar-bars25-32_D_tension.wav",
+   "lead": "lead/lead_14_Lunar-bars25-32_D_tension.wav",
+   "leadMelody": "L3_slow",
+   "midbass": "midbass/midbass_14_Lunar-bars25-32_D_tension.wav",
+   "pad": "pad/pad_14_Lunar-bars25-32_D_tension.wav"
+  },
+  {
+   "id": 15,
+   "mood": "Lunar",
+   "chords": "bars25-32",
+   "drums": "E_breakdown",
+   "bars": [
+    113,
+    120
+   ],
+   "808": "808/808_15_Lunar-bars25-32_E_breakdown.wav",
+   "arp": "arp/arp_15_Lunar-bars25-32_E_breakdown.wav",
+   "lead": "lead/lead_15_Lunar-bars25-32_E_breakdown.wav",
+   "leadMelody": "L3_slow",
+   "midbass": "midbass/midbass_15_Lunar-bars25-32_E_breakdown.wav",
+   "pad": "pad/pad_15_Lunar-bars25-32_E_breakdown.wav"
+  },
+  {
+   "id": 16,
+   "mood": "Sanctum",
+   "chords": "bars01-16",
+   "drums": "A_original",
+   "bars": [
+    121,
+    128
+   ],
+   "808": "808/808_16_Sanctum-bars01-16_A_original.wav",
+   "arp": "arp/arp_16_Sanctum-bars01-16_A_original.wav",
+   "lead": "lead/lead_16_Sanctum-bars01-16_A_original.wav",
+   "leadMelody": "S1",
+   "midbass": "midbass/midbass_16_Sanctum-bars01-16_A_original.wav",
+   "pad": "pad/pad_16_Sanctum-bars01-16_A_original.wav"
+  },
+  {
+   "id": 17,
+   "mood": "Sanctum",
+   "chords": "bars01-16",
+   "drums": "B_explore",
+   "bars": [
+    129,
+    136
+   ],
+   "808": "808/808_17_Sanctum-bars01-16_B_explore.wav",
+   "arp": "arp/arp_17_Sanctum-bars01-16_B_explore.wav",
+   "lead": "lead/lead_17_Sanctum-bars01-16_B_explore.wav",
+   "leadMelody": "S1",
+   "midbass": "midbass/midbass_17_Sanctum-bars01-16_B_explore.wav",
+   "pad": "pad/pad_17_Sanctum-bars01-16_B_explore.wav"
+  },
+  {
+   "id": 18,
+   "mood": "Sanctum",
+   "chords": "bars01-16",
+   "drums": "C_bounce",
+   "bars": [
+    137,
+    144
+   ],
+   "808": "808/808_18_Sanctum-bars01-16_C_bounce.wav",
+   "arp": "arp/arp_18_Sanctum-bars01-16_C_bounce.wav",
+   "lead": "lead/lead_18_Sanctum-bars01-16_C_bounce.wav",
+   "leadMelody": "S1",
+   "midbass": "midbass/midbass_18_Sanctum-bars01-16_C_bounce.wav",
+   "pad": "pad/pad_18_Sanctum-bars01-16_C_bounce.wav"
+  },
+  {
+   "id": 19,
+   "mood": "Sanctum",
+   "chords": "bars01-16",
+   "drums": "D_tension",
+   "bars": [
+    145,
+    152
+   ],
+   "808": "808/808_19_Sanctum-bars01-16_D_tension.wav",
+   "arp": "arp/arp_19_Sanctum-bars01-16_D_tension.wav",
+   "lead": "lead/lead_19_Sanctum-bars01-16_D_tension.wav",
+   "leadMelody": "S1",
+   "midbass": "midbass/midbass_19_Sanctum-bars01-16_D_tension.wav",
+   "pad": "pad/pad_19_Sanctum-bars01-16_D_tension.wav"
+  },
+  {
+   "id": 20,
+   "mood": "Sanctum",
+   "chords": "bars01-16",
+   "drums": "E_breakdown",
+   "bars": [
+    153,
+    160
+   ],
+   "808": "808/808_20_Sanctum-bars01-16_E_breakdown.wav",
+   "arp": "arp/arp_20_Sanctum-bars01-16_E_breakdown.wav",
+   "lead": "lead/lead_20_Sanctum-bars01-16_E_breakdown.wav",
+   "leadMelody": "S1",
+   "midbass": "midbass/midbass_20_Sanctum-bars01-16_E_breakdown.wav",
+   "pad": "pad/pad_20_Sanctum-bars01-16_E_breakdown.wav"
+  },
+  {
+   "id": 21,
+   "mood": "Sanctum",
+   "chords": "bars17-24",
+   "drums": "A_original",
+   "bars": [
+    161,
+    168
+   ],
+   "808": "808/808_21_Sanctum-bars17-24_A_original.wav",
+   "arp": "arp/arp_21_Sanctum-bars17-24_A_original.wav",
+   "lead": "lead/lead_21_Sanctum-bars17-24_A_original.wav",
+   "leadMelody": "S2",
+   "midbass": "midbass/midbass_21_Sanctum-bars17-24_A_original.wav",
+   "pad": "pad/pad_21_Sanctum-bars17-24_A_original.wav"
+  },
+  {
+   "id": 22,
+   "mood": "Sanctum",
+   "chords": "bars17-24",
+   "drums": "B_explore",
+   "bars": [
+    169,
+    176
+   ],
+   "808": "808/808_22_Sanctum-bars17-24_B_explore.wav",
+   "arp": "arp/arp_22_Sanctum-bars17-24_B_explore.wav",
+   "lead": "lead/lead_22_Sanctum-bars17-24_B_explore.wav",
+   "leadMelody": "S2",
+   "midbass": "midbass/midbass_22_Sanctum-bars17-24_B_explore.wav",
+   "pad": "pad/pad_22_Sanctum-bars17-24_B_explore.wav"
+  },
+  {
+   "id": 23,
+   "mood": "Sanctum",
+   "chords": "bars17-24",
+   "drums": "C_bounce",
+   "bars": [
+    177,
+    184
+   ],
+   "808": "808/808_23_Sanctum-bars17-24_C_bounce.wav",
+   "arp": "arp/arp_23_Sanctum-bars17-24_C_bounce.wav",
+   "lead": "lead/lead_23_Sanctum-bars17-24_C_bounce.wav",
+   "leadMelody": "S2",
+   "midbass": "midbass/midbass_23_Sanctum-bars17-24_C_bounce.wav",
+   "pad": "pad/pad_23_Sanctum-bars17-24_C_bounce.wav"
+  },
+  {
+   "id": 24,
+   "mood": "Sanctum",
+   "chords": "bars17-24",
+   "drums": "D_tension",
+   "bars": [
+    185,
+    192
+   ],
+   "808": "808/808_24_Sanctum-bars17-24_D_tension.wav",
+   "arp": "arp/arp_24_Sanctum-bars17-24_D_tension.wav",
+   "lead": "lead/lead_24_Sanctum-bars17-24_D_tension.wav",
+   "leadMelody": "S2",
+   "midbass": "midbass/midbass_24_Sanctum-bars17-24_D_tension.wav",
+   "pad": "pad/pad_24_Sanctum-bars17-24_D_tension.wav"
+  },
+  {
+   "id": 25,
+   "mood": "Sanctum",
+   "chords": "bars17-24",
+   "drums": "E_breakdown",
+   "bars": [
+    193,
+    200
+   ],
+   "808": "808/808_25_Sanctum-bars17-24_E_breakdown.wav",
+   "arp": "arp/arp_25_Sanctum-bars17-24_E_breakdown.wav",
+   "lead": "lead/lead_25_Sanctum-bars17-24_E_breakdown.wav",
+   "leadMelody": "S2",
+   "midbass": "midbass/midbass_25_Sanctum-bars17-24_E_breakdown.wav",
+   "pad": "pad/pad_25_Sanctum-bars17-24_E_breakdown.wav"
+  },
+  {
+   "id": 26,
+   "mood": "Sanctum",
+   "chords": "bars25-32",
+   "drums": "A_original",
+   "bars": [
+    201,
+    208
+   ],
+   "808": "808/808_26_Sanctum-bars25-32_A_original.wav",
+   "arp": "arp/arp_26_Sanctum-bars25-32_A_original.wav",
+   "lead": "lead/lead_26_Sanctum-bars25-32_A_original.wav",
+   "leadMelody": "S3_slow",
+   "midbass": "midbass/midbass_26_Sanctum-bars25-32_A_original.wav",
+   "pad": "pad/pad_26_Sanctum-bars25-32_A_original.wav"
+  },
+  {
+   "id": 27,
+   "mood": "Sanctum",
+   "chords": "bars25-32",
+   "drums": "B_explore",
+   "bars": [
+    209,
+    216
+   ],
+   "808": "808/808_27_Sanctum-bars25-32_B_explore.wav",
+   "arp": "arp/arp_27_Sanctum-bars25-32_B_explore.wav",
+   "lead": "lead/lead_27_Sanctum-bars25-32_B_explore.wav",
+   "leadMelody": "S3_slow",
+   "midbass": "midbass/midbass_27_Sanctum-bars25-32_B_explore.wav",
+   "pad": "pad/pad_27_Sanctum-bars25-32_B_explore.wav"
+  },
+  {
+   "id": 28,
+   "mood": "Sanctum",
+   "chords": "bars25-32",
+   "drums": "C_bounce",
+   "bars": [
+    217,
+    224
+   ],
+   "808": "808/808_28_Sanctum-bars25-32_C_bounce.wav",
+   "arp": "arp/arp_28_Sanctum-bars25-32_C_bounce.wav",
+   "lead": "lead/lead_28_Sanctum-bars25-32_C_bounce.wav",
+   "leadMelody": "S3_slow",
+   "midbass": "midbass/midbass_28_Sanctum-bars25-32_C_bounce.wav",
+   "pad": "pad/pad_28_Sanctum-bars25-32_C_bounce.wav"
+  },
+  {
+   "id": 29,
+   "mood": "Sanctum",
+   "chords": "bars25-32",
+   "drums": "D_tension",
+   "bars": [
+    225,
+    232
+   ],
+   "808": "808/808_29_Sanctum-bars25-32_D_tension.wav",
+   "arp": "arp/arp_29_Sanctum-bars25-32_D_tension.wav",
+   "lead": "lead/lead_29_Sanctum-bars25-32_D_tension.wav",
+   "leadMelody": "S3_slow",
+   "midbass": "midbass/midbass_29_Sanctum-bars25-32_D_tension.wav",
+   "pad": "pad/pad_29_Sanctum-bars25-32_D_tension.wav"
+  },
+  {
+   "id": 30,
+   "mood": "Sanctum",
+   "chords": "bars25-32",
+   "drums": "E_breakdown",
+   "bars": [
+    233,
+    240
+   ],
+   "808": "808/808_30_Sanctum-bars25-32_E_breakdown.wav",
+   "arp": "arp/arp_30_Sanctum-bars25-32_E_breakdown.wav",
+   "lead": "lead/lead_30_Sanctum-bars25-32_E_breakdown.wav",
+   "leadMelody": "S3_slow",
+   "midbass": "midbass/midbass_30_Sanctum-bars25-32_E_breakdown.wav",
+   "pad": "pad/pad_30_Sanctum-bars25-32_E_breakdown.wav"
+  }
+ ],
+ "leadMelodies": {
+  "L1_flute": "original trap flute",
+  "L1_answer": "flute answer phrase",
+  "L2": "Lunar bars 17-24",
+  "L3_slow": "Lunar slow",
+  "S1": "Sanctum",
+  "S2": "Sanctum (Gm start)",
+  "S3_slow": "Sanctum slow"
+ },
+ "layers": [
+  "drums",
+  "808",
+  "midbass",
+  "pad",
+  "arp",
+  "lead"
+ ]
+}

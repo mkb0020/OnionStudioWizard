@@ -305,10 +305,10 @@ const BACKDROP = { bgSrc: 'assets/images/map/background.png', colSrc: 'assets/im
    speed = SIDEWAYS CAMERA FOLLOW (SAME MEANING AS BACKDROP.speed). v = VERTICAL CAMERA FOLLOW (LIKE vCol). haze = HOW MUCH hazeColor IS MIXED IN (LIGHTER = FARTHER).
    shade = HOW MUCH shadeColor IS MIXED IN (DARKER = NEARER). offset = SIDEWAYS NUDGE IN TILE WIDTHS, SO THE LAYERS' ARCHES DON'T LINE UP. */
 const ARCADE = {
-  src: 'assets/images/map/background_column.png', cropX: 180, cropW: 640, cropH: 1000, baseY: 1000, wallTop: 20, wallBot: 260,
+  src: 'assets/images/map/background_column.png', cropX: 200, cropW: 600, cropH: 1000, baseY: 1000, wallTop: 100, wallBot: 160,
   hazeColor: '#463f7c', shadeColor: '#020008', on: true,
   layers: [   // JUST THE NEAR LAYER NOW (THE TWO FARTHER ONES WERE REMOVED; MORE CAN BE ADDED BACK FAR -> NEAR)
-    { size: 1.02, base: 0.84, speed: 0.34, v: 0.14, haze: 0.01, shade: 0.50, offset: 0.05 },   // NEAR: BIG, DARK, FASTER
+    { size: 1.02, base: 0.84, speed: 0.34, v: 0.14, haze: 0, shade: 0, offset: 0.05 },   // NEAR: BIG, DARK, FASTER
   ],
 };
 /* THE FLOOR STRIP (background_bottom.png): PINNED TO THE BOTTOM OF THE SCREEN, OVER THE BACKDROP, SO NOTHING SHOWS THROUGH UNDER THE LEVEL. top / bot = ITS OPAQUE ROWS (SOURCE PX).
@@ -824,8 +824,8 @@ const CRITTER_KINDS = {
     // WALK: 8 FRAMES FROM CRITTER RIG (+ TAIL / TENDRILS ADDED WITH SWAY + WAVE GUIDE). fps 6 ~ THE RIG'S 1.4 S CYCLE.
     // HIS ART SITS ~37 PX FURTHER LEFT IN THE WALK CELLS THAN IN THE IDLE CELLS (EYES AT x ~380 VS ~417), SO THE WALK GETS ITS OWN anchorX (NO HOP WHEN HE STARTS WALKING).
     // stepPx 12 = THE RIG'S stride / duty / frames AT 500 PX CELLS (120 / .62 / 8 / 2 = 12.1). RETUNE IF THE RIG'S STRIDE / PAW DOWN % CHANGED: ITS EXPORT JSON LISTS stepPx
-    walk: { src: 'mloom_walk_cycle.png', frames: 8, fps: 7, anchorX: 223 },
-    frame: 500, scale: 1.2, anchorX: 260, stepPx: 13, hitW: 220, hitH: 150, stepUp: 12,   // anchorX ~ UNDER HIS BODY; FEET ON THE CELL BOTTOM (NO footY NEEDED)
+    walk: { src: 'mloom_walk_cycle.png', frames: 8, fps: 6, anchorX: 223 },
+    frame: 500, scale: 1.2, anchorX: 260, stepPx: 15, hitW: 220, hitH: 150, stepUp: 12,   // anchorX ~ UNDER HIS BODY; FEET ON THE CELL BOTTOM (NO footY NEEDED)
     idleTime: [2, 5], walkTime: [2, 5], turnChance: 0.4, pauseAfterTurn: [0.8, 1.8], leash: 500,   // SLOW, HEAVY WANDERER ONCE HE CAN WALK
   },
 };
