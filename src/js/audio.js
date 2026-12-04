@@ -42,7 +42,7 @@
 
   /* ---------- MUSIC ---------- */
   const music = {
-    src: '', buffer: null, node: null, gain: null, startedAt: 0, offset: 0, playing: false, wantPlay: false, error: '',
+    src: '', buffer: null, node: null, gain: null, startedAt: 0, base: 0, rate: 1, offset: 0, playing: false, wantPlay: false, error: '',
     async load(src) {
       this.stop(true); this.src = src; this.buffer = null; this.offset = 0; this.error = '';
       try { this.buffer = await decode(src); } catch (e) { this.error = e.message || String(e); console.warn('[audio] music: ' + this.error); return false; }
@@ -53,9 +53,9 @@
       this.wantPlay = true;
       if (this.playing || !this.buffer || !ensure()) return;
       const g = ctx.createGain(); g.gain.value = 0; g.connect(musicBus);
-      const n = ctx.createBufferSource(); n.buffer = this.buffer; n.loop = true; n.connect(g);
+      const n = ctx.createBufferSource(); n.buffer = this.buffer; n.loop = true; n.playbackRate.value = this.rate; n.connect(g);
       n.start(0, this.offset % this.buffer.duration);
-      this.startedAt = ctx.currentTime - this.offset; this.node = n; this.gain = g; this.playing = true;
+      this.startedAt = ctx.currentTime; this.base = this.offset; this.node = n; this.gain = g; this.playing = true;
       ramp(g.gain, 1, FADE);
     },
     stop(now) {
@@ -68,7 +68,12 @@
     },
     toggle() { if (this.wantPlay) this.stop(); else this.play(); return this.wantPlay; },
     restart() { this.stop(true); this.offset = 0; this.play(); },
-    position() { return !this.buffer ? 0 : this.playing ? (ctx.currentTime - this.startedAt) % this.buffer.duration : this.offset; },
+    position() { return !this.buffer ? 0 : this.playing ? (this.base + (ctx.currentTime - this.startedAt) * this.rate) % this.buffer.duration : this.offset; },
+    setRate(r) {   // SPEED + PITCH TOGETHER (1 = NORMAL, 0.8 = SLOWER AND LOWER, LIKE A TAPE SLOWING DOWN). CHEAP TO CALL EVERY FRAME
+      r = Math.max(0.25, Math.min(4, r)); if (Math.abs(r - this.rate) < 0.002) return;
+      if (this.playing && this.node) { this.base = this.position(); this.startedAt = ctx.currentTime; this.node.playbackRate.value = r; }
+      this.rate = r;
+    },
   };
 
   /* ---------- SFX ---------- */

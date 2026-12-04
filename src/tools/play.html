@@ -828,8 +828,17 @@ const CRITTER_KINDS = {
     frame: 500, scale: 1.2, anchorX: 260, stepPx: 15, hitW: 220, hitH: 150, stepUp: 12,   // anchorX ~ UNDER HIS BODY; FEET ON THE CELL BOTTOM (NO footY NEEDED)
     idleTime: [2, 5], walkTime: [2, 5], turnChance: 0.4, pauseAfterTurn: [0.8, 1.8], leash: 500,   // SLOW, HEAVY WANDERER ONCE HE CAN WALK
   },
+  timeSnail: {   // NOT GOOD, NOT EVIL, JUST EXISTS. NEVER ATTACKS. GET CLOSE AND TIME SLOWS DOWN. SEE THE TIME SNAIL BLOCK BELOW
+    // ONE SHEET FOR BOTH: 6 FRAMES OF 200 PX, FACING RIGHT, FOOT ON THE CELL BOTTOM. IDLE = fps 0 = HOLDS FRAME 0 (A RESTING SNAIL)
+    idle: { src: 'timeSnail.png', frames: 6, fps: 0 },
+    walk: { src: 'timeSnail.png', frames: 6, fps: 5 },
+    // stepPx 3 -> 3 x 1.8 x 0.5 x 5 = ~13 WORLD PX / S. SNAIL SPEED. scale 1.8 = ~72 PX TALL (~2 TILES)
+    frame: 200, scale: 1.8, anchorX: 100, stepPx: 3, hitW: 120, hitH: 70, stepUp: 6,
+    idleTime: [1, 3], walkTime: [8, 16], turnChance: 0.3, pauseAfterTurn: [1.5, 3], leash: 320,   // MOSTLY GLIDING, THE OCCASIONAL REST
+    timeSnail: true,
+  },
 };
-const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
+const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 2300 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
 const critters = [];
 let crittersOn = true;
 const critRand = ([a, b]) => a + Math.random() * (b - a);
@@ -875,16 +884,198 @@ function stepCritter(c, dt) {
   else { c.vy = Math.min(c.vy + PHYS.gravity * dt, PHYS.maxFall); const ny = c.y + c.vy * dt; if (ny >= g) { c.y = g; c.vy = 0; } else c.y = ny; }
   if (c.y > FALL_Y) { c.x = c.px = SPAWN.x; c.y = c.py = SPAWN.y; c.vy = 0; }
 }
-function stepCritters(dt) { if (crittersOn) for (const c of critters) stepCritter(c, dt); }
+function stepCritters(dt) { if (crittersOn) for (const c of critters) { stepCritter(c, dt); if (CRITTER_KINDS[c.kind].timeSnail) stepSnailSim(c, CRITTER_KINDS[c.kind], dt); } }
 function drawCritters(alpha) {
   if (!crittersOn) return;
   for (const c of critters) {
     const st = c.state === 'come' ? 'walk' : c.state, K = CRITTER_KINDS[c.kind], A = K[st], im = IMG['critter_' + c.kind + '_' + st]; if (!im) continue;
     const x = c.px + (c.x - c.px) * alpha, y = c.py + (c.y - c.py) * alpha, cw = im.naturalWidth / A.frames, ch = im.naturalHeight;
     const f = Math.floor(c.animT * A.fps) % A.frames, s = SCALE * K.scale * (K.frame / ch), footY = (A.footY ?? K.footY ?? K.frame) * ch / K.frame, ax = A.anchorX ?? K.anchorX;
-    ctx.save(); ctx.translate(x, y); ctx.scale(c.dir * s, s); ctx.drawImage(im, f * cw, 0, cw, ch, -ax * ch / K.frame, -footY, cw, ch); ctx.restore();
+    ctx.save(); ctx.translate(x, y); ctx.scale(c.dir * s, s); ctx.drawImage(im, f * cw, 0, cw, ch, -ax * ch / K.frame, -footY, cw, ch);
+    if (K.timeSnail) drawSnailHands(c, f, ax * ch / K.frame, footY);   // CLOCK HANDS ON THE SHELL, IN THE SAME (FLIPPED) ART SPACE
+    ctx.restore();
     if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }
   }
+}
+
+/* ---------- TIME SNAIL ----------
+   critters/timeSnail.png (KIND timeSnail ABOVE). HE NEVER ATTACKS. THREE THINGS ARE DRAWN / RUN IN CODE ON TOP OF THE SHEET:
+   1) TIME FIELD: THE CLOSER NOVA IS TO HIS SHELL, THE SLOWER THE WHOLE SIMULATION RUNS (NOVA, CAPE, CRITTERS, PARTICLES, WORM...).
+      FULL SPEED PAST field.outer WORLD PX, minScale AT field.inner OR CLOSER, SMOOTH IN BETWEEN; timeScale EASES TOWARD ITS TARGET (field.ease).
+      THE CAMERA, SCREEN SHAKE AND THE CLOCK HANDS RUN ON REAL TIME. THE MUSIC SLOWS + DROPS IN PITCH WITH IT (music.minRate, 1 = OFF).
+      WHILE SLOWED: VIGNETTE IN vignette.color, AND A RING OF CLOCK TICKS FADES IN AROUND HIM. RIPPLES = A FAINT HINT THAT THE FIELD IS THERE.
+   2) CLOCK HANDS on the dial (ART PX OF THE 200 PX CELL, FRAME 0; dial.dy = HOW MUCH THE SHELL BOBS PER FRAME). FAR AWAY THE LONG HAND TICKS
+      LIKE A SECOND HAND (hands.minuteRate RAD/S); AS NOVA COMES CLOSER IT BLENDS INTO A SMOOTH WHIRL UP TO hands.nearRate. spin -1 = RUNS BACKWARDS.
+      THE HOUR HAND TURNS AT 1/12. HANDS ALWAYS TURN CLOCKWISE ON SCREEN, WHICHEVER WAY HE FACES.
+   3) SLIME TRAIL: A POINT EVERY slime.spacing PX BEHIND HIS FOOT WHILE HE GLIDES. WIDTH COMES FROM LAYERED SINE NOISE WITH A RANDOM SEED PER RUN
+      (THIN DRY PATCHES, FAT GLOBS), SOME POINTS GROW A DRIP THAT SLOWLY LENGTHENS DOWN THE BRICK FACE, GLINTS TWINKLE. IT DRIES (THINS + FADES)
+      OVER slime.life SECONDS OF *GAME* TIME, SO IT DRIES SLOWER INSIDE THE FIELD. WITH LIGHTING ON (L) THE GLOW IS DRAWN AGAIN OVER THE DARK.
+      EACH POINT KEEPS A SURFACE NORMAL (nx, ny), READY FOR WALL CLIMBING IN THE REAL GAME (HERE ALWAYS THE FLOOR: 0, -1).
+   HUD LINE 'time snail'. TEST HOOKS window.__play.TIME_SNAIL / timeScale() / snails(). */
+const TIME_SNAIL = {
+  field: { outer: 380, inner: 130, minScale: 0.3, ease: 3.5 },
+  dial: { x: 112.5, y: 156, dy: [0, -1, -1, -1, 0, 0], r: 10 },
+  hands: { minuteRate: Math.PI / 30, nearRate: 14, spin: 1, tickFar: true,
+           minute: { len: 0.95, w: 1.3 }, hour: { len: 0.6, w: 2 }, color: '#00ffff', glow: 'rgba(103, 254, 189, 0.45)', pin: '#FFC7FF' },
+  ripple: { every: 1.6, count: 3, maxR: 0.8, rgb: [196, 181, 253], alpha: [0.05, 0.28] },
+  ring: { r: 0.75, ticks: 12, rgb: [0, 255, 255], alpha: 0.4 },
+  vignette: { rgb: [55, 2, 90], alpha: 0.42 },
+  music: { minRate: 0.8 },
+  light: { radius: 150, color: '#00ffff' },
+  slime: { spacing: 5, back: 12, life: 16, thick: 2.4, rgb: [0, 255, 255], core: [103, 254, 189], drips: 0.06, dripMax: 6, dripSpeed: 1.2, glints: 0.3 },   // back = HOW FAR BEHIND HIS anchor (WORLD PX) IT IS LAID: UNDER THE OPAQUE PART OF THE FOOT
+};
+let timeScale = 1, timeNear = 0, timeNearDist = Infinity;
+const smooth01 = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+function snailInit(c) {
+  if (c.slime) return;
+  c.slime = []; c.simT = 0; c.near = 0; c.handM = Math.random() * Math.PI * 2; c.handH0 = Math.random() * Math.PI * 2; c.seed = Math.random() * 1000;
+}
+function snailDial(c) {   // WORLD POSITION OF THE CLOCK FACE (ALSO THE CENTRE OF THE TIME FIELD)
+  const K = CRITTER_KINDS[c.kind], D = TIME_SNAIL.dial, s = SCALE * K.scale, A = K[c.state === 'walk' ? 'walk' : 'idle'];
+  const f = A.fps ? Math.floor(c.animT * A.fps) % A.frames : 0;
+  return { x: c.x + c.dir * (D.x - (A.anchorX ?? K.anchorX)) * s, y: c.y - (K.frame - D.y - (D.dy[f] || 0)) * s };
+}
+function slimeWidth(c, x) {   // LAYERED SINES: SAME SNAIL, NEW SEED PER RUN -> NO TWO TRAILS ALIKE
+  const k = c.seed, n = 0.55 + 0.32 * Math.sin(x * 0.029 + k) + 0.2 * Math.sin(x * 0.077 + k * 1.7) + 0.12 * Math.sin(x * 0.19 + k * 2.3);
+  return TIME_SNAIL.slime.thick * Math.max(0.12, Math.min(1.25, n + (Math.random() - 0.5) * 0.12));
+}
+function stepSnailSim(c, K, dt) {   // GAME TIME (SLOWS WITH THE FIELD): SLIME DROPS, DRIES, DRIPS
+  snailInit(c); c.simT += dt;
+  const S = TIME_SNAIL.slime, L = c.slime[c.slime.length - 1];
+  if (c.state === 'walk' && c.vy === 0) {
+    const x = c.x - c.dir * S.back, y = c.y, newRun = !L || L.dir !== c.dir || Math.abs(x - L.x) > S.spacing * 3 || Math.abs(y - L.y) > 2;
+    if (newRun) c.seed += 50 + Math.random() * 500;
+    if (newRun || Math.abs(x - L.x) >= S.spacing)
+      c.slime.push({ x, y, nx: 0, ny: -1, dir: c.dir, t: c.simT, w: slimeWidth(c, x), start: newRun, glint: Math.random() < S.glints ? Math.random() * 100 : -1,
+                     drip: Math.random() < S.drips ? { len: 0, max: 3 + Math.random() * S.dripMax, r: 1 + Math.random() * 0.9 } : null });
+  }
+  while (c.slime.length && c.simT - c.slime[0].t > S.life) c.slime.shift();
+  if (c.slime.length) c.slime[0].start = true;
+  for (const p of c.slime) if (p.drip && p.drip.len < p.drip.max) p.drip.len = Math.min(p.drip.max, p.drip.len + S.dripSpeed * dt * (1.15 - p.drip.len / p.drip.max));   // SLOWS AS IT STRETCHES
+}
+function stepTimeSnails(dt) {   // REAL TIME, ONCE PER SCREEN FRAME: HOW CLOSE IS NOVA, HOW SLOW IS TIME, HOW FAST DO THE HANDS SPIN
+  const F = TIME_SNAIL.field, H = TIME_SNAIL.hands; let best = 0, bestD = Infinity;
+  if (crittersOn) for (const c of critters) {
+    if (!CRITTER_KINDS[c.kind].timeSnail) continue; snailInit(c);
+    const d0 = snailDial(c), d = Math.hypot(P.x - d0.x, P.y - HIT_H / 2 - d0.y), k = 1 - smooth01(F.inner, F.outer, d);
+    c.near = k; c.handM += (H.minuteRate + (H.nearRate - H.minuteRate) * k * k) * dt * H.spin;
+    if (k > best) best = k; if (d < bestD) bestD = d;
+  }
+  timeNear = best; timeNearDist = bestD;
+  const target = 1 + (F.minScale - 1) * best; timeScale += (target - timeScale) * Math.min(1, dt * F.ease);
+  if (Math.abs(timeScale - target) < 0.001) timeScale = target;
+  const M = window.OSWAudio && window.OSWAudio.music; if (M && M.setRate) M.setRate(1 + (TIME_SNAIL.music.minRate - 1) * (1 - timeScale) / (1 - F.minScale));
+}
+function snailHandAngle(c) {   // FAR: TICKS ONCE A SECOND WITH A LITTLE OVERSHOOT. NEAR: SMOOTH WHIRL
+  const H = TIME_SNAIL.hands, m = c.handM; if (!H.tickFar) return m;
+  const sg = H.spin < 0 ? -1 : 1, u = m * sg, step = Math.PI / 30, i = Math.floor(u / step), e = Math.min(1, (u / step - i) * 9);
+  const ticked = ((i - 1) + 1 + 2.2 * (e - 1) ** 3 + 1.2 * (e - 1) ** 2) * step * sg;   // EASE-OUT-BACK FROM THE LAST TICK TO THIS ONE
+  return ticked + (m - ticked) * Math.min(1, c.near / 0.25);
+}
+function drawSnailHands(c, f, ax, footY) {   // CALLED INSIDE drawCritters' TRANSFORM: ART PX, x ALREADY MIRRORED BY c.dir
+  const D = TIME_SNAIL.dial, H = TIME_SNAIL.hands, cx = D.x - ax, cy = D.y + (D.dy[f] || 0) - footY;
+  const m = snailHandAngle(c), h = c.handH0 + c.handM / 12, flip = c.dir;   // ANGLES CLOCKWISE FROM 12 ON SCREEN; MIRRORED SPACE NEEDS -angle
+  const pt = (a, len) => [cx + Math.sin(a * flip) * len * D.r, cy - Math.cos(a * flip) * len * D.r];
+  const hand = (a, len, w, glowW) => {
+    const [ex, ey] = pt(a, len);
+    ctx.lineCap = 'round'; ctx.strokeStyle = H.glow; ctx.lineWidth = w + glowW; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.strokeStyle = H.color; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey); ctx.stroke();
+  };
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  if (c.near > 0.05) {   // MOTION BLUR SMEAR BEHIND THE LONG HAND WHILE IT WHIRLS
+    ctx.fillStyle = 'rgba(0, 255, 255, ' + (0.22 * c.near).toFixed(3) + ')'; ctx.beginPath(); ctx.moveTo(cx, cy);
+    const trail = 1.4 * c.near * (H.spin < 0 ? -1 : 1);
+    for (let k = 0; k <= 8; k++) ctx.lineTo(...pt(m - trail * (1 - k / 8), H.minute.len)); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  hand(h, H.hour.len, H.hour.w, 1.6); hand(m, H.minute.len, H.minute.w, 1.4);
+  ctx.fillStyle = H.pin; ctx.beginPath(); ctx.arc(cx, cy, 1.3, 0, Math.PI * 2); ctx.fill();
+}
+function slimeRuns(c) { const runs = []; for (const p of c.slime) { if (p.start || !runs.length) runs.push([]); runs[runs.length - 1].push(p); } return runs; }
+function drawSlime(glowOnly) {   // BEHIND THE CRITTERS, ON TOP OF THE FLOOR. glowOnly = THE BIOLUMINESCENT PASS OVER THE LIGHTING
+  if (!crittersOn) return;
+  const S = TIME_SNAIL.slime, rgba = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + Math.max(0, a).toFixed(3) + ')';
+  for (const c of critters) {
+    if (!c.slime || !c.slime.length) continue;
+    for (const run of slimeRuns(c)) {
+      const fade = p => Math.max(0, 1 - (c.simT - p.t) / S.life), th = p => p.w * (0.3 + 0.7 * fade(p)), x0 = run[0].x, x1 = run[run.length - 1].x;
+      if (run.length > 1 && Math.abs(x1 - x0) > 1) {
+        const band = (up, down, aMul, rgb) => {   // RIBBON ALONG THE SURFACE: up = ABOVE THE FLOOR LINE, down = OVER THE BRICK FACE
+          const g = ctx.createLinearGradient(x0, 0, x1, 0);
+          for (const p of run) g.addColorStop(Math.max(0, Math.min(1, (p.x - x0) / (x1 - x0))), rgba(rgb, aMul * fade(p) ** 0.7));
+          ctx.fillStyle = g; ctx.beginPath();
+          run.forEach((p, i) => { const X = p.x, Y = p.y + p.ny * th(p) * up; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+          for (let i = run.length - 1; i >= 0; i--) { const p = run[i]; ctx.lineTo(p.x, p.y - p.ny * th(p) * down); }
+          ctx.closePath(); ctx.fill();
+        };
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        band(2.6, 3.2, glowOnly ? 0.16 : 0.12, S.rgb);   // SOFT GLOW
+        band(1.1, 1.6, glowOnly ? 0.3 : 0.38, S.core);   // THE FILM ITSELF
+        ctx.restore();
+        if (!glowOnly) {   // WET SHINE ALONG THE TOP EDGE
+          const g = ctx.createLinearGradient(x0, 0, x1, 0);
+          for (const p of run) g.addColorStop(Math.max(0, Math.min(1, (p.x - x0) / (x1 - x0))), 'rgba(255,255,255,' + (0.55 * fade(p) ** 1.5).toFixed(3) + ')');
+          ctx.strokeStyle = g; ctx.lineWidth = 0.8; ctx.beginPath();
+          run.forEach((p, i) => { const X = p.x, Y = p.y + p.ny * th(p) * 0.8; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.stroke();
+        }
+      }
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (const p of run) {
+        const a = fade(p); if (a <= 0) continue;
+        if (p.drip && p.drip.len > 0.5) {   // DRIP: THIN STEM DOWN THE BRICK FACE (AGAINST THE NORMAL) + A BULB
+          const bx = p.x - p.nx * (th(p) + p.drip.len), by = p.y - p.ny * (th(p) + p.drip.len), r = p.drip.r * (0.6 + 0.4 * a);
+          ctx.strokeStyle = rgba(S.core, 0.3 * a); ctx.lineWidth = r * 1.1; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(bx, by); ctx.stroke();
+          ctx.fillStyle = rgba(S.rgb, (glowOnly ? 0.35 : 0.55) * a); ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+          if (!glowOnly) { ctx.fillStyle = 'rgba(255,255,255,' + (0.7 * a).toFixed(3) + ')'; ctx.fillRect(bx - r * 0.45, by - r * 0.55, 0.8, 0.8); }
+        }
+        if (p.glint >= 0) {   // GLINT: A TINY 4-POINT STAR THAT TWINKLES NOW AND THEN
+          const tw = Math.max(0, Math.sin(clockT * 1.7 + p.glint)) ** 14 * a; if (tw < 0.04) continue;
+          const gx = p.x + p.nx * th(p) * 0.6, gy = p.y + p.ny * th(p) * 0.6, L = 1 + 4 * tw;
+          ctx.strokeStyle = 'rgba(255,255,255,' + tw.toFixed(3) + ')'; ctx.lineWidth = 0.8;
+          ctx.beginPath(); ctx.moveTo(gx - L, gy); ctx.lineTo(gx + L, gy); ctx.moveTo(gx, gy - L); ctx.lineTo(gx, gy + L); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+}
+function drawTimeField() {   // WORLD SPACE, BEHIND THE CRITTERS: RIPPLES (ALWAYS, FAINT) + A RING OF CLOCK TICKS WHILE NOVA IS INSIDE
+  if (!crittersOn) return;
+  const T = TIME_SNAIL, R = T.ripple, G = T.ring;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (const c of critters) {
+    if (!c.slime) continue;
+    const o = snailDial(c), near = c.near || 0;
+    for (let i = 0; i < R.count; i++) {
+      const p = ((clockT / R.every) + i / R.count) % 1, r = 18 + p * T.field.outer * R.maxR, a = (1 - p) ** 2 * (R.alpha[0] + (R.alpha[1] - R.alpha[0]) * near);
+      ctx.strokeStyle = 'rgba(' + R.rgb.join(',') + ',' + a.toFixed(3) + ')'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(o.x, o.y, r, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (near > 0.02) {
+      const rr = T.field.inner * G.r + 8 * (1 - near), rot = c.handM * 0.04 * (T.hands.spin < 0 ? -1 : 1);
+      ctx.strokeStyle = 'rgba(' + G.rgb.join(',') + ',' + (G.alpha * near * 0.35).toFixed(3) + ')'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(o.x, o.y, rr, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(' + G.rgb.join(',') + ',' + (G.alpha * near).toFixed(3) + ')';
+      for (let i = 0; i < G.ticks; i++) {
+        const a = rot + i * Math.PI * 2 / G.ticks, big = i % 3 === 0, l0 = rr - (big ? 12 : 6);
+        ctx.lineWidth = big ? 2.2 : 1.2; ctx.beginPath(); ctx.moveTo(o.x + Math.sin(a) * l0, o.y - Math.cos(a) * l0); ctx.lineTo(o.x + Math.sin(a) * rr, o.y - Math.cos(a) * rr); ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+function drawTimeVignette() {   // SCREEN SPACE, OVER THE WORLD + LIGHTING, UNDER THE HUD
+  const k = (1 - timeScale) / (1 - TIME_SNAIL.field.minScale); if (k < 0.01) return;
+  const V = TIME_SNAIL.vignette, g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) / 2);
+  g.addColorStop(0, 'rgba(' + V.rgb.join(',') + ',0)'); g.addColorStop(1, 'rgba(' + V.rgb.join(',') + ',' + (V.alpha * k).toFixed(3) + ')');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function snailLights(cx) {
+  const out = []; if (!crittersOn) return out;
+  for (const c of critters) { if (!c.slime || Math.abs(c.x - cx) > W / 2 + 300) continue; const o = snailDial(c); out.push({ x: o.x, y: o.y, r: TIME_SNAIL.light.radius * (1 + 0.6 * c.near) * (1 + 0.04 * Math.sin(clockT * 2)), color: TIME_SNAIL.light.color }); }
+  return out;
+}
+function timeSnailHud() {
+  if (!critters.some(c => c.slime)) return crittersOn ? 'none' : 'off (N)';
+  return 'time x' + timeScale.toFixed(2) + '   nearest ' + (isFinite(timeNearDist) ? timeNearDist.toFixed(0) + ' px' : '-') + '   field ' + (timeNear * 100).toFixed(0) + '%   slime pts ' + critters.reduce((n, c) => n + (c.slime ? c.slime.length : 0), 0) + '   music x' + (window.OSWAudio && window.OSWAudio.music.rate ? window.OSWAudio.music.rate.toFixed(2) : '-');
 }
 
 /* ---------- BURROWING WORM (VISUAL ONLY: NO COLLISIONS, NO PLAYER INTERACTION) ----------
@@ -2193,6 +2384,7 @@ function collectLights(px, py, cx) {   // { x, y, r, color } IN WORLD PX
   const L = [{ x: px, y: py - LIGHT.player.height, r: LIGHT.player.radius * (1 + 0.015 * Math.sin(clockT * 3)), color: LIGHT.player.color }];
   for (let i = 0; i < Math.min(2, spells.length); i++) L.push({ x: spells[i].x, y: spells[i].y, r: LIGHT.spell.radius * (1 + 0.06 * Math.sin(clockT * 40)), color: LIGHT.spell.color });
   L.push(...catLights());
+  for (const l of snailLights(cx)) if (L.length < LIGHT.max - 1) L.push(l);
   const near = lamps.filter(l => Math.abs(l.x - cx) < W / 2 + LAMP.radius).sort((a, b) => Math.abs(a.x - cx) - Math.abs(b.x - cx)).slice(0, LIGHT.max - L.length);
   for (const l of near) L.push({ x: l.x, y: l.y + flameLightOff, r: LAMP.radius * lampFlicker(l), color: l.color });
   return L;
@@ -2385,6 +2577,7 @@ function drawHud() {
     'worm (K): ' + (worm.on ? worm.state + (worm.state === 'hidden' ? ' ' + Math.max(0, worm.t).toFixed(1) + 's' : (worm.state === 'tunnel' ? '   ridge x ' + worm.tx.toFixed(0) : '') + '   exit x ' + worm.x0.toFixed(0) + (worm.dir > 0 ? ' >' : ' <')) + '   particles ' + wormParts.length : 'off') + '   J = tunnel under Nova, come up in front of her',
     'slash (F): ' + slashHud(),
     'pet (C): ' + (pet.phase === 'none' ? (pet.msgT > 0 ? pet.msg : 'ready') : pet.phase + (pet.dbg ? '   reach ' + (pet.dbg.reach * 100).toFixed(0) + '%   shoulder ' + pet.dbg.r1.toFixed(1) + 'deg   elbow ' + pet.dbg.r2.toFixed(1) + 'deg' : '')),
+    'time snail: ' + timeSnailHud(),
     'audio: ' + audioHud(),
     'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   C head pats (hold)   J worm   R respawn   H hide UI   F1 hitboxes   M music   P blips   O platform art',
   ];
@@ -2399,6 +2592,7 @@ function render(alpha) {
   drawLevel(cam.x - W / 2 - 60, cam.x + W / 2 + 60);
   drawTorches(cam.x - W / 2, cam.x + W / 2);                              // z 3
   drawWorm(alpha);                                                        // z 4: THE WORM, ITS HOLES AND THE DEBRIS BEHIND HIM (CLIPPED AT THE FLOOR)
+  drawTimeField(); drawSlime(false);                                      // z 4.8: TIME SNAIL RIPPLES + SLIME TRAILS, ON THE FLOOR BEHIND HIM
   drawCritters(alpha);                                                    // z 5: WANDERING CRITTERS, BEHIND THE PLAYER AND HER FX
   drawWormFront();                                                        // z 5.5: ROCKS / SMOKE IN FRONT OF THE WORM
   drawParticles();                                                        // z 8
@@ -2419,6 +2613,8 @@ function render(alpha) {
     const bc = capeColliders(); if (bc) { ctx.strokeStyle = '#dc4ce8'; for (const c of bc) { ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.stroke(); } }   // CAPE BODY CIRCLES
   }
   ctx.restore(); drawLighting(x, y, cam.x + shake.x, cam.y + shake.y);
+  if (lighting.on) { ctx.save(); ctx.translate(Math.round(W / 2 - cam.x - shake.x), Math.round(H / 2 - cam.y - shake.y)); drawSlime(true); ctx.restore(); }   // GLOWING SLIME OVER THE DARK
+  drawTimeVignette();
   if (lighting.on && !MAP.on) { ctx.save(); ctx.translate(Math.round(W / 2 - cam.x - shake.x), Math.round(H / 2 - cam.y - shake.y)); drawDecor(cam.x - W / 2 - 60, cam.x + W / 2 + 60, true); ctx.restore(); }   // BIOLUMINESCENCE OVER THE DARK
   drawHud();
 }
@@ -2430,7 +2626,7 @@ function frame(now) {
   clockT = now / 1000;
   const frozen = hitStopT > 0; if (frozen) { hitStopT -= dt; acc = 0; }   // HIT-STOP: THE SIMULATION AND THE CAMERA FOLLOW STAND STILL, THE SHAKE KEEPS GOING
   if (!paused && !frozen) {
-    acc += dt; let n = 0;
+    stepTimeSnails(dt); acc += dt * timeScale; let n = 0;   // TIME SNAIL: timeScale < 1 = SLOW MOTION FOR THE WHOLE SIMULATION
     while (acc >= FIXED_DT && n++ < 8) { tick(FIXED_DT); acc -= FIXED_DT; if (hitStopT > 0) { acc = 0; break; } }
     if (n >= 8) acc = 0;   // A LONG STALL (TAB SWITCH): DROP THE BACKLOG INSTEAD OF SPIRALLING
   }
@@ -2569,7 +2765,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { PLATFORM, PLATFORM_COLS, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
