@@ -1,0 +1,510 @@
+/* ======================================================================
+   MUSIC ENGINE - ASTRAL RELICISM LAYERED SECTION MUSIC (WEB AUDIO, NO LIBRARIES, NO DOM)
+   ONE FILE, SHARED BY THE OSW DJ BOOTH AND THE GAME. LOAD IT WITH A PLAIN <script src="js/musicEngine.js"></script>
+   (IT SETS window.MusicEngine) OR import IT FOR ITS SIDE EFFECT; THE PURE HELPERS ARE ON MusicEngine.util FOR TESTS.
+
+   THE MUSIC: 30 SECTIONS OF 8 BARS (140 BPM, 13.714 s), 6 LAYERS EACH (drums, 808, midbass, pad, arp, lead),
+   EVERY SECTION CAN FOLLOW EVERY OTHER. manifest.json (IN THE MUSIC FOLDER) LISTS THE FILES.
+
+   QUICK START
+     const music = MusicEngine.create({ base: 'assets/audio/music_ogg/' });   // OPTIONAL: ctx (AN AudioContext), output (A NODE)
+     await music.init();                         // LOADS manifest.json (NO AUDIO DECODED YET)
+     music.loadPresets(json);                    // OPTIONAL: mixPresets.json SAVED BY THE DJ BOOTH
+     music.unlockOn(window);                     // BROWSERS KEEP AUDIO SILENT UNTIL THE FIRST CLICK / KEY
+     await music.play();                         // AUTO DJ PICKS SECTIONS BY MOOD + INTENSITY
+     music.setMood('Sanctum');                   // NEXT PICK COMES FROM SANCTUM ({ at: 'bar' } = SWITCH AT THE NEXT BAR)
+     music.setIntensity(0.8);                    // 0 = SPARSE / BREAKDOWNS, 1 = BOUNCE / TENSION DRUMS
+     music.setSnapshot('Tension', 2.0);          // CROSSFADE THE WHOLE MIX TO A SAVED SNAPSHOT OVER 2 s
+     music.setLayer('lead', true, 4);            // FADE ONE LAYER IN / OUT
+     music.setTimeScale(0.6, 0.5);               // SLOWER + LOWER (TIME SNAIL). SCHEDULING STAYS EXACT
+     music.trigger('timeSlow') / release('timeSlow'), trigger('lowHealth'), trigger('deep')
+     music.queue(12, { at: 'section' | 'bar' })  // MANUAL PICK (THE BOOTH'S DECK)
+
+   TIMING: SECTIONS ARE SCHEDULED BY TIME ON THE AudioContext CLOCK, NEVER BY BUFFER LENGTH (FILES ARE 658,285 OR 658,286
+   SAMPLES). A RateClock MAPS "MUSIC SECONDS" (AT RATE 1) TO CONTEXT TIME, SO playbackRate GLIDES KEEP THE GRID EXACT.
+   SIGNAL FLOW PER LAYER: source -> sectionEnv -> on (layer fade) -> vol -> mute -> pan -> analyser -> MIX BUS
+                                                                                   pan -> reverb send / echo send
+   MIX BUS -> highpass -> lowpass -> master -> output.   REVERB = ConvolverNode, IMPULSE MADE IN CODE (TAILS RING ON PAST CUTS)
+   ====================================================================== */
+(function (root) {
+  'use strict';
+
+  const LAYERS = ['drums', '808', 'midbass', 'pad', 'arp', 'lead'];
+  const PATTERNS = ['A_original', 'B_explore', 'C_bounce', 'D_tension', 'E_breakdown'];
+  const MOODS = ['Lunar', 'Sanctum'];
+  // HOW BUSY EACH DRUM PATTERN FEELS, 0..1 (AUTO DJ MATCHES THIS TO INTENSITY)
+  const PATTERN_ENERGY = { A_original: 0.55, B_explore: 0.25, C_bounce: 0.8, D_tension: 0.95, E_breakdown: 0.05 };
+  // KICK STEPS IN 16THS, 32 STEPS = 2 BARS, REPEATS 4x PER SECTION (FOR SIDECHAIN-STYLE DUCKING LATER)
+  const KICKS = {
+    A_original: [0, 6, 10, 16, 22, 25, 27], B_explore: [0, 10, 16, 26], C_bounce: [0, 3, 7, 10, 16, 19, 22, 27],
+    D_tension: [0, 6, 10, 14, 16, 20, 22], E_breakdown: [0],
+  };
+  const DEFAULT_GAIN = { drums: 0.5, '808': 0.5, midbass: 0.28, pad: 0.22, arp: 0.32, lead: 0.33 };
+  const SANCTUM_PAD_TRIM = 0.6;   // SANCTUM ARP SITS IN THE PAD'S RANGE, SO THE PAD STEPS BACK THERE
+  // REVERB SPACES: seconds = TAIL LENGTH, decay = HOW FAST IT DIES (HIGHER = SHORTER), damp = LOWPASS ON THE TAIL (Hz), pre = PRE-DELAY
+  const REVERBS = {
+    tunnel: { label: 'SMALL TUNNEL', seconds: 1.6, decay: 3.4, damp: 6500, pre: 0.008 },
+    cavern: { label: 'CAVERN', seconds: 3.8, decay: 2.4, damp: 4200, pre: 0.022 },
+    shaft:  { label: 'ENDLESS SHAFT', seconds: 8.0, decay: 1.6, damp: 3000, pre: 0.045 },
+  };
+  const ECHO_TIMES = { e: { label: '1/8', beats: 0.5 }, d8: { label: 'DOTTED 1/8', beats: 0.75 }, q: { label: '1/4', beats: 1 }, d4: { label: 'DOTTED 1/4', beats: 1.5 } };
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, +v || 0));
+  const copy = (o) => JSON.parse(JSON.stringify(o));
+
+  /* ---------- MIX STATE ---------- */
+  function defaultMix() {
+    const layers = {};
+    for (const l of LAYERS) layers[l] = { on: l !== 'lead', vol: DEFAULT_GAIN[l], pan: 0, rev: 0.12, echo: 0, mute: false };
+    layers.arp.rev = 0.28; layers.arp.pan = -0.15; layers.lead.rev = 0.3; layers.lead.echo = 0.18; layers.lead.pan = 0.12;
+    layers.pad.rev = 0.35; layers['808'].rev = 0; layers.midbass.rev = 0.05; layers.drums.rev = 0.08;
+    return { layers, reverb: { space: 'cavern', ret: 0.55 }, echo: { time: 'd8', feedback: 0.35, ret: 0.5 }, filter: { lp: 20000, hp: 20 }, master: 0.9 };
+  }
+  function normalizeMix(m) {   // FILLS ANYTHING MISSING SO OLD PRESET FILES STILL LOAD
+    const d = defaultMix(); m = m && typeof m === 'object' ? m : {};
+    const out = { layers: {}, reverb: Object.assign(d.reverb, m.reverb), echo: Object.assign(d.echo, m.echo), filter: Object.assign(d.filter, m.filter), master: m.master == null ? d.master : clamp(m.master, 0, 1.5) };
+    for (const l of LAYERS) out.layers[l] = Object.assign(d.layers[l], (m.layers || {})[l]);
+    if (!REVERBS[out.reverb.space]) out.reverb.space = 'cavern';
+    if (!ECHO_TIMES[out.echo.time]) out.echo.time = 'd8';
+    return out;
+  }
+  function defaultSnapshots() {
+    const explore = defaultMix();
+    const tension = defaultMix();
+    Object.assign(tension.layers.lead, { on: true }); tension.layers.drums.vol = 0.58; tension.layers.arp.vol = 0.36; tension.reverb.space = 'tunnel';
+    const sanctum = defaultMix();
+    sanctum.reverb = { space: 'shaft', ret: 0.62 }; sanctum.layers.arp.rev = 0.4; sanctum.layers.pad.rev = 0.5; sanctum.filter.lp = 9000; sanctum.layers.drums.vol = 0.42;
+    const cutscene = defaultMix();
+    Object.assign(cutscene.layers.drums, { on: false }); Object.assign(cutscene.layers['808'], { on: false }); Object.assign(cutscene.layers.lead, { on: true, rev: 0.45 });
+    cutscene.layers.pad.vol = 0.3; cutscene.reverb = { space: 'shaft', ret: 0.7 };
+    const timeSlow = defaultMix();
+    timeSlow.reverb = { space: 'shaft', ret: 0.8 }; timeSlow.filter.lp = 2400; timeSlow.layers.arp.rev = 0.55; timeSlow.layers.pad.rev = 0.6; timeSlow.layers.drums.vol = 0.35;
+    return { Explore: explore, Tension: tension, Sanctum: sanctum, Cutscene: cutscene, TimeSlow: timeSlow };
+  }
+
+  /* ---------- RATE CLOCK: MUSIC SECONDS <-> CONTEXT TIME WITH LINEAR RATE GLIDES ---------- */
+  class RateClock {
+    constructor(t0, pos0 = 0, rate = 1) { this.t = t0; this.p = pos0; this.r0 = rate; this.r1 = rate; this.ramp = 0; }
+    rateAt(t) { const dt = t - this.t; if (dt <= 0 || this.ramp <= 0) return dt >= this.ramp ? this.r1 : this.r0; return dt >= this.ramp ? this.r1 : this.r0 + (this.r1 - this.r0) * dt / this.ramp; }
+    pos(t) {
+      const dt = t - this.t;
+      if (dt <= 0) return this.p + dt * this.r0;
+      if (dt < this.ramp) return this.p + this.r0 * dt + (this.r1 - this.r0) * dt * dt / (2 * this.ramp);
+      return this.p + (this.r0 + this.r1) / 2 * this.ramp + this.r1 * (dt - this.ramp);
+    }
+    timeAt(pos) {
+      const dp = pos - this.p;
+      if (dp <= 0) return this.t + dp / this.r0;
+      const rampPos = (this.r0 + this.r1) / 2 * this.ramp;
+      if (dp >= rampPos) return this.t + this.ramp + (dp - rampPos) / this.r1;
+      const a = (this.r1 - this.r0) / this.ramp;   // SOLVE a/2 dt^2 + r0 dt - dp = 0
+      if (Math.abs(a) < 1e-9) return this.t + dp / this.r0;
+      return this.t + (-this.r0 + Math.sqrt(this.r0 * this.r0 + 2 * a * dp)) / a;
+    }
+    setRate(t, rate, glide = 0) { const p = this.pos(t), r = this.rateAt(t); this.t = t; this.p = p; this.r0 = r; this.r1 = rate; this.ramp = Math.max(0, glide); }
+  }
+
+  /* ---------- AUTO DJ ---------- */
+  // PICKS THE NEXT SECTION. state = { mood, intensity, history: [ids, newest last], sinceBreak, breakEvery }
+  function pickNext(sections, state, rng = Math.random) {
+    const last = state.history.length ? state.history[state.history.length - 1] : null;
+    const lastSec = sections.find((s) => s.id === last) || null;
+    let pool = sections.filter((s) => s.mood === state.mood && s.id !== last);
+    if (!pool.length) pool = sections.filter((s) => s.id !== last);
+    const recent = state.history.slice(-4);
+    const needBreak = state.sinceBreak >= (state.breakEvery || 6);
+    const lvl = clamp(state.intensity, 0, 1);
+    const weights = pool.map((s) => {
+      let w;
+      if (s.drums === 'E_breakdown') w = needBreak ? 30 : (lastSec && lastSec.drums === 'E_breakdown' ? 0 : 0.04 + 0.25 * (1 - lvl) * (1 - lvl));
+      else { const d = PATTERN_ENERGY[s.drums] - lvl; w = Math.exp(-(d * d) / (2 * 0.22 * 0.22)); if (needBreak) w *= 0.05; }
+      if (lastSec) {
+        if (s.chords === lastSec.chords) w *= 0.8;                         // MOVE THROUGH THE CHORD GROUPS
+        if (s.leadMelody === lastSec.leadMelody) w *= 0.6;                  // VARY THE MELODY
+      }
+      if (recent.includes(s.id)) w *= 0.25;                                 // NOT THE SAME FEW OVER AND OVER
+      return Math.max(0, w);
+    });
+    const total = weights.reduce((a, b) => a + b, 0);
+    if (total <= 0) return pool[Math.floor(rng() * pool.length)].id;
+    let x = rng() * total;
+    for (let i = 0; i < pool.length; i++) { x -= weights[i]; if (x <= 0) return pool[i].id; }
+    return pool[pool.length - 1].id;
+  }
+
+  /* ---------- IMPULSE RESPONSE (NOISE WITH A SHAPED DECAY, DARKER AS IT FADES) ---------- */
+  function makeImpulse(ctx, spec, seed = 1) {
+    const sr = ctx.sampleRate, len = Math.max(1, Math.floor(sr * (spec.seconds + spec.pre))), pre = Math.floor(sr * spec.pre);
+    const buf = ctx.createBuffer(2, len, sr);
+    let s = seed * 9301 + 49297;
+    const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x3fffffff - 1; };
+    for (let c = 0; c < 2; c++) {
+      const d = buf.getChannelData(c); let lp = 0;
+      for (let i = pre; i < len; i++) {
+        const t = (i - pre) / sr, k = t / spec.seconds;
+        const env = Math.pow(1 - k, spec.decay) * (t < 0.004 ? t / 0.004 : 1);
+        const cut = spec.damp * (1 - 0.75 * k);                      // HIGHS DIE FIRST
+        const a = 1 - Math.exp(-2 * Math.PI * cut / sr);
+        lp += a * (rnd() - lp);
+        d[i] = lp * env;
+      }
+    }
+    let peak = 0; for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(d[i])); }
+    const norm = peak ? 0.5 / peak : 1;
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] *= norm; }
+    return buf;
+  }
+
+  /* ---------- ENGINE ---------- */
+  const LOOKAHEAD = 2.5;        // SECONDS AHEAD A SECTION IS SCHEDULED (A THROTTLED TIMER STILL MAKES IT)
+  const TICK_MS = 150;
+  const CACHE_MAX = 40;         // DECODED BUFFERS KEPT (~5.3 MB EACH: 40 = ~210 MB; ALL 155 WOULD BE ~820 MB)
+  const SWITCH_FADE = 0.05;
+  const LOAD_TIMEOUT_MS = 20000;     // FADE WHEN A SECTION IS CUT AT A BAR
+
+  class Engine {
+    constructor(opts = {}) {
+      this.base = (opts.base || 'assets/audio/music_ogg/').replace(/\/?$/, '/');
+      this.ctx = opts.ctx || null; this._output = opts.output || null;
+      this.manifest = null; this.sections = []; this.byId = new Map();
+      this.mix = defaultMix(); this.snapshots = defaultSnapshots(); this.snapshotName = 'Explore';
+      this.solo = new Set();
+      this.mood = 'Lunar'; this.intensity = 0.4; this.auto = true; this.breakEvery = 6;
+      this.history = []; this.sinceBreak = 0; this.nextId = null; this.queued = null; this.resumeId = null; this.resumeId = null;
+      this.playing = false; this.clock = null; this.live = []; this.rate = 1; this.triggers = new Set();
+      this.cache = new Map(); this.loading = new Map(); this.errors = []; this.listeners = {};
+      this.rng = opts.rng || Math.random;
+      this._timer = null; this.nodes = null;
+    }
+
+    /* ----- SETUP ----- */
+    async init() {
+      const r = await fetch(this.base + 'manifest.json');
+      if (!r.ok) throw new Error('manifest.json: ' + r.status + ' at ' + this.base);
+      this.manifest = await r.json();
+      this.sections = this.manifest.sections; this.byId = new Map(this.sections.map((s) => [s.id, s]));
+      this.sectionSeconds = this.manifest.sectionSeconds || (60 / this.manifest.bpm) * this.manifest.beatsPerBar * this.manifest.barsPerSection;
+      this.barSeconds = this.sectionSeconds / this.manifest.barsPerSection;
+      this.beatSeconds = this.barSeconds / this.manifest.beatsPerBar;
+      return this;
+    }
+    ensureCtx() {
+      if (this.nodes) return this.ctx;
+      const AC = root.AudioContext || root.webkitAudioContext;
+      if (!this.ctx) { if (!AC) throw new Error('No Web Audio in this browser'); this.ctx = new AC({ latencyHint: 'playback' }); }
+      const c = this.ctx, n = this.nodes = { ch: {} };
+      n.master = c.createGain(); n.master.connect(this._output || c.destination);
+      n.lp = c.createBiquadFilter(); n.lp.type = 'lowpass'; n.lp.Q.value = 0.5;
+      n.hp = c.createBiquadFilter(); n.hp.type = 'highpass'; n.hp.Q.value = 0.5;
+      n.bus = c.createGain(); n.bus.connect(n.hp); n.hp.connect(n.lp); n.lp.connect(n.master);
+      n.meter = c.createAnalyser(); n.meter.fftSize = 1024; n.master.connect(n.meter);
+      // REVERB
+      n.revIn = c.createGain(); n.conv = c.createConvolver(); n.revRet = c.createGain();
+      n.revIn.connect(n.conv); n.conv.connect(n.revRet); n.revRet.connect(n.bus);
+      this._impulses = {};
+      // ECHO (FEEDBACK LOOP WITH A DARKENING FILTER SO REPEATS FADE INTO THE DISTANCE)
+      n.echoIn = c.createGain(); n.delay = c.createDelay(4); n.fb = c.createGain(); n.fbLp = c.createBiquadFilter(); n.fbLp.type = 'lowpass'; n.fbLp.frequency.value = 3500;
+      n.echoRet = c.createGain();
+      n.echoIn.connect(n.delay); n.delay.connect(n.fbLp); n.fbLp.connect(n.fb); n.fb.connect(n.delay); n.fbLp.connect(n.echoRet); n.echoRet.connect(n.bus);
+      n.echoRet.connect(n.revIn);   // ECHOES GET A LITTLE OF THE ROOM TOO
+      for (const l of LAYERS) {
+        const ch = n.ch[l] = { in: c.createGain(), on: c.createGain(), vol: c.createGain(), mute: c.createGain(), pan: c.createStereoPanner(), rev: c.createGain(), echo: c.createGain(), an: c.createAnalyser() };
+        ch.an.fftSize = 512;
+        ch.in.connect(ch.on); ch.on.connect(ch.vol); ch.vol.connect(ch.mute); ch.mute.connect(ch.pan);
+        ch.pan.connect(n.bus); ch.pan.connect(ch.an); ch.pan.connect(ch.rev); ch.pan.connect(ch.echo);
+        ch.rev.connect(n.revIn); ch.echo.connect(n.echoIn);
+      }
+      this.applyMix(this.mix, 0);
+      return c;
+    }
+    unlockOn(target) {
+      const go = () => { try { this.ensureCtx(); if (this.ctx.state !== 'running') this.ctx.resume(); } catch (e) { /* NO AUDIO */ } };
+      ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => target.addEventListener(ev, go, { passive: true }));
+    }
+    on(name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); }
+    off(name, fn) { this.listeners[name] = (this.listeners[name] || []).filter((f) => f !== fn); }
+    emit(name, data) { (this.listeners[name] || []).forEach((fn) => { try { fn(data); } catch (e) { console.error(e); } }); }
+
+    /* ----- LOADING (LAZY, CACHED, OLDEST UNUSED DROPPED FIRST) ----- */
+    pathsFor(id) {
+      const s = this.byId.get(id); if (!s) return [];
+      return LAYERS.map((l) => l === 'drums' ? this.manifest.drums[s.drums] : s[l]);
+    }
+    isReady(id) { return this.pathsFor(id).every((p) => this.cache.has(p)); }
+    async loadBuffer(path) {
+      if (this.cache.has(path)) { const e = this.cache.get(path); e.used = performance.now(); return e.buf; }
+      if (this.loading.has(path)) return this.loading.get(path);
+      const p = (async () => {
+        const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = setTimeout(() => ac && ac.abort(), LOAD_TIMEOUT_MS);   // A STALLED FILE IS DROPPED, SO THE NEXT TRY STARTS FRESH
+        let data;
+        try {
+          const r = await fetch(this.base + path, ac ? { signal: ac.signal } : undefined); if (!r.ok) throw new Error(r.status + ' ' + path);
+          data = await r.arrayBuffer();
+        } catch (e) { throw new Error((e.name === 'AbortError' ? 'TIMEOUT ' : '') + (e.message || e) + ' (' + path + ')'); } finally { clearTimeout(timer); }
+        const buf = await new Promise((res, rej) => { const q = this.ensureCtx().decodeAudioData(data, res, rej); if (q && q.catch) q.catch(rej); });
+        this.cache.set(path, { buf, used: performance.now() }); this.trimCache();
+        return buf;
+      })();
+      this.loading.set(path, p);
+      try { return await p; } catch (e) { this.errors.push(e.message || String(e)); console.warn('[music] ' + (e.message || e)); throw e; } finally { this.loading.delete(path); }
+    }
+    load(id) { return Promise.all(this.pathsFor(id).map((p) => this.loadBuffer(p))); }
+    preloadMood(mood) { return Promise.allSettled(this.sections.filter((s) => s.mood === mood).slice(0, 6).map((s) => this.load(s.id))); }
+    trimCache() {
+      if (this.cache.size <= CACHE_MAX) return;
+      const keep = new Set();
+      for (const s of this.live) this.pathsFor(s.id).forEach((p) => keep.add(p));
+      [this.nextId, this.queued && this.queued.id].forEach((id) => id && this.pathsFor(id).forEach((p) => keep.add(p)));
+      const old = [...this.cache.entries()].filter(([p]) => !keep.has(p)).sort((a, b) => a[1].used - b[1].used);
+      while (this.cache.size > CACHE_MAX && old.length) this.cache.delete(old.shift()[0]);
+    }
+
+    /* ----- TRANSPORT ----- */
+    async play(id) {
+      this.ensureCtx(); if (this.ctx.state !== 'running') { try { await this.ctx.resume(); } catch (e) { /* WAITS FOR UNLOCK */ } }
+      if (this.playing) this.stop(0.05);
+      const first = id || (this.auto ? pickNext(this.sections, this.djState(), this.rng) : this.sections.find((s) => s.mood === this.mood).id);
+      await this.load(first);
+      const t0 = this.ctx.currentTime + 0.08;
+      this.clock = new RateClock(t0, 0, this.rate);
+      this.playing = true; this.queued = null; this.nextId = null;
+      this.nodes.master.gain.cancelScheduledValues(t0); this.nodes.master.gain.setValueAtTime(this.mix.master, t0);
+      this.startSection(first, 0, 0);
+      this.prepareNext();
+      clearInterval(this._timer); this._timer = setInterval(() => this.tick(), TICK_MS);
+      this.emit('play', { id: first });
+    }
+    stop(fade = 0.35) {
+      if (!this.playing) return;
+      this.playing = false; clearInterval(this._timer); this._timer = null;
+      const c = this.ctx, t = c.currentTime, g = this.nodes.master.gain;
+      g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + fade);
+      for (const s of this.live) this.killSection(s, t + fade);
+      this.live = [];
+      setTimeout(() => { if (!this.playing) { g.cancelScheduledValues(c.currentTime); g.setValueAtTime(this.mix.master, c.currentTime); } }, fade * 1000 + 80);
+      this.emit('stop', {});
+    }
+    // SCHEDULE SECTION id SO ITS BEAT 1 SITS AT MUSIC POSITION startPos; offset = MUSIC SECONDS INTO THE SECTION TO START FROM
+    startSection(id, startPos, offset) {
+      const c = this.ctx, s = this.byId.get(id), when = this.clock.timeAt(startPos + offset);
+      const sec = { id, startPos, when, srcs: [], prevSinceBreak: this.sinceBreak };
+      LAYERS.forEach((l, i) => {
+        const e = this.cache.get(this.pathsFor(id)[i]); if (!e) return;
+        e.used = performance.now();
+        const src = c.createBufferSource(); src.buffer = e.buf;
+        const env = c.createGain();
+        env.gain.value = (l === 'pad' && s.mood === 'Sanctum') ? SANCTUM_PAD_TRIM : 1;
+        if (offset > 0) { env.gain.setValueAtTime(0, when); env.gain.linearRampToValueAtTime(env.gain.value || 1, when + SWITCH_FADE); }
+        src.connect(env); env.connect(this.nodes.ch[l].in);
+        this.applyRateTo(src.playbackRate, when);
+        src.start(Math.max(when, c.currentTime), offset);
+        src.onended = () => { try { env.disconnect(); } catch (er) { /* GONE */ } };
+        sec.srcs.push({ src, env, layer: l });
+      });
+      this.live.push(sec);
+      this.history.push(id); if (this.history.length > 32) this.history.shift();
+      this.sinceBreak = s.drums === 'E_breakdown' ? 0 : this.sinceBreak + 1;
+      this.emit('scheduled', { id, when });
+      return sec;
+    }
+    killSection(sec, at) {
+      for (const { src, env } of sec.srcs) {
+        try { env.gain.cancelScheduledValues(at - SWITCH_FADE); env.gain.setValueAtTime(env.gain.value, Math.max(this.ctx.currentTime, at - SWITCH_FADE)); env.gain.linearRampToValueAtTime(0, at); src.stop(at + 0.01); } catch (e) { /* ALREADY STOPPED */ }
+      }
+    }
+    applyRateTo(param, from) {   // COPY THE CLOCK'S RATE CURVE ONTO A SOURCE'S playbackRate
+      const k = this.clock; param.cancelScheduledValues(0);
+      param.setValueAtTime(k.rateAt(from), from);
+      if (k.ramp > 0 && from < k.t + k.ramp) param.linearRampToValueAtTime(k.r1, k.t + k.ramp);
+    }
+    djState() { return { mood: this.mood, intensity: this.intensity, history: this.history, sinceBreak: this.sinceBreak, breakEvery: this.breakEvery }; }
+    prepareNext() {   // CHOOSE WHAT COMES NEXT EARLY SO ITS FILES DECODE WHILE THE CURRENT SECTION PLAYS
+      if (this.queued) { this.load(this.queued.id).catch(() => {}); return; }
+      this.nextId = this.auto ? pickNext(this.sections, this.djState(), this.rng) : (this.history[this.history.length - 1]);
+      this.load(this.nextId).catch(() => {});
+      this.emit('next', { id: this.nextId });
+    }
+    tick() {
+      if (!this.playing) return;
+      const now = this.ctx.currentTime;
+      // A QUEUED SWITCH AT THE NEXT BAR
+      if (this.queued && this.queued.at === 'bar' && this.isReady(this.queued.id)) return this.switchAtBar(this.queued.id);
+      // DROP SECTIONS THAT HAVE FINISHED
+      this.live = this.live.filter((s) => this.clock.timeAt(s.startPos + this.sectionSeconds) > now - 0.5);
+      const last = this.live[this.live.length - 1];
+      if (!last) return;
+      const endPos = last.startPos + this.sectionSeconds;
+      if (this.clock.timeAt(endPos) - now > LOOKAHEAD) return;
+      if (this.resumeId && this.isReady(this.resumeId)) { const r = this.resumeId; this.resumeId = null; this.startSection(r, endPos, 0); return; }
+      this.resumeId = null;
+      let id = this.queued ? this.queued.id : this.nextId;
+      if (!id || !this.isReady(id)) { if (id) this.load(id).catch(() => {}); id = last.id; }   // NOT DECODED IN TIME: PLAY THE CURRENT ONE AGAIN, KEEP LOADING
+      else if (this.queued && this.queued.id === id) this.queued = null;
+      this.startSection(id, endPos, 0);
+      this.prepareNext();
+    }
+    switchAtBar(id) {
+      const now = this.ctx.currentTime, pos = this.clock.pos(now + 0.12);
+      const bar = this.barSeconds, cur = this.live.filter((s) => s.startPos <= pos).pop() || this.live[0];
+      if (!cur) { this.queued = null; return; }
+      const barPos = Math.ceil(pos / bar - 1e-6) * bar;           // NEXT BAR LINE (MUSIC SECONDS)
+      const inSection = (barPos - cur.startPos) % this.sectionSeconds;
+      const at = this.clock.timeAt(barPos);
+      this.cancelPending(false);                                  // A NEXT SECTION ALREADY LINED UP IS DROPPED
+      for (const s of this.live) this.killSection(s, at + SWITCH_FADE / 2);
+      this.live = [];
+      this.queued = null;
+      const startPos = barPos - inSection;
+      if (inSection > 1e-6) this.startSection(id, startPos, inSection); else this.startSection(id, barPos, 0);
+      this.prepareNext();
+    }
+    queue(id, opts = {}) {
+      if (!this.byId.has(id)) return;
+      this.queued = { id, at: opts.at === 'bar' ? 'bar' : 'section' };
+      this.load(id).catch(() => {});
+      if (this.playing && this.queued.at === 'section') { this.cancelPending(false); this.tick(); }
+      this.emit('queued', this.queued);
+    }
+    // A SECTION ALREADY SCHEDULED BUT NOT STARTED IS TAKEN BACK. keep = true: THE SAME SECTION IS SCHEDULED AGAIN NEXT
+    // (A RATE CHANGE MOVED ITS START TIME); keep = false: A NEW CHOICE TAKES ITS PLACE
+    cancelPending(keep) {
+      const now = this.ctx.currentTime;
+      const pending = this.live.filter((s) => s.when > now + 0.03);
+      for (const s of pending) {
+        for (const { src, env } of s.srcs) { try { src.stop(); env.disconnect(); } catch (e) { /* */ } }
+        this.history.pop(); this.sinceBreak = s.prevSinceBreak;
+      }
+      this.live = this.live.filter((s) => !pending.includes(s));
+      if (keep && pending.length) this.resumeId = pending[0].id;
+      return pending;
+    }
+    setMood(mood, opts = {}) {
+      if (!MOODS.includes(mood)) return;
+      const changed = mood !== this.mood; this.mood = mood;
+      if (changed && this.playing && this.auto) {
+        const was = this.cancelPending(false);
+        const id = pickNext(this.sections, this.djState(), this.rng);
+        if (opts.at === 'bar') this.queue(id, { at: 'bar' }); else { this.nextId = id; this.load(id).catch(() => {}); if (was.length) this.tick(); }
+      }
+      this.emit('mood', { mood });
+    }
+    setIntensity(v) { this.intensity = clamp(v, 0, 1); }
+    setAuto(on) { this.auto = !!on; if (this.playing && !this.queued) this.prepareNext(); }
+
+    /* ----- TIME SCALE (playbackRate: SLOWER = LOWER, LIKE A TAPE) ----- */
+    setTimeScale(rate, glide = 0.4) {
+      rate = clamp(rate, 0.25, 2);
+      if (Math.abs(rate - this.rate) < 0.004) return;              // PER-FRAME CALLS WITH NO REAL CHANGE
+      this.rate = rate;
+      if (!this.playing) return;
+      const now = this.ctx.currentTime;
+      this.cancelPending(true);                                       // ITS START TIME WAS WORKED OUT AT THE OLD RATE
+      this.clock.setRate(now, rate, glide);
+      for (const s of this.live) for (const { src } of s.srcs) {
+        const p = src.playbackRate; p.cancelScheduledValues(now); p.setValueAtTime(this.clock.r0, now); p.linearRampToValueAtTime(rate, now + Math.max(0.01, glide));
+      }
+      this.tick();
+    }
+
+    /* ----- MIX ----- */
+    ramp(param, v, sec) {
+      const t = this.ctx.currentTime;
+      param.cancelScheduledValues(t); param.setValueAtTime(param.value, t);
+      if (sec > 0) param.linearRampToValueAtTime(v, t + sec); else param.setValueAtTime(v, t);
+    }
+    rampExp(param, v, sec) {   // FOR FILTER CUTOFFS (SOUND EVEN WHEN SWEPT)
+      const t = this.ctx.currentTime;
+      param.cancelScheduledValues(t); param.setValueAtTime(Math.max(1, param.value), t);
+      if (sec > 0) param.exponentialRampToValueAtTime(Math.max(1, v), t + sec); else param.setValueAtTime(v, t);
+    }
+    muteGain(l) { const L = this.mix.layers[l]; return (L.mute || (this.solo.size && !this.solo.has(l))) ? 0 : 1; }
+    applyLayer(l, sec = 0.05) {
+      if (!this.nodes) return;
+      const ch = this.nodes.ch[l], L = this.mix.layers[l];
+      this.ramp(ch.on.gain, L.on ? 1 : 0, sec); this.ramp(ch.vol.gain, clamp(L.vol, 0, 1.5), sec);
+      this.ramp(ch.mute.gain, this.muteGain(l), Math.min(sec, 0.03) || 0.01); this.ramp(ch.pan.pan, clamp(L.pan, -1, 1), sec);
+      this.ramp(ch.rev.gain, clamp(L.rev, 0, 1), sec); this.ramp(ch.echo.gain, clamp(L.echo, 0, 1), sec);
+    }
+    applyFx(sec = 0.05) {
+      if (!this.nodes) return;
+      const n = this.nodes, m = this.mix;
+      if (n.conv._space !== m.reverb.space) {
+        if (!this._impulses[m.reverb.space]) this._impulses[m.reverb.space] = makeImpulse(this.ctx, REVERBS[m.reverb.space], 7);
+        n.conv.buffer = this._impulses[m.reverb.space]; n.conv._space = m.reverb.space;
+      }
+      this.ramp(n.revRet.gain, clamp(m.reverb.ret, 0, 1.5), sec);
+      this.ramp(n.delay.delayTime, ECHO_TIMES[m.echo.time].beats * this.beatSecondsOr(), Math.max(sec, 0.05));
+      this.ramp(n.fb.gain, clamp(m.echo.feedback, 0, 0.9), sec); this.ramp(n.echoRet.gain, clamp(m.echo.ret, 0, 1.5), sec);
+      const lp = clamp(m.filter.lp, 60, 20000) * (this.triggers.has('lowHealth') ? 0.03 : 1);
+      this.rampExp(n.lp.frequency, Math.max(60, lp), sec); this.rampExp(n.hp.frequency, clamp(m.filter.hp, 20, 2000), sec);
+      if (this.playing) this.ramp(n.master.gain, clamp(m.master, 0, 1.5), sec);
+    }
+    beatSecondsOr() { return this.beatSeconds || 60 / 140; }
+    applyMix(mix, sec = 0.05) { this.mix = normalizeMix(mix); if (!this.nodes) return; for (const l of LAYERS) this.applyLayer(l, sec); this.applyFx(sec); }
+    set(path, value, sec = 0.05) {   // e.g. set('layers.arp.rev', 0.4), set('reverb.space', 'shaft'), set('filter.lp', 800)
+      const keys = path.split('.'); let o = this.mix; for (let i = 0; i < keys.length - 1; i++) o = o[keys[i]];
+      o[keys[keys.length - 1]] = value;
+      if (keys[0] === 'layers') this.applyLayer(keys[1], sec); else this.applyFx(sec);
+    }
+    setLayer(l, on, fadeSec = 2) { if (this.mix.layers[l]) { this.mix.layers[l].on = !!on; this.applyLayer(l, fadeSec); } }
+    setSolo(l, on) { if (on) this.solo.add(l); else this.solo.delete(l); for (const k of LAYERS) this.applyLayer(k, 0.02); }
+
+    /* ----- SNAPSHOTS ----- */
+    setSnapshot(name, sec = 1.5) { const s = this.snapshots[name]; if (!s) return false; this.snapshotName = name; this.applyMix(copy(s), sec); this.emit('snapshot', { name }); return true; }
+    saveSnapshot(name) { this.snapshots[name] = normalizeMix(copy(this.mix)); this.snapshotName = name; return this.snapshots[name]; }
+    deleteSnapshot(name) { delete this.snapshots[name]; }
+    exportPresets() { return { format: 'astral-mix-presets', version: 1, bpm: this.manifest ? this.manifest.bpm : 140, snapshots: copy(this.snapshots) }; }
+    loadPresets(data) {
+      if (!data || !data.snapshots) return false;
+      this.snapshots = {}; for (const [k, v] of Object.entries(data.snapshots)) this.snapshots[k] = normalizeMix(v);
+      return true;
+    }
+
+    /* ----- GAME TRIGGERS ----- */
+    trigger(name, opts = {}) {
+      this.triggers.add(name);
+      if (name === 'timeSlow') { this._preSlow = this._preSlow || this.snapshotName; this.setTimeScale(opts.rate || 0.6, opts.glide == null ? 0.6 : opts.glide); this.setSnapshot('TimeSlow', opts.fade || 0.8); }
+      else if (name === 'lowHealth') { this.ensureCtx(); for (const l of LAYERS) if (l !== '808' && l !== 'drums') this.ramp(this.nodes.ch[l].on.gain, this.mix.layers[l].on ? 0.35 : 0, 0.6); this.applyFx(0.6); }
+      else if (name === 'deep') this.set('reverb.space', 'shaft', 1);
+      this.emit('trigger', { name, on: true });
+    }
+    release(name, opts = {}) {
+      this.triggers.delete(name);
+      if (name === 'timeSlow') { this.setTimeScale(1, opts.glide == null ? 0.8 : opts.glide); this.setSnapshot(this._preSlow || 'Explore', opts.fade || 1.2); this._preSlow = null; }
+      else if (name === 'lowHealth') { for (const l of LAYERS) this.applyLayer(l, 0.6); this.applyFx(0.6); }
+      else if (name === 'deep') this.set('reverb.space', (this.snapshots[this.snapshotName] || this.mix).reverb.space, 1);
+      this.emit('trigger', { name, on: false });
+    }
+
+    /* ----- READ-OUTS ----- */
+    // WHAT IS PLAYING RIGHT NOW: { id, section, bar (1-8), beat (1-4), progress 0..1, nextId, queued }
+    now() {
+      if (!this.playing || !this.clock) return { id: null, nextId: this.nextId, queued: this.queued };
+      const pos = this.clock.pos(this.ctx.currentTime);
+      const cur = this.live.filter((s) => s.startPos <= pos + 1e-6).pop();
+      if (!cur) return { id: null, nextId: this.nextId, queued: this.queued, starting: true };
+      const into = Math.max(0, pos - cur.startPos);
+      return {
+        id: cur.id, section: this.byId.get(cur.id), progress: into / this.sectionSeconds,
+        bar: Math.min(8, Math.floor(into / this.barSeconds) + 1), beat: Math.floor((into % this.barSeconds) / this.beatSeconds) + 1,
+        nextId: this.queued ? this.queued.id : this.nextId, queued: this.queued, rate: this.clock.rateAt(this.ctx.currentTime),
+      };
+    }
+    level(layer) {   // RMS 0..1 OF ONE CHANNEL (OR THE MASTER WITH NO ARGUMENT), FOR METERS
+      if (!this.nodes) return 0;
+      const an = layer ? this.nodes.ch[layer].an : this.nodes.meter;
+      const d = an._buf || (an._buf = new Float32Array(an.fftSize));
+      an.getFloatTimeDomainData(d); let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+      return Math.sqrt(s / d.length);
+    }
+    status() { return { playing: this.playing, cached: this.cache.size, loading: this.loading.size, errors: this.errors.slice(-5), mood: this.mood, intensity: this.intensity, auto: this.auto, rate: this.rate, triggers: [...this.triggers] }; }
+  }
+
+  const MusicEngine = {
+    create: (opts) => new Engine(opts),
+    Engine, LAYERS, PATTERNS, MOODS, KICKS, REVERBS, ECHO_TIMES, DEFAULT_GAIN,
+    util: { RateClock, pickNext, defaultMix, normalizeMix, defaultSnapshots, PATTERN_ENERGY },
+  };
+  root.MusicEngine = MusicEngine;
+})(typeof window !== 'undefined' ? window : globalThis);

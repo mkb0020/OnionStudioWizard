@@ -310,3 +310,13 @@ test('capes: save, read back, list, and bad input is refused', async () => {
   await assert.rejects(lib.saveCape('cloak', { big: 'x'.repeat(1100000) }), /1 MB/);
   assert.deepEqual((await lib.scan()).untracked, []);
 });
+
+test('music: mixPresets round-trip keeps its camelCase name, bad names and arrays refused', async () => {
+  const { storage, lib } = fresh();
+  assert.equal(await lib.readMusic('mixPresets'), null);
+  await lib.saveMusic('mixPresets', { format: 'astral-mix-presets', snapshots: { Explore: {} } });
+  assert.ok(storage.files.has('music/mixPresets.json'));
+  assert.deepEqual((await lib.readMusic('mixPresets')).snapshots, { Explore: {} });
+  await assert.rejects(lib.saveMusic('../x', {}), /BAD_MUSIC/);
+  await assert.rejects(lib.saveMusic('mixPresets', []), /BAD_DATA/);
+});

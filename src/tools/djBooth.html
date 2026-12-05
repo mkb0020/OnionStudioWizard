@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../">  <!-- OSW: RESOLVES assets/ AND js/ FROM src/ WHETHER RUN IN THE APP OR OPENED FROM src/tools/ -->
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DJ//BOOTH - Astral Relicism music mixer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/fonts.css">
+<style>
+:root{
+  --bg:#170032; --panel:#1d0340; --panel2:#37025a; --line:#830cde; --hi:#A55AFF;
+  --soft:#c4b5fd; --pink:#dc4ce8; --hot:#ff69b4; --cyan:#00ffff; --mint:#67FEBD;
+  --gold:#fecd39; --mute:#9090C0; --orange:#ff6200; --blue:#667eea; --red:#cc0000;
+}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%}
+body{
+  background:
+    repeating-linear-gradient(0deg,rgba(131,12,222,.05) 0 1px,transparent 1px 3px),
+    radial-gradient(1200px 700px at 30% -10%,#37025a 0%,#170032 55%,#0c001f 100%);
+  color:var(--soft);font:13px/1.35 'Share Tech Mono',ui-monospace,Consolas,monospace;
+  display:flex;flex-direction:column;overflow:hidden;
+}
+header{padding:8px 16px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;background:linear-gradient(90deg,rgba(131,12,222,.25),transparent)}
+h1{margin:0;font:700 20px Orbitron,sans-serif;letter-spacing:.18em;color:var(--cyan);text-shadow:0 0 12px rgba(0,255,255,.55)}
+h1 span{color:var(--hot)}
+header .djs{color:var(--mute);font-size:12px}
+header .djs b{color:var(--hot);font-weight:normal}
+#status{margin-left:auto;color:var(--mint);font-size:12px}
+#status.err{color:var(--hot)}
+
+/* ---------- TRANSPORT ---------- */
+#transport{display:flex;gap:10px;align-items:stretch;padding:10px 14px;border-bottom:1px solid rgba(131,12,222,.5);flex-wrap:wrap}
+.grp{display:flex;gap:6px;align-items:center;border:1px solid rgba(131,12,222,.6);border-radius:8px;padding:6px 8px;background:rgba(29,3,64,.7)}
+.grp > i{font-style:normal;color:var(--mute);font-size:10px;letter-spacing:.15em;writing-mode:vertical-rl;transform:rotate(180deg)}
+button{
+  background:#37025a;color:var(--cyan);border:1px solid var(--hi);border-radius:6px;
+  padding:0 14px;min-height:44px;min-width:44px;font:600 12px Orbitron,sans-serif;letter-spacing:.08em;cursor:pointer;touch-action:manipulation;
+}
+button:active{transform:translateY(1px)}
+button.on{background:#830cde;color:#fff;box-shadow:0 0 10px rgba(165,90,255,.8)}
+button.big{min-height:52px;font-size:15px;padding:0 20px}
+button.play.on{background:#0b5d4a;border-color:var(--mint);color:var(--mint);box-shadow:0 0 14px rgba(103,254,189,.6)}
+button.lunar.on{background:#1b3a8a;border-color:var(--cyan);box-shadow:0 0 12px rgba(0,255,255,.5)}
+button.sanctum.on{background:#6a0a3a;border-color:var(--hot);color:#FFC7FF;box-shadow:0 0 12px rgba(255,105,180,.55)}
+button.warn.on{background:#5a0020;border-color:var(--hot);color:#fff}
+button:disabled{opacity:.35}
+#now{flex:1;min-width:300px;display:flex;gap:14px;align-items:center}
+#nowId{font:700 40px Orbitron,sans-serif;color:var(--cyan);text-shadow:0 0 16px rgba(0,255,255,.6);min-width:62px;text-align:center}
+#nowId.Sanctum{color:var(--hot);text-shadow:0 0 16px rgba(255,105,180,.6)}
+#nowInfo{display:flex;flex-direction:column;gap:4px;flex:1}
+#nowInfo .l1{color:#fff;font-size:13px}
+#nowInfo .l2{color:var(--mute);font-size:11px}
+#bars{display:flex;gap:4px}
+#bars span{flex:1;height:10px;border-radius:2px;background:rgba(131,12,222,.25);border:1px solid rgba(131,12,222,.5)}
+#bars span.done{background:rgba(165,90,255,.55)}
+#bars span.cur{background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+#bars span.cur.beat{background:#fff}
+#nextBox{color:var(--mute);font-size:11px;text-align:right;min-width:90px}
+#nextBox b{display:block;font:700 22px Orbitron,sans-serif;color:var(--hi)}
+#nextBox b.q{color:var(--hot)}
+
+/* ---------- MAIN ---------- */
+main{flex:1;display:grid;grid-template-columns:auto minmax(380px,1fr);gap:12px;padding:12px 14px;min-height:0}
+@media (max-width:1100px){main{grid-template-columns:1fr;overflow:auto}}
+.box{border:1px solid var(--line);border-radius:8px;background:rgba(29,3,64,.85);padding:10px 12px}
+.box h2{margin:0 0 8px;font:600 11px Orbitron,sans-serif;letter-spacing:.2em;color:var(--hot);display:flex;align-items:center;gap:8px}
+.box h2 small{font:11px 'Share Tech Mono',monospace;color:var(--mute);letter-spacing:0}
+#mixer{display:flex;gap:8px;overflow-x:auto;min-height:0}
+.strip{width:92px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;border:1px solid rgba(131,12,222,.55);border-radius:8px;padding:8px 4px;background:rgba(12,0,31,.55)}
+.strip .nm{font:700 11px Orbitron,sans-serif;letter-spacing:.1em}
+.strip .knobs{display:flex;flex-direction:column;gap:2px;align-items:center}
+.strip .fz{display:flex;gap:6px;align-items:stretch;height:210px}
+.strip .btns{display:grid;grid-template-columns:1fr 1fr;gap:4px;width:100%}
+.strip .btns button{min-width:0;padding:0;font-size:11px}
+.strip .btns button.wide{grid-column:span 2}
+.strip .btns button.mute.on{background:#5a0020;border-color:var(--hot);color:#fff;box-shadow:0 0 8px rgba(255,105,180,.6)}
+.strip .btns button.solo.on{background:#5a4a00;border-color:var(--gold);color:var(--gold);box-shadow:0 0 8px rgba(254,205,57,.6)}
+.strip .val{font-size:11px;color:var(--cyan);height:14px}
+.strip.off .fader{opacity:.4}
+canvas.meter{width:10px;height:100%;border-radius:3px;background:#0c001f;border:1px solid rgba(131,12,222,.5)}
+
+/* FADER: TALL TRACK, BIG THUMB, DRAG ANYWHERE ON IT */
+.fader{position:relative;width:40px;height:100%;touch-action:none;cursor:ns-resize}
+.fader .trk{position:absolute;left:50%;top:10px;bottom:10px;width:6px;margin-left:-3px;border-radius:3px;background:#0c001f;border:1px solid rgba(131,12,222,.7)}
+.fader .fill{position:absolute;left:50%;bottom:10px;width:6px;margin-left:-3px;border-radius:3px;opacity:.75}
+.fader .tick{position:absolute;left:4px;right:4px;height:1px;background:rgba(196,181,253,.35)}
+.fader .thumb{position:absolute;left:0;width:40px;height:22px;margin-top:-11px;border-radius:5px;background:linear-gradient(#5a1a9a,#2b006b);border:1px solid var(--hi);box-shadow:0 0 8px rgba(165,90,255,.6)}
+.fader .thumb::after{content:'';position:absolute;left:6px;right:6px;top:10px;height:2px;background:currentColor;box-shadow:0 0 6px currentColor}
+
+/* KNOB: DRAG UP / DOWN (OR SIDEWAYS), DOUBLE TAP = RESET */
+.knob{display:flex;flex-direction:column;align-items:center;touch-action:none;cursor:ns-resize}
+.knob svg{width:46px;height:46px;display:block}
+.knob b{font-weight:normal;font-size:10px;color:var(--mute);letter-spacing:.08em;margin-top:-4px}
+.knob.lg svg{width:60px;height:60px}
+.knob .kv{font-size:10px;color:var(--cyan);height:12px}
+
+/* HSLIDER (INTENSITY, FADE, TIME SCALE) */
+.hs{position:relative;height:44px;min-width:170px;touch-action:none;cursor:ew-resize}
+.hs .trk{position:absolute;left:12px;right:12px;top:50%;height:8px;margin-top:-4px;border-radius:4px;background:#0c001f;border:1px solid rgba(131,12,222,.7)}
+.hs .fill{position:absolute;left:12px;top:50%;height:8px;margin-top:-4px;border-radius:4px;background:linear-gradient(90deg,#667eea,#dc4ce8)}
+.hs .thumb{position:absolute;top:50%;width:24px;height:34px;margin:-17px 0 0 -12px;border-radius:6px;background:linear-gradient(#5a1a9a,#2b006b);border:1px solid var(--hi);box-shadow:0 0 8px rgba(165,90,255,.6)}
+.hsl{display:flex;flex-direction:column;gap:0}
+.hsl b{font-weight:normal;font-size:10px;color:var(--mute);letter-spacing:.12em;display:flex;justify-content:space-between}
+.hsl b i{font-style:normal;color:var(--cyan)}
+
+/* ---------- RIGHT SIDE ---------- */
+#side{display:flex;flex-direction:column;gap:12px;overflow:auto;min-height:0}
+#deck{display:grid;grid-template-columns:110px repeat(5,1fr);gap:5px}
+#deck .rl{font-size:11px;display:flex;flex-direction:column;justify-content:center;line-height:1.15}
+#deck .rl.Lunar{color:var(--cyan)} #deck .rl.Sanctum{color:var(--hot)}
+#deck .rl small{color:var(--mute);font-size:10px}
+#deck .ch{font-size:10px;color:var(--mute);text-align:center;letter-spacing:.1em}
+.sec{position:relative;min-height:48px;border-radius:6px;border:1px solid rgba(131,12,222,.6);background:rgba(12,0,31,.7);color:var(--soft);padding:3px 4px;font:12px 'Share Tech Mono',monospace;letter-spacing:0;text-align:left;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.sec .n{font:700 15px Orbitron,sans-serif}
+.sec .m{font-size:10px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sec.Lunar .n{color:#9fdcff} .sec.Sanctum .n{color:#ffb3da}
+.sec.cached::after{content:'';position:absolute;top:5px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--mint);opacity:.7}
+.sec.next{border:1px dashed var(--hi)}
+.sec.queued{border:2px solid var(--hot);animation:pulse .8s ease-in-out infinite alternate}
+.sec.playing{background:linear-gradient(#0d4a6e,#0c001f);border:2px solid var(--cyan);box-shadow:0 0 14px rgba(0,255,255,.55)}
+.sec.Sanctum.playing{background:linear-gradient(#6a0a3a,#0c001f);border-color:var(--hot);box-shadow:0 0 14px rgba(255,105,180,.55)}
+@keyframes pulse{from{box-shadow:0 0 2px rgba(255,105,180,.3)}to{box-shadow:0 0 14px rgba(255,105,180,.9)}}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row + .row{margin-top:8px}
+.row .lbl{color:var(--mute);font-size:10px;letter-spacing:.15em;min-width:54px}
+#fxGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:1400px){#fxGrid{grid-template-columns:1fr}}
+#snaps button{min-height:48px}
+#snaps button.cur{border-color:var(--mint);color:var(--mint)}
+.hint{color:var(--mute);font-size:11px;margin:6px 0 0}
+#err{position:fixed;left:12px;right:12px;bottom:12px;padding:10px;background:#3a0018;border:1px solid var(--hot);color:#fff;border-radius:6px;display:none}
+#unlock{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(12,0,31,.7);z-index:5}
+#unlock button{font-size:18px;min-height:70px;padding:0 34px}
+</style>
+</head>
+<body>
+<header>
+  <h1>DJ<span>//</span>BOOTH</h1>
+  <span class="djs">ASTRAL RELICISM MIXER &middot; <b>DJ Fast Fourier</b> &times; <b>Lil Neutrino</b> &middot; 140 BPM &middot; D MINOR</span>
+  <span id="status">LOADING...</span>
+</header>
+
+<div id="transport">
+  <div class="grp">
+    <button id="playBtn" class="big play">&#9654; PLAY</button>
+    <button id="autoBtn" class="on">AUTO DJ</button>
+  </div>
+  <div class="grp"><i>MOOD</i>
+    <button id="moodLunar" class="lunar on">LUNAR</button>
+    <button id="moodSanctum" class="sanctum">SANCTUM</button>
+  </div>
+  <div class="grp"><i>AUTO</i>
+    <div class="hsl"><b>INTENSITY <i id="intV"></i></b><div class="hs" id="intensity"></div></div>
+  </div>
+  <div class="grp"><i>SWITCH</i>
+    <button id="atSection" class="on" title="Deck picks wait for the end of the playing section">SECTION END</button>
+    <button id="atBar" title="Deck picks cut in at the next bar line">NEXT BAR</button>
+  </div>
+  <div class="grp" id="now">
+    <div id="nowId">--</div>
+    <div id="nowInfo">
+      <div class="l1" id="nowL1">STOPPED</div>
+      <div class="l2" id="nowL2">Tap PLAY, or tap a section in the deck.</div>
+      <div id="bars"></div>
+    </div>
+    <div id="nextBox">NEXT<b id="nextId">--</b></div>
+  </div>
+</div>
+
+<main>
+  <div class="box" style="display:flex;flex-direction:column;min-height:0">
+    <h2>MIXER <small>drag faders and knobs &middot; double tap = reset</small></h2>
+    <div id="mixer"></div>
+  </div>
+
+  <div id="side">
+    <div class="box">
+      <h2>SECTION DECK <small>tap = queue &middot; dashed = auto DJ's next &middot; dot = loaded</small></h2>
+      <div id="deck"></div>
+    </div>
+
+    <div class="box">
+      <h2>SNAPSHOTS <small>tap = crossfade to it</small></h2>
+      <div class="row" id="snaps"></div>
+      <div class="row">
+        <div class="hsl"><b>FADE <i id="fadeV"></i></b><div class="hs" id="fade"></div></div>
+        <button id="snapSave">SAVE TO <span id="snapName">EXPLORE</span></button>
+        <button id="snapNew">+ NEW</button>
+        <button id="snapAB">A / B</button>
+        <button id="snapDel">DELETE</button>
+      </div>
+      <div class="row">
+        <button id="fileSave">SAVE mixPresets.json</button>
+        <button id="fileLoad">RELOAD FILE</button>
+        <button id="fileExport">EXPORT COPY</button>
+      </div>
+      <p class="hint" id="fileHint">Saves to library/music/mixPresets.json (the file the game loads). EXPORT COPY writes it to your exports folder too.</p>
+    </div>
+
+    <div id="fxGrid">
+      <div class="box">
+        <h2>REVERB <small>live, so tails ring past section cuts</small></h2>
+        <div class="row" id="revSpaces"></div>
+        <div class="row" id="revKnobs"></div>
+      </div>
+      <div class="box">
+        <h2>ECHO <small>tempo synced</small></h2>
+        <div class="row" id="echoTimes"></div>
+        <div class="row" id="echoKnobs"></div>
+      </div>
+      <div class="box">
+        <h2>MASTER</h2>
+        <div class="row" id="masterKnobs"></div>
+      </div>
+      <div class="box">
+        <h2>GAME TRIGGERS <small>test what the game will do</small></h2>
+        <div class="row">
+          <button id="trSlow">TIME SLOW</button>
+          <button id="trLow" class="warn">LOW HEALTH</button>
+          <button id="trDeep">DEEP</button>
+        </div>
+        <div class="row"><div class="hsl"><b>TIME SCALE <i id="rateV"></i></b><div class="hs" id="rate"></div></div></div>
+      </div>
+    </div>
+  </div>
+</main>
+<div id="unlock"><button class="big on" id="unlockBtn">TAP TO WAKE THE AUDIO</button></div>
+<div id="err"></div>
+
+<script src="js/oswClient.js"></script>
+<script src="js/musicEngine.js"></script>
+<script>
+'use strict';
+/* ======================================================================
+   DJ BOOTH - CONTROLS js/musicEngine.js (THE SAME ENGINE THE GAME USES). PEN-ONLY: EVERYTHING IS A TAP OR A DRAG,
+   NO KEYBOARD, NO SCROLL WHEEL. KEEPS PLAYING WHILE YOU SWITCH TO ANOTHER TOOL (MUSIC WHILE YOU DRAW).
+   WORKING STATE (LIVE MIX, SNAPSHOTS, MOOD, ...) IS KEPT IN localStorage 'djBooth_v1'; SAVE WRITES library/music/mixPresets.json.
+   TEST HOOK: window.__dj = { engine, state }
+   ====================================================================== */
+const $ = (id) => document.getElementById(id);
+const E = MusicEngine.create({ base: 'assets/audio/music_ogg/' });
+const LAYERS = MusicEngine.LAYERS;
+const COLORS = { drums: '#fecd39', '808': '#ff6200', midbass: '#dc4ce8', pad: '#667eea', arp: '#00ffff', lead: '#ff69b4' };
+const NAMES = { drums: 'DRUMS', '808': '808', midbass: 'MID BASS', pad: 'PAD', arp: 'ARP', lead: 'LEAD' };
+const STORE = 'djBooth_v1';
+const DEFAULT_SNAPS = ['Explore', 'Tension', 'Sanctum', 'Cutscene', 'TimeSlow'];
+const state = { switchAt: 'section', fade: 1.5, abStash: null, selected: 'Explore' };
+const ui = {};   // CONTROL OBJECTS, SO A SNAPSHOT RECALL CAN MOVE THEM
+let delArmed = 0;
+
+function status(msg, bad) { const s = $('status'); s.textContent = msg; s.classList.toggle('err', !!bad); }
+function showErr(msg) { const d = $('err'); d.textContent = msg; d.style.display = 'block'; }
+
+/* ---------- PEN CONTROLS ---------- */
+function onDrag(el, fn, dbl) {   // fn(pointerEvent, phase) ; DOUBLE TAP (TWO TAPS < 320 ms, BARELY MOVED) CALLS dbl
+  let last = 0, sx = 0, sy = 0;
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); el.setPointerCapture(e.pointerId); sx = e.clientX; sy = e.clientY;
+    const now = performance.now();
+    if (dbl && now - last < 320) { last = 0; dbl(); return; }
+    last = now; fn(e, 'down');
+    const mv = (ev) => fn(ev, 'move');
+    const up = (ev) => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) last = 0; fn(ev, 'up'); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+}
+// VERTICAL FADER: THE THUMB JUMPS TO THE PEN, SO ONE TOUCH SETS THE LEVEL. 0..max, SHOWN IN dB
+function Fader(host, { max = 1.2, value, def, color, onInput }) {
+  const el = document.createElement('div'); el.className = 'fader'; el.style.color = color;
+  el.innerHTML = '<div class="trk"></div><div class="fill"></div><div class="thumb"></div>'; host.appendChild(el);
+  const fill = el.querySelector('.fill'), thumb = el.querySelector('.thumb'); fill.style.background = color;
+  // A FADER LAW THAT GIVES THE TOP OF THE TRAVEL MORE ROOM: POSITION = (gain/max)^(1/2)
+  const toPos = (g) => Math.sqrt(Math.max(0, g) / max), toGain = (p) => p * p * max;
+  [1, 0.5, 0.25].forEach((g) => { const t = document.createElement('div'); t.className = 'tick'; el.appendChild(t); t._g = g; });
+  const o = { value, el, set(v) { o.value = v; const h = el.clientHeight - 20, p = toPos(v); thumb.style.top = (10 + (1 - p) * h) + 'px'; fill.style.height = (p * h) + 'px';
+    el.querySelectorAll('.tick').forEach((t) => { t.style.top = (10 + (1 - toPos(t._g)) * h) + 'px'; }); } };
+  onDrag(el, (e) => { const r = el.getBoundingClientRect(); const p = Math.max(0, Math.min(1, 1 - (e.clientY - r.top - 10) / (r.height - 20))); o.set(+toGain(p).toFixed(3)); onInput(o.value); },
+    () => { o.set(def); onInput(def); });
+  requestAnimationFrame(() => o.set(value));
+  return o;
+}
+// KNOB: DRAG UP / RIGHT TO TURN UP. 180 px OF TRAVEL = FULL RANGE. log = true FOR FREQUENCIES
+function Knob(host, { label, min = 0, max = 1, value, def, color = '#00ffff', log = false, fmt, onInput, lg = false, bipolar = false }) {
+  const el = document.createElement('div'); el.className = 'knob' + (lg ? ' lg' : '');
+  el.innerHTML = `<svg viewBox="0 0 50 50"><circle cx="25" cy="25" r="19" fill="#0c001f" stroke="rgba(131,12,222,.7)" stroke-width="1.5"/>
+    <path class="bg" fill="none" stroke="rgba(131,12,222,.35)" stroke-width="4" stroke-linecap="round"/><path class="arc" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round"/>
+    <line class="ptr" x1="25" y1="25" x2="25" y2="11" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg><b>${label}</b><span class="kv"></span>`;
+  host.appendChild(el);
+  const A0 = -135, A1 = 135, toN = (v) => log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min), fromN = (n) => log ? min * Math.pow(max / min, n) : min + n * (max - min);
+  const pt = (a) => { const r = (a - 90) * Math.PI / 180; return [25 + 17 * Math.cos(r), 25 + 17 * Math.sin(r)]; };
+  const arc = (a, b) => { if (Math.abs(b - a) < 0.5) return ''; const [x0, y0] = pt(a), [x1, y1] = pt(b); return `M${x0} ${y0} A17 17 0 ${Math.abs(b - a) > 180 ? 1 : 0} ${b > a ? 1 : 0} ${x1} ${y1}`; };
+  el.querySelector('.bg').setAttribute('d', arc(A0, A1));
+  const o = { value, el, set(v) {
+    o.value = v; const n = Math.max(0, Math.min(1, toN(v))), a = A0 + n * (A1 - A0), base = bipolar ? 0 : A0;
+    el.querySelector('.arc').setAttribute('d', arc(Math.min(base, a), Math.max(base, a)));
+    el.querySelector('.ptr').setAttribute('transform', `rotate(${a} 25 25)`);
+    el.querySelector('.kv').textContent = fmt ? fmt(v) : Math.round(n * 100);
+  } };
+  let n0 = 0, y0 = 0, x0 = 0;
+  onDrag(el, (e, ph) => {
+    if (ph === 'down') { n0 = toN(o.value); y0 = e.clientY; x0 = e.clientX; return; }
+    if (ph !== 'move') return;
+    const n = Math.max(0, Math.min(1, n0 + ((y0 - e.clientY) + (e.clientX - x0)) / 180));
+    let v = fromN(n); if (bipolar && Math.abs(v) < (max - min) * 0.02) v = 0;
+    o.set(+v.toFixed(4)); onInput(o.value);
+  }, () => { o.set(def); onInput(def); });
+  o.set(value); return o;
+}
+function HSlider(host, { min, max, value, def, fmt, onInput, out }) {
+  host.innerHTML = '<div class="trk"></div><div class="fill"></div><div class="thumb"></div>';
+  const fill = host.querySelector('.fill'), thumb = host.querySelector('.thumb');
+  const o = { value, set(v) { o.value = v; const n = (v - min) / (max - min), w = host.clientWidth - 24; thumb.style.left = (12 + n * w) + 'px'; fill.style.width = (n * w) + 'px'; if (out) out.textContent = fmt(v); } };
+  onDrag(host, (e) => { const r = host.getBoundingClientRect(); const n = Math.max(0, Math.min(1, (e.clientX - r.left - 12) / (r.width - 24))); o.set(+(min + n * (max - min)).toFixed(3)); onInput(o.value); },
+    () => { o.set(def); onInput(def); });
+  requestAnimationFrame(() => o.set(value)); return o;
+}
+const dB = (g) => g <= 0.0005 ? '-inf' : (20 * Math.log10(g)).toFixed(1);
+const pct = (v) => Math.round(v * 100) + '%';
+const hz = (v) => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : Math.round(v) + '';
+
+/* ---------- PERSISTENCE ---------- */
+let saveT = 0;
+function saveLocal() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    try { localStorage.setItem(STORE, JSON.stringify({ mix: E.mix, snapshots: E.snapshots, mood: E.mood, intensity: E.intensity, auto: E.auto, switchAt: state.switchAt, fade: state.fade, selected: state.selected })); } catch (e) { /* PRIVATE MODE */ }
+  }, 250);
+}
+function readLocal() { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { return null; } }
+
+/* ---------- MIXER ---------- */
+function buildMixer() {
+  const host = $('mixer');
+  for (const l of LAYERS) {
+    const L = E.mix.layers[l], c = COLORS[l], def = MusicEngine.util.defaultMix().layers[l];
+    const s = document.createElement('div'); s.className = 'strip'; s.innerHTML = `<div class="nm" style="color:${c}">${NAMES[l]}</div><div class="knobs"></div><div class="fz"><canvas class="meter"></canvas></div><div class="val"></div><div class="btns"><button class="wide in">IN</button><button class="mute">M</button><button class="solo">S</button></div>`;
+    host.appendChild(s);
+    const k = s.querySelector('.knobs'), val = s.querySelector('.val');
+    const u = ui[l] = { strip: s, meter: s.querySelector('canvas'), val };
+    u.pan = Knob(k, { label: 'PAN', min: -1, max: 1, value: L.pan, def: 0, color: c, bipolar: true, fmt: (v) => v === 0 ? 'C' : (v < 0 ? 'L' : 'R') + Math.round(Math.abs(v) * 100), onInput: (v) => { E.set(`layers.${l}.pan`, v); saveLocal(); } });
+    u.rev = Knob(k, { label: 'REVERB', value: L.rev, def: def.rev, color: '#A55AFF', onInput: (v) => { E.set(`layers.${l}.rev`, v); saveLocal(); } });
+    u.echo = Knob(k, { label: 'ECHO', value: L.echo, def: def.echo, color: '#67FEBD', onInput: (v) => { E.set(`layers.${l}.echo`, v); saveLocal(); } });
+    u.vol = Fader(s.querySelector('.fz'), { value: L.vol, def: def.vol, color: c, onInput: (v) => { E.set(`layers.${l}.vol`, v); val.textContent = dB(v) + ' dB'; saveLocal(); } });
+    s.querySelector('.fz').appendChild(u.meter);
+    val.textContent = dB(L.vol) + ' dB';
+    u.in = s.querySelector('.in'); u.mute = s.querySelector('.mute'); u.solo = s.querySelector('.solo');
+    u.in.onclick = () => { E.setLayer(l, !E.mix.layers[l].on, 2); syncStrip(l); saveLocal(); };   // FADES LIKE THE GAME'S setLayer
+    u.mute.onclick = () => { E.set(`layers.${l}.mute`, !E.mix.layers[l].mute, 0.02); syncStrip(l); saveLocal(); };
+    u.solo.onclick = () => { E.setSolo(l, !E.solo.has(l)); LAYERS.forEach(syncStrip); };
+    syncStrip(l);
+  }
+}
+function syncStrip(l) {
+  const L = E.mix.layers[l], u = ui[l];
+  u.in.classList.toggle('on', L.on); u.in.textContent = L.on ? 'IN' : 'OUT';
+  u.strip.classList.toggle('off', !L.on);
+  u.mute.classList.toggle('on', L.mute); u.solo.classList.toggle('on', E.solo.has(l));
+}
+function syncAll() {   // AFTER A SNAPSHOT RECALL: MOVE EVERY CONTROL TO THE NEW MIX
+  for (const l of LAYERS) { const L = E.mix.layers[l], u = ui[l]; u.vol.set(L.vol); u.val.textContent = dB(L.vol) + ' dB'; u.pan.set(L.pan); u.rev.set(L.rev); u.echo.set(L.echo); syncStrip(l); }
+  ui.revRet.set(E.mix.reverb.ret); ui.echoFb.set(E.mix.echo.feedback); ui.echoRet.set(E.mix.echo.ret);
+  ui.lp.set(E.mix.filter.lp); ui.hp.set(E.mix.filter.hp); ui.master.set(E.mix.master);
+  syncFxButtons();
+}
+
+/* ---------- FX + MASTER ---------- */
+function buildFx() {
+  for (const [k, r] of Object.entries(MusicEngine.REVERBS)) {
+    const b = document.createElement('button'); b.textContent = r.label; b.dataset.space = k;
+    b.onclick = () => { E.set('reverb.space', k); syncFxButtons(); saveLocal(); }; $('revSpaces').appendChild(b);
+  }
+  for (const [k, t] of Object.entries(MusicEngine.ECHO_TIMES)) {
+    const b = document.createElement('button'); b.textContent = t.label; b.dataset.time = k;
+    b.onclick = () => { E.set('echo.time', k); syncFxButtons(); saveLocal(); }; $('echoTimes').appendChild(b);
+  }
+  const d = MusicEngine.util.defaultMix();
+  ui.revRet = Knob($('revKnobs'), { label: 'RETURN', lg: true, max: 1.2, value: E.mix.reverb.ret, def: d.reverb.ret, color: '#A55AFF', onInput: (v) => { E.set('reverb.ret', v); saveLocal(); } });
+  ui.echoFb = Knob($('echoKnobs'), { label: 'FEEDBACK', lg: true, max: 0.9, value: E.mix.echo.feedback, def: d.echo.feedback, color: '#67FEBD', onInput: (v) => { E.set('echo.feedback', v); saveLocal(); } });
+  ui.echoRet = Knob($('echoKnobs'), { label: 'RETURN', lg: true, max: 1.2, value: E.mix.echo.ret, def: d.echo.ret, color: '#67FEBD', onInput: (v) => { E.set('echo.ret', v); saveLocal(); } });
+  ui.lp = Knob($('masterKnobs'), { label: 'LOW-PASS', lg: true, min: 80, max: 20000, log: true, value: E.mix.filter.lp, def: 20000, color: '#00ffff', fmt: hz, onInput: (v) => { E.set('filter.lp', v, 0.03); saveLocal(); } });
+  ui.hp = Knob($('masterKnobs'), { label: 'HIGH-PASS', lg: true, min: 20, max: 2000, log: true, value: E.mix.filter.hp, def: 20, color: '#ff69b4', fmt: hz, onInput: (v) => { E.set('filter.hp', v, 0.03); saveLocal(); } });
+  ui.master = Knob($('masterKnobs'), { label: 'MASTER', lg: true, max: 1.5, value: E.mix.master, def: 0.9, color: '#fecd39', fmt: (v) => dB(v), onInput: (v) => { E.set('master', v); saveLocal(); } });
+  syncFxButtons();
+}
+function syncFxButtons() {
+  document.querySelectorAll('#revSpaces button').forEach((b) => b.classList.toggle('on', b.dataset.space === E.mix.reverb.space));
+  document.querySelectorAll('#echoTimes button').forEach((b) => b.classList.toggle('on', b.dataset.time === E.mix.echo.time));
+}
+
+/* ---------- DECK ---------- */
+function buildDeck() {
+  const deck = $('deck'); deck.innerHTML = '<div></div>' + 'ABCDE'.split('').map((c, i) => `<div class="ch">${c} ${MusicEngine.PATTERNS[i].split('_')[1].toUpperCase()}</div>`).join('');
+  for (let g = 0; g < 6; g++) {
+    const first = E.sections[g * 5];
+    deck.insertAdjacentHTML('beforeend', `<div class="rl ${first.mood}">${first.mood.toUpperCase()}<small>${first.chords.replace('bars', 'bars ')}</small></div>`);
+    for (let p = 0; p < 5; p++) {
+      const s = E.sections[g * 5 + p], b = document.createElement('button');
+      b.className = 'sec ' + s.mood; b.dataset.id = s.id;
+      b.innerHTML = `<span class="n">${String(s.id).padStart(2, '0')}</span><span class="m">${s.leadMelody}</span>`;
+      b.onclick = () => deckTap(s.id);
+      deck.appendChild(b);
+    }
+  }
+}
+async function deckTap(id) {
+  if (!E.playing) { status('LOADING SECTION ' + id + '...'); await E.play(id); status('PLAYING'); updatePlayBtn(); return; }
+  E.queue(id, { at: state.switchAt });
+  status(state.switchAt === 'bar' ? 'SECTION ' + id + ' CUTS IN AT THE NEXT BAR' : 'SECTION ' + id + ' PLAYS NEXT');
+}
+
+/* ---------- SNAPSHOTS + FILE ---------- */
+function buildSnaps() {
+  const host = $('snaps'); host.innerHTML = '';
+  for (const name of Object.keys(E.snapshots)) {
+    const b = document.createElement('button'); b.textContent = name.toUpperCase();
+    b.classList.toggle('cur', name === state.selected);
+    b.onclick = () => { state.selected = name; state.abStash = null; $('snapAB').classList.remove('on'); E.setSnapshot(name, state.fade); syncAll(); buildSnaps(); saveLocal(); };
+    host.appendChild(b);
+  }
+  $('snapName').textContent = state.selected.toUpperCase();
+  $('snapDel').disabled = DEFAULT_SNAPS.includes(state.selected);
+}
+function buildSnapButtons() {
+  ui.fade = HSlider($('fade'), { min: 0, max: 6, value: state.fade, def: 1.5, fmt: (v) => v.toFixed(1) + ' s', out: $('fadeV'), onInput: (v) => { state.fade = v; saveLocal(); } });
+  $('snapSave').onclick = () => { E.saveSnapshot(state.selected); status('SAVED THE LIVE MIX INTO ' + state.selected.toUpperCase() + ' (SAVE mixPresets.json TO KEEP IT FOR THE GAME)'); saveLocal(); };
+  $('snapNew').onclick = () => { let n = 1; while (E.snapshots['Mix' + n]) n++; state.selected = 'Mix' + n; E.saveSnapshot(state.selected); buildSnaps(); saveLocal(); status('NEW SNAPSHOT ' + state.selected + ' (RENAME IT IN mixPresets.json IF YOU LIKE)'); };
+  $('snapAB').onclick = () => {   // A = THE LIVE MIX, B = THE SELECTED SNAPSHOT; TAP TO FLIP BETWEEN THEM
+    if (!state.abStash) { state.abStash = JSON.parse(JSON.stringify(E.mix)); E.setSnapshot(state.selected, 0.15); $('snapAB').classList.add('on'); status('B: ' + state.selected.toUpperCase()); }
+    else { E.applyMix(state.abStash, 0.15); state.abStash = null; $('snapAB').classList.remove('on'); status('A: YOUR LIVE MIX'); }
+    syncAll();
+  };
+  $('snapDel').onclick = () => {
+    if (DEFAULT_SNAPS.includes(state.selected)) return;
+    if (performance.now() - delArmed > 2500) { delArmed = performance.now(); status('TAP DELETE AGAIN TO REMOVE ' + state.selected.toUpperCase()); return; }
+    E.deleteSnapshot(state.selected); state.selected = 'Explore'; delArmed = 0; buildSnaps(); saveLocal(); status('DELETED');
+  };
+  $('fileSave').onclick = async () => {
+    if (!OSWClient.hosted) return download();
+    try { await OSWClient.library.music.save('mixPresets', E.exportPresets()); status('SAVED library/music/mixPresets.json'); } catch (e) { status('SAVE FAILED: ' + e.message, true); }
+  };
+  $('fileLoad').onclick = async () => {
+    if (!OSWClient.hosted) return status('RELOAD WORKS INSIDE THE WIZARD', true);
+    try { const d = await OSWClient.library.music.get('mixPresets'); if (!d) return status('NO mixPresets.json YET: SAVE ONE FIRST', true); E.loadPresets(d); if (!E.snapshots[state.selected]) state.selected = 'Explore'; buildSnaps(); saveLocal(); status('LOADED mixPresets.json (' + Object.keys(E.snapshots).length + ' SNAPSHOTS)'); } catch (e) { status('LOAD FAILED: ' + e.message, true); }
+  };
+  $('fileExport').onclick = async () => {
+    const blob = new Blob([JSON.stringify(E.exportPresets(), null, 1) + '\n'], { type: 'application/json' });
+    try { const r = await OSWClient.exports.save({ name: 'mixPresets.json', blob }); status('EXPORTED ' + r.path); } catch (e) { download(); }
+  };
+  function download() {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(E.exportPresets(), null, 1) + '\n'], { type: 'application/json' })); a.download = 'mixPresets.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000); status('DOWNLOADED mixPresets.json');
+  }
+}
+
+/* ---------- TRANSPORT ---------- */
+function updatePlayBtn() { const b = $('playBtn'); b.classList.toggle('on', E.playing); b.innerHTML = E.playing ? '&#9632; STOP' : '&#9654; PLAY'; }
+function syncMood() { $('moodLunar').classList.toggle('on', E.mood === 'Lunar'); $('moodSanctum').classList.toggle('on', E.mood === 'Sanctum'); }
+function buildTransport() {
+  $('playBtn').onclick = async () => {
+    if (E.playing) { E.stop(); status('STOPPED'); }
+    else { status('LOADING...'); try { await E.play(); status('PLAYING'); } catch (e) { status('PLAY FAILED: ' + e.message, true); } }
+    updatePlayBtn();
+  };
+  $('autoBtn').onclick = () => { E.setAuto(!E.auto); $('autoBtn').classList.toggle('on', E.auto); saveLocal(); status(E.auto ? 'AUTO DJ ON: SECTIONS PICKED BY MOOD + INTENSITY' : 'AUTO DJ OFF: THE SAME SECTION LOOPS UNTIL YOU PICK ONE'); };
+  $('autoBtn').classList.toggle('on', E.auto);
+  const mood = (m) => { E.setMood(m, { at: state.switchAt }); syncMood(); saveLocal(); };
+  $('moodLunar').onclick = () => mood('Lunar'); $('moodSanctum').onclick = () => mood('Sanctum');
+  syncMood();
+  const sw = (w) => { state.switchAt = w; $('atSection').classList.toggle('on', w === 'section'); $('atBar').classList.toggle('on', w === 'bar'); saveLocal(); };
+  $('atSection').onclick = () => sw('section'); $('atBar').onclick = () => sw('bar'); sw(state.switchAt);
+  ui.int = HSlider($('intensity'), { min: 0, max: 1, value: E.intensity, def: 0.4, fmt: pct, out: $('intV'), onInput: (v) => { E.setIntensity(v); saveLocal(); } });
+  $('bars').innerHTML = '<span></span>'.repeat(8);
+  // GAME TRIGGERS
+  const tog = (btn, name, opts) => { $(btn).onclick = () => { const on = !E.triggers.has(name); if (on) E.trigger(name, opts); else E.release(name); $(btn).classList.toggle('on', on); syncAll(); ui.rate.set(E.rate); }; };
+  tog('trSlow', 'timeSlow', { rate: 0.6 }); tog('trLow', 'lowHealth'); tog('trDeep', 'deep');
+  ui.rate = HSlider($('rate'), { min: 0.3, max: 1.3, value: 1, def: 1, fmt: (v) => 'x' + v.toFixed(2), out: $('rateV'), onInput: (v) => E.setTimeScale(v, 0.15) });
+}
+
+/* ---------- LIVE READ-OUTS ---------- */
+function frame() {
+  requestAnimationFrame(frame);
+  const n = E.now(), bars = $('bars').children;
+  if (n.id) {
+    const s = n.section; $('nowId').textContent = String(n.id).padStart(2, '0'); $('nowId').className = s.mood;
+    $('nowL1').textContent = `${s.mood.toUpperCase()}  ${s.chords.replace('bars', 'bars ')}  ·  DRUMS ${s.drums.replace('_', ' ').toUpperCase()}`;
+    $('nowL2').textContent = `lead: ${s.leadMelody}${E.mix.layers.lead.on ? '' : ' (layer out)'}  ·  bar ${n.bar}/8  beat ${n.beat}${Math.abs(n.rate - 1) > 0.01 ? '  ·  x' + n.rate.toFixed(2) : ''}`;
+    for (let i = 0; i < 8; i++) bars[i].className = i < n.bar - 1 ? 'done' : i === n.bar - 1 ? 'cur' + (n.beat === 1 ? ' beat' : '') : '';
+  } else if (!E.playing) { $('nowId').textContent = '--'; $('nowId').className = ''; $('nowL1').textContent = 'STOPPED'; for (const b of bars) b.className = ''; }
+  const nx = n.nextId; $('nextId').textContent = nx ? String(nx).padStart(2, '0') : '--'; $('nextId').className = n.queued ? 'q' : '';
+  document.querySelectorAll('#deck .sec').forEach((b) => {
+    const id = +b.dataset.id;
+    b.classList.toggle('playing', id === n.id); b.classList.toggle('queued', !!(n.queued && n.queued.id === id));
+    b.classList.toggle('next', E.playing && !n.queued && id === E.nextId && id !== n.id); b.classList.toggle('cached', E.isReady(id));
+  });
+  for (const l of LAYERS) {
+    const cv = ui[l].meter, h = cv.clientHeight, w = cv.clientWidth; if (cv.height !== h) { cv.height = h; cv.width = w; }
+    const g = cv.getContext('2d'), lv = Math.min(1, E.playing ? E.level(l) * 3.2 : 0);
+    g.clearRect(0, 0, w, h); const grad = g.createLinearGradient(0, h, 0, 0); grad.addColorStop(0, COLORS[l]); grad.addColorStop(1, '#ffffff');
+    g.fillStyle = grad; g.fillRect(0, h * (1 - lv), w, h * lv);
+  }
+  const st = E.status(); if (st.loading && E.playing) status('PLAYING · DECODING ' + st.loading + ' FILE' + (st.loading > 1 ? 'S' : ''));
+}
+
+/* ---------- BOOT ---------- */
+(async function boot() {
+  try { await E.init(); } catch (e) { status('NO MUSIC', true); showErr('Could not load assets/audio/music_ogg/manifest.json (' + e.message + '). The app serves it; a plain file:// page cannot.'); return; }
+  const saved = readLocal();
+  let fileSnaps = null;
+  if (OSWClient.hosted) { try { fileSnaps = await OSWClient.library.music.get('mixPresets'); } catch (e) { /* NO LIBRARY YET */ } }
+  if (saved) {
+    if (saved.snapshots) E.loadPresets({ snapshots: saved.snapshots });
+    if (saved.mix) E.applyMix(saved.mix, 0);
+    E.mood = saved.mood || 'Lunar'; E.intensity = saved.intensity == null ? 0.4 : saved.intensity; E.auto = saved.auto !== false;
+    state.switchAt = saved.switchAt || 'section'; state.fade = saved.fade == null ? 1.5 : saved.fade; state.selected = saved.selected || 'Explore';
+  } else if (fileSnaps) { E.loadPresets(fileSnaps); E.applyMix(E.snapshots.Explore || E.mix, 0); }
+  else E.applyMix(E.snapshots.Explore, 0);
+  if (!E.snapshots[state.selected]) state.selected = 'Explore';
+  buildTransport(); buildMixer(); buildFx(); buildDeck(); buildSnaps(); buildSnapButtons();
+  E.unlockOn(window);
+  E.on('play', updatePlayBtn); E.on('stop', updatePlayBtn);
+  status('READY · ' + E.sections.length + ' SECTIONS · TAP PLAY');
+  requestAnimationFrame(frame);
+  window.addEventListener('resize', () => { LAYERS.forEach((l) => ui[l].vol.set(ui[l].vol.value)); ui.int.set(ui.int.value); ui.fade.set(ui.fade.value); ui.rate.set(ui.rate.value); });
+  window.__dj = { engine: E, state, ui };
+})();
+</script>
+</body>
+</html>

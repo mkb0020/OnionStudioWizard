@@ -75,6 +75,8 @@ export function createBridge({ library, frames }) {
     'library.cape.list': () => library.listCapes(),
     'library.cape.get':  (a) => library.readCape(a.cape),
     'library.cape.save': (a) => library.saveCape(a.cape, a.data),
+    'library.music.get':  (a) => library.readMusic(a.name),
+    'library.music.save': (a) => library.saveMusic(a.name, a.data),
     'export.info':      () => exportsApi.info(),
     'export.save':      async (a) => exportsApi.save(a.name, await toBytes(a.blob)),
     'export.chooseDir': () => exportsApi.chooseDir(),

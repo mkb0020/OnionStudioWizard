@@ -23,6 +23,8 @@
    OSWClient.library.cape.list()          -> [cape slug]                (library/capes/<slug>.json, CAPE LAB SETTINGS)
    OSWClient.library.cape.get(slug)       -> object | null
    OSWClient.library.cape.save(slug, obj)                               (FREE-FORM JSON OBJECT, MAX 1 MB)
+   OSWClient.library.music.get(name)      -> object | null              (library/music/<name>.json, e.g. 'mixPresets' FROM THE DJ BOOTH)
+   OSWClient.library.music.save(name, obj)                              (FREE-FORM JSON OBJECT, MAX 1 MB)
    OSWClient.exports.info()               -> { dir, isDefault, defaultDir }      WHERE EXPORTS GO (DEFAULT <OneDrive>/OnionStudioWizardExports IF IT EXISTS, ELSE <Downloads>/Onion Studio Wizard)
    OSWClient.exports.save({name, blob})   -> { path }      WRITES THE FILE THERE (SAME NAME = OVERWRITE). NO BROWSER DOWNLOAD, SO NO
                                           "DOWNLOAD MULTIPLE FILES?" PROMPT. FAILS WITH "NOT_DESKTOP" IN A PLAIN BROWSER: FALL BACK TO A DOWNLOAD.
@@ -93,6 +95,10 @@
         list: function () { return request('library.cape.list'); },
         get: function (slug) { return request('library.cape.get', { cape: slug }); },
         save: function (slug, data) { return request('library.cape.save', { cape: slug, data: data }); },
+      },
+      music: {
+        get: function (name) { return request('library.music.get', { name: name }); },
+        save: function (name, data) { return request('library.music.save', { name: name, data: data }); },
       },
       character: {
         list: function () { return request('library.character.list'); },

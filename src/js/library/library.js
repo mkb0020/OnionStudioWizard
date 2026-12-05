@@ -23,6 +23,7 @@ const DIR = { part: 'parts', accessory: 'accessories', view: 'characters' };
 const MAX_BYTES = 50 * 1024 * 1024;
 const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10];
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const MUSIC_RE = /^[A-Za-z0-9_-]{1,40}$/;   // MUSIC FILES KEEP THEIR CAMELCASE NAME (mixPresets)
 
 // ---------- SMALL PURE HELPERS (EXPORTED FOR TESTS) ----------
 
@@ -340,6 +341,29 @@ export function createLibrary(storage) {
         await storage.write('capes/' + cape + '.json', bytes);
         emit({ kind: 'cape', id: cape });
         return { cape, bytes: bytes.length };
+      });
+    },
+
+    // MUSIC: music/<name>.json (DJ BOOTH MIX PRESETS, e.g. music/mixPresets.json, THE FILE THE GAME LOADS). FREE-FORM JSON OBJECT, NOT IN THE MANIFEST.
+    readMusic(name) {
+      return serial(async () => {
+        if (!MUSIC_RE.test(name || '')) throw new Error('BAD_MUSIC: name must be letters, numbers, _ or - (max 40)');
+        const raw = await storage.read('music/' + name + '.json');
+        if (!raw) return null;
+        try { return JSON.parse(new TextDecoder().decode(raw)); }
+        catch (e) { throw new Error('BAD_DATA: music/' + name + '.json is not valid JSON (' + e.message + '). Nothing was changed.'); }
+      });
+    },
+
+    saveMusic(name, data) {
+      return serial(async () => {
+        if (!MUSIC_RE.test(name || '')) throw new Error('BAD_MUSIC: name must be letters, numbers, _ or - (max 40)');
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('BAD_DATA: music settings must be a JSON object');
+        const bytes = new TextEncoder().encode(JSON.stringify(data, null, 1) + '\n');
+        if (bytes.length > 1024 * 1024) throw new Error('BAD_DATA: the music file is larger than 1 MB');
+        await storage.write('music/' + name + '.json', bytes);
+        emit({ kind: 'music', id: name });
+        return { name, bytes: bytes.length };
       });
     },
 
