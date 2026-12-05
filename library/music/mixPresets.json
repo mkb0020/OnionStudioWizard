@@ -1,0 +1,337 @@
+{
+ "format": "astral-mix-presets",
+ "version": 1,
+ "bpm": 140,
+ "snapshots": {
+  "Explore": {
+   "layers": {
+    "808": {
+     "on": true,
+     "vol": 0.5,
+     "pan": 0,
+     "rev": 0,
+     "echo": 0,
+     "mute": false
+    },
+    "drums": {
+     "on": true,
+     "vol": 0.5,
+     "pan": 0,
+     "rev": 0.08,
+     "echo": 0,
+     "mute": false
+    },
+    "midbass": {
+     "on": true,
+     "vol": 0.28,
+     "pan": 0,
+     "rev": 0.05,
+     "echo": 0,
+     "mute": false
+    },
+    "pad": {
+     "on": true,
+     "vol": 0.22,
+     "pan": 0,
+     "rev": 0.35,
+     "echo": 0,
+     "mute": false
+    },
+    "arp": {
+     "on": true,
+     "vol": 0.32,
+     "pan": -0.15,
+     "rev": 0.28,
+     "echo": 0,
+     "mute": false
+    },
+    "lead": {
+     "on": false,
+     "vol": 0.33,
+     "pan": 0.12,
+     "rev": 0.3,
+     "echo": 0.18,
+     "mute": false
+    }
+   },
+   "reverb": {
+    "space": "cavern",
+    "ret": 0.55
+   },
+   "echo": {
+    "time": "d8",
+    "feedback": 0.35,
+    "ret": 0.5
+   },
+   "filter": {
+    "lp": 20000,
+    "hp": 20
+   },
+   "master": 0.9
+  },
+  "Tension": {
+   "layers": {
+    "808": {
+     "on": true,
+     "vol": 0.5,
+     "pan": 0,
+     "rev": 0,
+     "echo": 0,
+     "mute": false
+    },
+    "drums": {
+     "on": true,
+     "vol": 0.58,
+     "pan": 0,
+     "rev": 0.08,
+     "echo": 0,
+     "mute": false
+    },
+    "midbass": {
+     "on": true,
+     "vol": 0.28,
+     "pan": 0,
+     "rev": 0.05,
+     "echo": 0,
+     "mute": false
+    },
+    "pad": {
+     "on": true,
+     "vol": 0.22,
+     "pan": 0,
+     "rev": 0.35,
+     "echo": 0,
+     "mute": false
+    },
+    "arp": {
+     "on": true,
+     "vol": 0.36,
+     "pan": -0.15,
+     "rev": 0.28,
+     "echo": 0,
+     "mute": false
+    },
+    "lead": {
+     "on": true,
+     "vol": 0.33,
+     "pan": 0.12,
+     "rev": 0.3,
+     "echo": 0.18,
+     "mute": false
+    }
+   },
+   "reverb": {
+    "space": "tunnel",
+    "ret": 0.55
+   },
+   "echo": {
+    "time": "d8",
+    "feedback": 0.35,
+    "ret": 0.5
+   },
+   "filter": {
+    "lp": 20000,
+    "hp": 20
+   },
+   "master": 0.9
+  },
+  "Sanctum": {
+   "layers": {
+    "808": {
+     "on": true,
+     "vol": 0.5,
+     "pan": 0,
+     "rev": 0,
+     "echo": 0,
+     "mute": false
+    },
+    "drums": {
+     "on": true,
+     "vol": 0.42,
+     "pan": 0,
+     "rev": 0.08,
+     "echo": 0,
+     "mute": false
+    },
+    "midbass": {
+     "on": true,
+     "vol": 0.28,
+     "pan": 0,
+     "rev": 0.05,
+     "echo": 0,
+     "mute": false
+    },
+    "pad": {
+     "on": true,
+     "vol": 0.22,
+     "pan": 0,
+     "rev": 0.5,
+     "echo": 0,
+     "mute": false
+    },
+    "arp": {
+     "on": true,
+     "vol": 0.32,
+     "pan": -0.15,
+     "rev": 0.4,
+     "echo": 0,
+     "mute": false
+    },
+    "lead": {
+     "on": false,
+     "vol": 0.33,
+     "pan": 0.12,
+     "rev": 0.3,
+     "echo": 0.18,
+     "mute": false
+    }
+   },
+   "reverb": {
+    "space": "shaft",
+    "ret": 0.62
+   },
+   "echo": {
+    "time": "d8",
+    "feedback": 0.35,
+    "ret": 0.5
+   },
+   "filter": {
+    "lp": 9000,
+    "hp": 20
+   },
+   "master": 0.9
+  },
+  "Cutscene": {
+   "layers": {
+    "808": {
+     "on": false,
+     "vol": 0.5,
+     "pan": 0,
+     "rev": 0,
+     "echo": 0,
+     "mute": false
+    },
+    "drums": {
+     "on": false,
+     "vol": 0.5,
+     "pan": 0,
+     "rev": 0.08,
+     "echo": 0,
+     "mute": false
+    },
+    "midbass": {
+     "on": true,
+     "vol": 0.28,
+     "pan": 0,
+     "rev": 0.05,
+     "echo": 0,
+     "mute": false
+    },
+    "pad": {
+     "on": true,
+     "vol": 0.3,
+     "pan": 0,
+     "rev": 0.35,
+     "echo": 0,
+     "mute": false
+    },
+    "arp": {
+     "on": true,
+     "vol": 0.32,
+     "pan": -0.15,
+     "rev": 0.28,
+     "echo": 0,
+     "mute": false
+    },
+    "lead": {
+     "on": true,
+     "vol": 0.33,
+     "pan": 0.12,
+     "rev": 0.45,
+     "echo": 0.18,
+     "mute": false
+    }
+   },
+   "reverb": {
+    "space": "shaft",
+    "ret": 0.7
+   },
+   "echo": {
+    "time": "d8",
+    "feedback": 0.35,
+    "ret": 0.5
+   },
+   "filter": {
+    "lp": 20000,
+    "hp": 20
+   },
+   "master": 0.9
+  },
+  "TimeSlow": {
+   "layers": {
+    "808": {
+     "on": true,
+     "vol": 0.5,
+     "pan": 0,
+     "rev": 0,
+     "echo": 0,
+     "mute": false
+    },
+    "drums": {
+     "on": true,
+     "vol": 0.35,
+     "pan": 0,
+     "rev": 0.08,
+     "echo": 0,
+     "mute": false
+    },
+    "midbass": {
+     "on": true,
+     "vol": 0.28,
+     "pan": 0,
+     "rev": 0.05,
+     "echo": 0,
+     "mute": false
+    },
+    "pad": {
+     "on": true,
+     "vol": 0.22,
+     "pan": 0,
+     "rev": 0.6,
+     "echo": 0,
+     "mute": false
+    },
+    "arp": {
+     "on": true,
+     "vol": 0.32,
+     "pan": -0.15,
+     "rev": 0.55,
+     "echo": 0,
+     "mute": false
+    },
+    "lead": {
+     "on": false,
+     "vol": 0.33,
+     "pan": 0.12,
+     "rev": 0.3,
+     "echo": 0.18,
+     "mute": false
+    }
+   },
+   "reverb": {
+    "space": "shaft",
+    "ret": 0.8
+   },
+   "echo": {
+    "time": "d8",
+    "feedback": 0.35,
+    "ret": 0.5
+   },
+   "filter": {
+    "lp": 2400,
+    "hp": 20
+   },
+   "master": 0.9
+  }
+ }
+}
