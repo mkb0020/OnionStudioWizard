@@ -264,17 +264,27 @@ const PLATFORM_COLS = {
 };
 /* PLATFORM COLUMNS v2 (map/platformColumn_v2.png, 600 x 400 = 6 x 4 CELLS OF 100 PX, 1 CELL = 1 TILE). THE DEFAULT; O CYCLES v2 -> v1 (ABOVE) -> tileTest SLABS.
    CELLS ARE [col, row] FROM 0. MK'S SHEET NUMBERS (1-24, LEFT TO RIGHT, TOP TO BOTTOM) IN THE COMMENTS. EVERY COLUMN PIECE IS 2 TILES WIDE.
-   SLAB (THE ONE-WAY ROW): 2-TILE CORNER AT EACH END (17-18; MIRRORED FOR THE RIGHT END) + 1-TILE MIDDLES (23 / 24, RANDOM) BETWEEN, SO ANY WIDTH >= minW WORKS.
+   SLAB (THE ONE-WAY ROW): 2-TILE CORNER AT EACH END (17-18; MIRRORED FOR THE RIGHT END). fill 'stretch' (DEFAULT) = THE GAP BETWEEN THE CORNERS IS ONE THIN PLAIN SLICE OF THE
+   CORNER (stretch.slab) STRETCHED SIDEWAYS (3-SLICE), SO ITS STRIPES ALWAYS LINE UP WITH THE CORNERS AND THERE ARE NO SEAMS; fill 'tiles' = THE OLD 1-TILE MIDDLES (23 / 24, RANDOM).
    COLUMN, TOP -> BOTTOM: CAP TOP ROW (CARRIES THE BEAM), CAP BOTTOM ROW, AS MANY SHAFT ROWS (1-2) AS IT NEEDS, BASE (7-8) ON THE FLOOR.
    CAPS: left = BEAM RUNS RIGHT (3-4 / 9-10), right = BEAM RUNS LEFT (5-6 / 11-12), center = NO BEAM, LONE COLUMN (13-14 / 19-20),
          both = BEAM ON BOTH SIDES, FOR A MIDDLE COLUMN (THE LEFT HALF OF THE RIGHT CAP + THE RIGHT HALF OF THE LEFT CAP: 5-4 / 11-10).
-   lintel = THE BEAM BETWEEN TWO COLUMNS, RIGHT UNDER THE SLAB (15 / 16, ALTERNATING), FROM ONE CAP'S EDGE TO THE NEXT.
+   BEAM BETWEEN TWO COLUMNS, RIGHT UNDER THE SLAB, FROM ONE CAP'S EDGE TO THE NEXT: fill 'stretch' = A SLICE OF THE BEAM DRAWN INTO THE LEFT CAP (stretch.beam) STRETCHED ACROSS
+   (LINES UP WITH THE CAPS EXACTLY); fill 'tiles' = lintel TILES (15 / 16, ALTERNATING).
+   stretch SLICES ARE { cell: [col, row], x, w } = SOURCE PX COLUMNS INSIDE THAT CELL (PICK COLUMNS WITH NO VERTICAL DETAIL). overlap = SOURCE PX THE STRETCH RUNS UNDER THE CORNERS / CAPS,
+   SO THEIR SOFT EDGE PIXELS SIT ON STONE INSTEAD OF SHOWING A HAIRLINE GAP.
+   DETAIL TILES (FOR LATER): details.slab / details.beam = LISTS OF CELLS ([col, row]) LAID OVER THE STRETCH, ONE TILE AT A TIME, ON WHOLE TILES CLEAR OF THE CORNERS / CAPS.
+   chance = HOW OFTEN A FREE TILE GETS ONE (SEEDED, SO THE LEVEL LOOKS THE SAME EVERY TIME). A PLATFORM CAN LIST ITS OWN WITH detail: [{ i: TILE FROM THE LEFT, c: [col, row] }, ...] IN PLATS.
+   EACH PLATFORM IS BAKED ONCE AT THE SHEET'S FULL 100 PX SIZE (COLUMNS + BEAMS ON ONE CANVAS, SLAB ON ANOTHER) AND SHRUNK IN ONE GO, SO TILE EDGES NEVER LEAVE SEAMS.
    COLUMNS (CENTRES, TILES FROM THE SLAB'S LEFT EDGE): w <= oneColMax -> 1 IN THE MIDDLE (center CAP), WIDER -> 2, FLUSH WITH THE ENDS (CENTRES 1 AND w-1) WITH THE LINTEL BETWEEN.
    A PLATFORM CAN SET ITS OWN WITH pcols: [ ... ] IN PLATS (3+ COLUMNS = THE MIDDLE ONES GET THE both CAP). A COLUMN SHORTER THAN 3 TILES: 2 = CAP TOP + BASE, 1 = CAP TOP ONLY. ART ONLY. */
 const PLATFORM_V2 = {
   on: true, src: 'assets/images/map/platformColumn_v2.png', cell: 100,
   slab: { corner: [[4, 2], [5, 2]], mid: [[4, 3], [5, 3]] },   // 17-18 (OUTER TILE FIRST), 23 / 24
-  lintel: [[2, 2], [3, 2]],                                     // 15, 16
+  lintel: [[2, 2], [3, 2]],                                     // 15, 16 (fill 'tiles' ONLY)
+  fill: 'stretch',                                              // 'stretch' | 'tiles'
+  stretch: { slab: { cell: [5, 2], x: 52, w: 10 }, beam: { cell: [3, 0], x: 91, w: 4 }, overlap: 4 },   // 18 COLS 52-61 (PLAIN), CAP 4 COLS 91-94 (BEAM ONLY)
+  details: { slab: [], beam: [], chance: 0.35, seed: 9090 },    // e.g. slab: [[4, 3], [5, 3]] TO SPRINKLE 23 / 24 BACK IN
   shaft: [[0, 0], [1, 0]],                                      // 1-2
   base: [[0, 1], [1, 1]],                                       // 7-8
   caps: {
@@ -353,17 +363,19 @@ function buildPlatforms() {   // SLABS (ONE-WAY) + THEIR COLUMNS (ART). LOWEST F
   const surfaceBelow = (x, top) => { let f = Infinity; for (const o of [...solids, ...oneWays]) if (x >= o.x && x <= o.x + o.w && o.y >= top && o.y < f) f = o.y; return f; };
   const list = PLATS.map(pd => ({ pd, y: GROUND_Y - Math.max(1, pd.h | 0) * C })).sort((a, b) => b.y - a.y);
   const PC = PLATFORM_COLS, srand = makeRng(PC.shaft.seed);
-  const V = PLATFORM_V2;
+  const V = PLATFORM_V2, drand = makeRng(V.details.seed);
+  const sprinkle = (cells, i0, i1, r) => { const out = []; if (cells && cells.length) for (let i = i0; i < i1; i++) if (r() < V.details.chance) out.push({ i, c: cells[Math.floor(r() * cells.length)] }); return out; };
   for (const { pd, y } of list) {
     if (V.on) {   // v2: CORNER + MIDDLE SLAB, COLUMNS WITH BEAM-AWARE CAPS, LINTELS BETWEEN NEIGHBOURS
       const w = Math.max(V.minW, pd.w | 0), ox = pd.x * C, v2 = { slab: [], cols: [], beams: [] }, o = { x: ox, y, w: w * C, h: C, v2 };
       for (let i = 0; i < w; i++) v2.slab.push(i < 2 ? { c: V.slab.corner[i] } : i >= w - 2 ? { c: V.slab.corner[w - 1 - i], flip: true } : { c: V.slab.mid[Math.floor(rand() * V.slab.mid.length)] });
+      v2.slabDetail = Array.isArray(pd.detail) ? pd.detail : sprinkle(V.details.slab, 2, w - 2, drand);   // WHOLE TILES BETWEEN THE CORNERS
       const at = (Array.isArray(pd.pcols) ? [...pd.pcols] : w <= V.oneColMax ? [w / 2] : [1, w - 1]).sort((a, b) => a - b);
       for (const c of at) { const cx = ox + c * C, top = y + C, floor = surfaceBelow(cx, top); if (isFinite(floor) && floor > top) v2.cols.push({ cx, top, floor }); }
       v2.cols.forEach((c, i) => {
         const L = i > 0, R = i < v2.cols.length - 1;
         c.cap = L && R ? 'both' : L ? 'right' : R ? 'left' : 'center';
-        if (R) { const x0 = c.cx + C, x1 = v2.cols[i + 1].cx - C; if (x1 > x0) v2.beams.push({ x0, x1, y: c.top }); }
+        if (R) { const x0 = c.cx + C, x1 = v2.cols[i + 1].cx - C; if (x1 > x0) v2.beams.push({ x0, x1, y: c.top, detail: sprinkle(V.details.beam, Math.ceil((x0 - ox) / C - 1e-6), Math.floor((x1 - ox) / C + 1e-6), drand) }); }
       });
       oneWays.push(o); continue;
     }
@@ -2652,24 +2664,38 @@ function drawPlatformCols(vl, vr) {   // PLATFORM COLUMNS MODE: SHAFTS, BASES, C
   }
   for (const o of oneWays) if (vis(o)) o.slab.forEach((t, i) => drawCell(im, t.c[0] * U, t.c[1] * U, U, U, o.x + i * C, o.y, C, C, t.flip));
 }
-function drawPlatformV2(vl, vr) {   // v2: LINTELS, THEN COLUMNS (SHAFT, BASE, CAP), THEN THE SLABS ON TOP
-  const V = PLATFORM_V2, im = IMG.platformColV2, C = PLATFORM.cell, U = V.cell;
-  const cell = (c, dx, dy, flip, dw = C) => drawCell(im, c[0] * U, c[1] * U, U * dw / C, U, dx, dy, dw, C, flip);
-  const pair = (p, x, y) => { cell(p[0], x, y); cell(p[1], x + C, y); };
-  const vis = o => o.v2 && o.x - C <= vr && o.x + o.w + C >= vl;
-  for (const o of oneWays) if (vis(o)) for (const b of o.v2.beams)   // ALTERNATING 15 / 16; THE LAST ONE IS CUT TO FIT (THE BEAM IS PLAIN SIDEWAYS)
-    for (let xx = b.x0, i = 0; xx < b.x1 - 0.5; xx += C, i++) cell(V.lintel[i % 2], xx, b.y, false, Math.min(C, b.x1 - xx));
-  for (const o of oneWays) if (vis(o)) for (const c of o.v2.cols) {
-    const x = c.cx - C, n = Math.max(1, Math.round((c.floor - c.top) / C)), K = V.caps[c.cap];
-    ctx.save(); ctx.beginPath(); ctx.rect(x - 1, c.top, 2 * C + 2, c.floor - c.top); ctx.clip();
-    if (n >= 3) {
-      for (let yy = c.top + 2 * C; yy < c.floor - C; yy += C) pair(V.shaft, x, yy);
-      pair(V.base, x, c.floor - C); pair(K.bot, x, c.top + C);
-    } else if (n === 2) pair(V.base, x, c.floor - C);
-    pair(K.top, x, c.top);
-    ctx.restore();
+function bakePlatformV2(o) {   // ONE PLATFORM AT THE SHEET'S OWN 100 PX SCALE: { cols (COLUMNS + BEAMS), slab, h = WORLD HEIGHT OF cols }
+  const V = PLATFORM_V2, im = IMG.platformColV2, C = PLATFORM.cell, U = V.cell, v = o.v2, ST = V.stretch, ov = ST.overlap, tiles = V.fill !== 'tiles';
+  let bottom = o.y + C; for (const c of v.cols) bottom = Math.max(bottom, c.floor);
+  const W = Math.round(o.w / C * U), H = Math.ceil((bottom - o.y) / C * U - 1e-6), sx = x => (x - o.x) / C * U, sy = y => (y - o.y) / C * U;
+  const mk = (w, h) => { const cv = document.createElement('canvas'); cv.width = Math.max(1, w); cv.height = Math.max(1, h); const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; return [cv, g]; };
+  const [colCv, g] = mk(W, H), [slabCv, gs] = mk(W, U);
+  const cell = (g, c, dx, dy, flip, dw = U) => { if (!flip) { g.drawImage(im, c[0] * U, c[1] * U, dw, U, dx, dy, dw, U); return; } g.save(); g.translate(dx + dw, dy); g.scale(-1, 1); g.drawImage(im, c[0] * U, c[1] * U, dw, U, 0, 0, dw, U); g.restore(); };
+  const slice = (g, S, x0, x1, y) => g.drawImage(im, S.cell[0] * U + S.x, S.cell[1] * U, S.w, U, x0, y, x1 - x0, U);
+  const pair = (p, x, y) => { cell(g, p[0], x, y); cell(g, p[1], x + U, y); };
+  for (const b of v.beams) {   // BEAMS FIRST: THE CAPS COVER THEIR ENDS
+    const x0 = sx(b.x0), x1 = sx(b.x1), y = sy(b.y);
+    if (tiles) for (let xx = x0, i = 0; xx < x1 - 0.5; xx += U, i++) cell(g, V.lintel[i % 2], xx, y, false, Math.min(U, x1 - xx));
+    else slice(g, ST.beam, x0 - ov, x1 + ov, y);
+    for (const d of b.detail || []) cell(g, d.c, d.i * U, y);
   }
-  for (const o of oneWays) if (vis(o)) o.v2.slab.forEach((t, i) => cell(t.c, o.x + i * C, o.y, t.flip));
+  for (const c of v.cols) {
+    const x = sx(c.cx) - U, top = sy(c.top), floor = sy(c.floor), n = Math.max(1, Math.round((floor - top) / U)), K = V.caps[c.cap];
+    g.save(); g.beginPath(); g.rect(x, top, 2 * U, floor - top); g.clip();
+    if (n >= 3) { for (let yy = top + 2 * U; yy < floor - U; yy += U) pair(V.shaft, x, yy); pair(V.base, x, floor - U); pair(K.bot, x, top + U); }
+    else if (n === 2) pair(V.base, x, floor - U);
+    pair(K.top, x, top);
+    g.restore();
+  }
+  if (!tiles) slice(gs, ST.slab, 2 * U - ov, W - 2 * U + ov, 0);   // THE STRETCH UNDER THE CORNERS' INNER EDGES
+  v.slab.forEach((t, i) => { if (tiles || i < 2 || i >= v.slab.length - 2) cell(gs, t.c, i * U, 0, t.flip); });
+  for (const d of v.slabDetail || []) cell(gs, d.c, d.i * U, 0);
+  return { cols: colCv, slab: slabCv, h: H / U * C };
+}
+function drawPlatformV2(vl, vr) {   // ALL COLUMNS + BEAMS, THEN ALL SLABS ON TOP (EACH PLATFORM BAKED ONCE, THEN SHRUNK TO WORLD SIZE IN ONE DRAW)
+  const C = PLATFORM.cell, vis = o => o.v2 && o.x - C <= vr && o.x + o.w + C >= vl;
+  for (const o of oneWays) if (vis(o)) { const b = o.v2.bake || (o.v2.bake = bakePlatformV2(o)); ctx.drawImage(b.cols, o.x, o.y, o.w, b.h); }
+  for (const o of oneWays) if (vis(o)) ctx.drawImage(o.v2.bake.slab, o.x, o.y, o.w, C);
 }
 function drawPlatforms(vl, vr) {   // EVERY COLUMN FIRST, THEN THE SLABS, SO A SLAB ALWAYS SITS IN FRONT OF THE CAPITALS UNDER IT
   if (oneWays.some(o => o.v2)) { if (IMG.platformColV2) drawPlatformV2(vl, vr); return; }
