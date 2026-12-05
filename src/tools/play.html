@@ -262,6 +262,29 @@ const PLATFORM_COLS = {
   },
   minW: 2,
 };
+/* PLATFORM COLUMNS v2 (map/platformColumn_v2.png, 600 x 400 = 6 x 4 CELLS OF 100 PX, 1 CELL = 1 TILE). THE DEFAULT; O CYCLES v2 -> v1 (ABOVE) -> tileTest SLABS.
+   CELLS ARE [col, row] FROM 0. MK'S SHEET NUMBERS (1-24, LEFT TO RIGHT, TOP TO BOTTOM) IN THE COMMENTS. EVERY COLUMN PIECE IS 2 TILES WIDE.
+   SLAB (THE ONE-WAY ROW): 2-TILE CORNER AT EACH END (17-18; MIRRORED FOR THE RIGHT END) + 1-TILE MIDDLES (23 / 24, RANDOM) BETWEEN, SO ANY WIDTH >= minW WORKS.
+   COLUMN, TOP -> BOTTOM: CAP TOP ROW (CARRIES THE BEAM), CAP BOTTOM ROW, AS MANY SHAFT ROWS (1-2) AS IT NEEDS, BASE (7-8) ON THE FLOOR.
+   CAPS: left = BEAM RUNS RIGHT (3-4 / 9-10), right = BEAM RUNS LEFT (5-6 / 11-12), center = NO BEAM, LONE COLUMN (13-14 / 19-20),
+         both = BEAM ON BOTH SIDES, FOR A MIDDLE COLUMN (THE LEFT HALF OF THE RIGHT CAP + THE RIGHT HALF OF THE LEFT CAP: 5-4 / 11-10).
+   lintel = THE BEAM BETWEEN TWO COLUMNS, RIGHT UNDER THE SLAB (15 / 16, ALTERNATING), FROM ONE CAP'S EDGE TO THE NEXT.
+   COLUMNS (CENTRES, TILES FROM THE SLAB'S LEFT EDGE): w <= oneColMax -> 1 IN THE MIDDLE (center CAP), WIDER -> 2, FLUSH WITH THE ENDS (CENTRES 1 AND w-1) WITH THE LINTEL BETWEEN.
+   A PLATFORM CAN SET ITS OWN WITH pcols: [ ... ] IN PLATS (3+ COLUMNS = THE MIDDLE ONES GET THE both CAP). A COLUMN SHORTER THAN 3 TILES: 2 = CAP TOP + BASE, 1 = CAP TOP ONLY. ART ONLY. */
+const PLATFORM_V2 = {
+  on: true, src: 'assets/images/map/platformColumn_v2.png', cell: 100,
+  slab: { corner: [[4, 2], [5, 2]], mid: [[4, 3], [5, 3]] },   // 17-18 (OUTER TILE FIRST), 23 / 24
+  lintel: [[2, 2], [3, 2]],                                     // 15, 16
+  shaft: [[0, 0], [1, 0]],                                      // 1-2
+  base: [[0, 1], [1, 1]],                                       // 7-8
+  caps: {
+    left:   { top: [[2, 0], [3, 0]], bot: [[2, 1], [3, 1]] },   // 3-4 / 9-10
+    right:  { top: [[4, 0], [5, 0]], bot: [[4, 1], [5, 1]] },   // 5-6 / 11-12
+    center: { top: [[0, 2], [1, 2]], bot: [[0, 3], [1, 3]] },   // 13-14 / 19-20
+    both:   { top: [[4, 0], [3, 0]], bot: [[4, 1], [3, 1]] },   // 5-4 / 11-10
+  },
+  minW: 4, oneColMax: 5,
+};
 /* DECOR (map/decor.png, 4 x 2 CELLS OF 100 PX: 0 FERN, 1 MUSHROOMS, 2 SPIKY PLANT, 3 BULB PLANT, 4 GLOW STALKS, 5 SHELF FUNGUS, 6 CRYSTAL, 7 CRYSTAL CLUSTER).
    SPRINKLED (SEEDED, SO THE SAME EVERY TIME) ON THE GROUND AND ON PLATFORM TOPS, STANDING ON THE SURFACE, KEPT CLEAR OF THE TORCHES.
    size = DRAWN SIZE OF ONE 100 PX CELL (WORLD PX), scale = RANDOM RANGE ON TOP OF THAT. ground = { every: AVERAGE GAP IN TILES, cluster: MAX PLANTS PER SPOT }. platformChance = CHANCE A PLATFORM GETS ONE.
@@ -330,7 +353,20 @@ function buildPlatforms() {   // SLABS (ONE-WAY) + THEIR COLUMNS (ART). LOWEST F
   const surfaceBelow = (x, top) => { let f = Infinity; for (const o of [...solids, ...oneWays]) if (x >= o.x && x <= o.x + o.w && o.y >= top && o.y < f) f = o.y; return f; };
   const list = PLATS.map(pd => ({ pd, y: GROUND_Y - Math.max(1, pd.h | 0) * C })).sort((a, b) => b.y - a.y);
   const PC = PLATFORM_COLS, srand = makeRng(PC.shaft.seed);
+  const V = PLATFORM_V2;
   for (const { pd, y } of list) {
+    if (V.on) {   // v2: CORNER + MIDDLE SLAB, COLUMNS WITH BEAM-AWARE CAPS, LINTELS BETWEEN NEIGHBOURS
+      const w = Math.max(V.minW, pd.w | 0), ox = pd.x * C, v2 = { slab: [], cols: [], beams: [] }, o = { x: ox, y, w: w * C, h: C, v2 };
+      for (let i = 0; i < w; i++) v2.slab.push(i < 2 ? { c: V.slab.corner[i] } : i >= w - 2 ? { c: V.slab.corner[w - 1 - i], flip: true } : { c: V.slab.mid[Math.floor(rand() * V.slab.mid.length)] });
+      const at = (Array.isArray(pd.pcols) ? [...pd.pcols] : w <= V.oneColMax ? [w / 2] : [1, w - 1]).sort((a, b) => a - b);
+      for (const c of at) { const cx = ox + c * C, top = y + C, floor = surfaceBelow(cx, top); if (isFinite(floor) && floor > top) v2.cols.push({ cx, top, floor }); }
+      v2.cols.forEach((c, i) => {
+        const L = i > 0, R = i < v2.cols.length - 1;
+        c.cap = L && R ? 'both' : L ? 'right' : R ? 'left' : 'center';
+        if (R) { const x0 = c.cx + C, x1 = v2.cols[i + 1].cx - C; if (x1 > x0) v2.beams.push({ x0, x1, y: c.top }); }
+      });
+      oneWays.push(o); continue;
+    }
     if (PC.on) {   // PLATFORM COLUMNS: RANDOM SLAB CELLS + 2-WIDE COLUMNS (cx = CENTRE, top = UNDER THE SLAB, floor = FIRST SURFACE BELOW)
       const w = Math.max(PC.minW, pd.w | 0), ox = pd.x * C, o = { x: ox, y, w: w * C, h: C, slab: [], pc: [] };
       const pick = a => a[Math.floor(rand() * a.length)];
@@ -502,6 +538,7 @@ async function loadAssets() {
   }
   IMG.spell = await loadImg(SPELL.src); try { IMG.catSpell = await loadImg(CAT_SPELL.src); } catch (e) { console.warn('[play] no cat spell sheet (' + e.message + ')'); } IMG.swoosh = await loadImg(SWOOSH.src); IMG.puff = await loadImg(PUFF.src); IMG.spawn = await loadImg(SPAWN_FX.src); IMG.torch = await loadImg(TORCH.src); IMG.flame = await loadImg(TORCH.flameSrc); IMG.cloakBack = await loadImg(CLOAK.backSrc); IMG.cloakFront = await loadImg(CLOAK.frontSrc);
   try { IMG.decor = await loadImg(DECOR.src); } catch (e) { console.warn('[play] no decor (' + e.message + ')'); }
+  try { IMG.platformColV2 = await loadImg(PLATFORM_V2.src); } catch (e) { console.warn('[play] no v2 platform columns, falling back (' + e.message + ')'); PLATFORM_V2.on = false; if (!MAP.on) loadDefaultLevel(); }   // THE LEVEL IS BUILT BEFORE THE ART LOADS, SO REBUILD WITHOUT v2
   try { IMG.platformCol = await loadImg(PLATFORM_COLS.src); } catch (e) { console.warn('[play] no platform columns, using the tileTest slabs (' + e.message + ')'); PLATFORM_COLS.on = false; }
   IMG.bricks = await loadImg(PLATFORM.src);   // SLABS, COLUMNS + GROUND BRICKS (SAME SHEET AS TILE LAB)
   IMG.column = await loadImg('assets/images/map/column.png');   // CLIMBABLE WALLS
@@ -1471,7 +1508,12 @@ function tick(dt) {
     else if (k === 'b') ARCADE.on = !ARCADE.on;
     else if (k === 'm') toggleMusic();
     else if (k === 'p') toggleBlips();
-    else if (k === 'o') { PLATFORM_COLS.on = !PLATFORM_COLS.on && !!IMG.platformCol; if (!MAP.on) loadDefaultLevel(); }   // PLATFORM COLUMNS <-> tileTest SLABS
+    else if (k === 'o') {   // PLATFORM ART: v2 -> v1 -> tileTest SLABS -> v2 (SKIPS ANY SHEET THAT DIDN'T LOAD)
+      const modes = ['v2', 'v1', 'bricks'].filter(m => m === 'bricks' || (m === 'v2' ? IMG.platformColV2 : IMG.platformCol));
+      const cur = PLATFORM_V2.on && IMG.platformColV2 ? 'v2' : PLATFORM_COLS.on && IMG.platformCol ? 'v1' : 'bricks', next = modes[(modes.indexOf(cur) + 1) % modes.length];
+      PLATFORM_V2.on = next === 'v2'; PLATFORM_COLS.on = next === 'v1'; console.log('[play] platform art: ' + next);
+      if (!MAP.on) loadDefaultLevel();
+    }
   }
   while (releaseQ.length) { releaseQ.shift(); if (!down('up', 'w', 'space')) releaseJump(); }
   if (jumpBufT > 0) {   // A BUFFERED JUMP FIRES THE MOMENT SHE CAN JUMP; IF THE KEY IS ALREADY UP BY THEN IT IS A SHORT HOP
@@ -2610,7 +2652,27 @@ function drawPlatformCols(vl, vr) {   // PLATFORM COLUMNS MODE: SHAFTS, BASES, C
   }
   for (const o of oneWays) if (vis(o)) o.slab.forEach((t, i) => drawCell(im, t.c[0] * U, t.c[1] * U, U, U, o.x + i * C, o.y, C, C, t.flip));
 }
+function drawPlatformV2(vl, vr) {   // v2: LINTELS, THEN COLUMNS (SHAFT, BASE, CAP), THEN THE SLABS ON TOP
+  const V = PLATFORM_V2, im = IMG.platformColV2, C = PLATFORM.cell, U = V.cell;
+  const cell = (c, dx, dy, flip, dw = C) => drawCell(im, c[0] * U, c[1] * U, U * dw / C, U, dx, dy, dw, C, flip);
+  const pair = (p, x, y) => { cell(p[0], x, y); cell(p[1], x + C, y); };
+  const vis = o => o.v2 && o.x - C <= vr && o.x + o.w + C >= vl;
+  for (const o of oneWays) if (vis(o)) for (const b of o.v2.beams)   // ALTERNATING 15 / 16; THE LAST ONE IS CUT TO FIT (THE BEAM IS PLAIN SIDEWAYS)
+    for (let xx = b.x0, i = 0; xx < b.x1 - 0.5; xx += C, i++) cell(V.lintel[i % 2], xx, b.y, false, Math.min(C, b.x1 - xx));
+  for (const o of oneWays) if (vis(o)) for (const c of o.v2.cols) {
+    const x = c.cx - C, n = Math.max(1, Math.round((c.floor - c.top) / C)), K = V.caps[c.cap];
+    ctx.save(); ctx.beginPath(); ctx.rect(x - 1, c.top, 2 * C + 2, c.floor - c.top); ctx.clip();
+    if (n >= 3) {
+      for (let yy = c.top + 2 * C; yy < c.floor - C; yy += C) pair(V.shaft, x, yy);
+      pair(V.base, x, c.floor - C); pair(K.bot, x, c.top + C);
+    } else if (n === 2) pair(V.base, x, c.floor - C);
+    pair(K.top, x, c.top);
+    ctx.restore();
+  }
+  for (const o of oneWays) if (vis(o)) o.v2.slab.forEach((t, i) => cell(t.c, o.x + i * C, o.y, t.flip));
+}
 function drawPlatforms(vl, vr) {   // EVERY COLUMN FIRST, THEN THE SLABS, SO A SLAB ALWAYS SITS IN FRONT OF THE CAPITALS UNDER IT
+  if (oneWays.some(o => o.v2)) { if (IMG.platformColV2) drawPlatformV2(vl, vr); return; }
   if (oneWays.some(o => o.pc)) { if (IMG.platformCol) drawPlatformCols(vl, vr); return; }
   const im = IMG.bricks; if (!im) return;
   const SC = PLATFORM.sheetCols, T = im.naturalWidth / SC, C = PLATFORM.cell, vis = o => o.slab && o.x <= vr && o.x + o.w >= vl;
@@ -2664,7 +2726,7 @@ function drawHud() {
     'pet (C): ' + (pet.phase === 'none' ? (pet.msgT > 0 ? pet.msg : 'ready') : pet.phase + (pet.dbg ? '   reach ' + (pet.dbg.reach * 100).toFixed(0) + '%   shoulder ' + pet.dbg.r1.toFixed(1) + 'deg   elbow ' + pet.dbg.r2.toFixed(1) + 'deg' : '')),
     'time snail: ' + timeSnailHud(),
     'audio: ' + audioHud(),
-    'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   C head pats (hold)   J worm   R respawn   H hide UI   F1 hitboxes   M music   P blips   O platform art',
+    'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   C head pats (hold)   J worm   R respawn   H hide UI   F1 hitboxes   M music   P blips   O platform art (v2 / v1 / bricks)',
   ];
   lines.forEach((t, i) => { ctx.fillStyle = i === lines.length - 1 ? '#657383' : '#00ffff'; ctx.fillText(t, 20, 20 + i * 15); });
 }
@@ -2855,7 +2917,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
