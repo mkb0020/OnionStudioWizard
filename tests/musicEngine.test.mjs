@@ -75,3 +75,14 @@ test('mix: old / partial preset files fill in, snapshots are complete', () => {
   assert.deepEqual(Object.keys(snaps), ['Explore', 'Tension', 'Sanctum', 'Cutscene', 'TimeSlow']);
   assert.equal(snaps.Explore.layers.lead.on, false);   // THE MELODY IS HELD BACK WHILE EXPLORING
 });
+
+test('fx: every layer has wobble / mod / duck, bad values fall back, built-in snapshots show them off', () => {
+  const m = normalizeMix({ layers: { midbass: { wob: { on: true, div: '7' } }, arp: { mod: { mode: 'phaser' } } } });
+  assert.equal(m.layers.midbass.wob.on, true); assert.equal(m.layers.midbass.wob.div, '8'); assert.equal(m.layers.midbass.wob.cutoff, 900);
+  assert.equal(m.layers.arp.mod.mode, 'off');
+  assert.equal(m.layers.pad.duck, 0.25); assert.equal(m.layers.drums.duck, 0);
+  const s = defaultSnapshots();
+  assert.equal(s.Tension.layers.midbass.wob.on, true);
+  assert.equal(s.Sanctum.layers.arp.mod.mode, 'flanger');
+  assert.equal(s.Explore.layers.midbass.wob.on, false);
+});

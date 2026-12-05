@@ -7,7 +7,8 @@
 <script src="js/tileset.js"></script>
 <script src="js/oswClient.js"></script>  <!-- OSW: BRIDGE TO THE SHELL (CHARACTER PHYSICS FROM THE LIBRARY) -->
 <script src="js/capeSim.js"></script>  <!-- THE VERLET CLOTH SIM, THE SAME CODE CAPE LAB RUNS -->
-<script src="js/audio.js"></script>  <!-- MUSIC LOOP + SFX (WEB AUDIO). PLAIN FILE, NO DOM: REUSABLE IN THE GAME -->
+<script src="js/audio.js"></script>  <!-- SFX (WEB AUDIO). PLAIN FILE, NO DOM: REUSABLE IN THE GAME -->
+<script src="js/musicEngine.js"></script>  <!-- THE LAYERED SECTION MUSIC (SAME ENGINE AS THE DJ BOOTH AND THE GAME) -->
 <title>PLAY - Sprite Playground</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#030013}
@@ -964,7 +965,7 @@ function stepTimeSnails(dt) {   // REAL TIME, ONCE PER SCREEN FRAME: HOW CLOSE I
   timeNear = best; timeNearDist = bestD;
   const target = 1 + (F.minScale - 1) * best; timeScale += (target - timeScale) * Math.min(1, dt * F.ease);
   if (Math.abs(timeScale - target) < 0.001) timeScale = target;
-  const M = window.OSWAudio && window.OSWAudio.music; if (M && M.setRate) M.setRate(1 + (TIME_SNAIL.music.minRate - 1) * (1 - timeScale) / (1 - F.minScale));
+  musicRate(1 + (TIME_SNAIL.music.minRate - 1) * (1 - timeScale) / (1 - F.minScale));   // MUSIC SLOWS + DROPS IN PITCH WITH THE FIELD
 }
 function snailHandAngle(c) {   // FAR: TICKS ONCE A SECOND WITH A LITTLE OVERSHOOT. NEAR: SMOOTH WHIRL
   const H = TIME_SNAIL.hands, m = c.handM; if (!H.tickFar) return m;
@@ -1075,7 +1076,7 @@ function snailLights(cx) {
 }
 function timeSnailHud() {
   if (!critters.some(c => c.slime)) return crittersOn ? 'none' : 'off (N)';
-  return 'time x' + timeScale.toFixed(2) + '   nearest ' + (isFinite(timeNearDist) ? timeNearDist.toFixed(0) + ' px' : '-') + '   field ' + (timeNear * 100).toFixed(0) + '%   slime pts ' + critters.reduce((n, c) => n + (c.slime ? c.slime.length : 0), 0) + '   music x' + (window.OSWAudio && window.OSWAudio.music.rate ? window.OSWAudio.music.rate.toFixed(2) : '-');
+  return 'time x' + timeScale.toFixed(2) + '   nearest ' + (isFinite(timeNearDist) ? timeNearDist.toFixed(0) + ' px' : '-') + '   field ' + (timeNear * 100).toFixed(0) + '%   slime pts ' + critters.reduce((n, c) => n + (c.slime ? c.slime.length : 0), 0) + '   music x' + (music ? music.rate.toFixed(2) : '-');
 }
 
 /* ---------- BURROWING WORM (VISUAL ONLY: NO COLLISIONS, NO PLAYER INTERACTION) ----------
@@ -1570,13 +1571,30 @@ function physics(dt) {
 }
 
 /* ---------- AUDIO (js/audio.js) ----------
-   MUSIC LOOPS GAPLESS FROM THE FIRST KEY / CLICK (BROWSERS STAY SILENT UNTIL THEN). M = MUSIC ON / OFF, P = PLACEHOLDER BLIPS.
+   MUSIC = THE SECTION ENGINE BELOW, STARTS ON THE FIRST KEY / CLICK (BROWSERS STAY SILENT UNTIL THEN). M = MUSIC ON / OFF, P = PLACEHOLDER BLIPS.
    TO ADD A SOUND: DROP THE FILE IN src/assets/audio/sfx/ AND PUT ITS PATH IN src BELOW. .ogg IS BEST (.wav / .mp3 WORK TOO).
    src CAN BE AN ARRAY OF TAKES ('jump_1.ogg', 'jump_2.ogg', ...): ONE IS PICKED AT RANDOM EACH TIME, NEVER THE SAME ONE TWICE IN A ROW.
    pitch = RANDOM PLAYBACK RATE RANGE PER PLAY (SMALL WOBBLE = REPEATS DON'T SOUND ROBOTIC). cooldown = MIN SECONDS BETWEEN TWO PLAYS.
    src: null = NOT MADE YET: SILENT, OR A BLIP WHILE BLIPS (P) IS ON. A WRONG PATH WARNS IN THE CONSOLE AND SHOWS 'missing' IN THE HUD.
    EVERY HOOK IS ONE LINE: sfx('name') (OR sfx('name', { volume: 0.5 })). A NEW EVENT = A NEW ROW HERE + ONE sfx() CALL WHERE IT HAPPENS. */
-const MUSIC = { src: 'assets/audio/SpectralFrequency.ogg', volume: 0.6 };
+/* MUSIC = js/musicEngine.js (30 SECTIONS x 6 LAYERS, AUTO DJ). MIX SNAPSHOTS COME FROM library/music/mixPresets.json (SAVED IN THE DJ BOOTH;
+   SAVING THERE AGAIN RELOADS THEM HERE). GAME TRIGGERS, ALL TUNED BELOW:
+     zones      MOOD + BASE SNAPSHOT BY WHERE NOVA IS (at = FRACTION OF THE LEVEL WIDTH). CROSSING INTO A NEW ZONE: THE LOW-PASS CLOSES OVER THE
+                LAST 2 BARS AND THE NEW MOOD STARTS ON THE NEXT SECTION (sweep: null = NO SWEEP)
+     intensity  AUTO DJ'S DRUM ENERGY FOLLOWS NOVA: idle / move / fight TARGETS, EASED (up / down PER SECOND); fight STAYS fightHold s AFTER THE LAST HIT / DASH / SPELL
+     snail      THE TIME SNAIL'S FIELD SLOWS + LOWERS THE MUSIC (TIME_SNAIL.music.minRate); PAST slowAt THE MIX GOES TO 'TimeSlow', BACK BELOW releaseAt
+     worm       WORM UP (TUNNEL / RUMBLE / BREACH) WITHIN range PX OF NOVA: CUTS TO A TENSION-DRUM SECTION AT THE NEXT BAR (cutAtBar) + 'Tension' MIX
+                (LEAD COMES IN), HELD hold s AFTER HE GOES BACK UNDER
+   SNAPSHOT PRIORITY: TimeSlow > Tension > THE ZONE'S. M = MUSIC ON / OFF. HUD LINE 'audio'. TEST HOOKS window.__play.music() / mus. */
+const MUSIC = {
+  base: 'assets/audio/music_ogg/', volume: 0.6,
+  zones: [{ at: 0, mood: 'Lunar', snapshot: 'Explore' }, { at: 0.5, mood: 'Sanctum', snapshot: 'Sanctum' }],
+  sweep: { kind: 'lp', hz: 350 },
+  intensity: { idle: 0.2, move: 0.45, fight: 0.9, up: 0.35, down: 0.05, fightHold: 4, moveSpeed: 60 },
+  snail: { slowAt: 0.45, releaseAt: 0.2 },
+  worm: { range: 900, hold: 8, cutAtBar: true },
+  fades: { TimeSlow: 0.8, Tension: 1.2, other: 3 },
+};
 const SFX_DIR = 'assets/audio/sfx/';
 const SFX = {
   jump:       { src: null, volume: 0.8, pitch: [0.97, 1.03] },   // GROUND JUMP (pressJump)
@@ -1598,6 +1616,73 @@ const SFX = {
 };
 const SFX_LAND_MIN = 150, SFX_LAND_FULL = 1300;   // LANDING IMPACT (px/s) FOR THE QUIETEST / LOUDEST LANDING SOUND
 const AUDIO_PREFS_KEY = 'playAudio_v1';
+let music = null;   // THE MusicEngine (null = NO WEB AUDIO / NOT LOADED)
+const mus = { ready: false, err: '', zone: -1, snap: '', intensity: 0.3, fightT: 0, wormT: 0, wormWas: false, slow: false, rateSent: 1 };
+let musicBc = null; try { musicBc = new BroadcastChannel('osw-music'); } catch (e) { /* OLD BROWSER */ }
+const claimMusic = () => { if (musicBc) musicBc.postMessage({ type: 'claim', from: 'play' }); };   // THE DJ BOOTH STOPS WHEN PLAY'S MUSIC STARTS
+function musicRate(r) {   // CALLED EVERY FRAME BY THE TIME SNAIL; ONLY REAL CHANGES GO THROUGH (EACH ONE RE-TIMES THE NEXT SECTION)
+  if (!music) return;
+  if (Math.abs(r - mus.rateSent) < 0.01 && !(r === 1 && mus.rateSent !== 1)) return;
+  mus.rateSent = r; music.setTimeScale(r, 0.12);
+}
+async function loadMixPresets() {
+  if (!music || !window.OSWClient || !OSWClient.hosted) return;
+  try { const d = await OSWClient.library.music.get('mixPresets'); if (d && music.loadPresets(d)) { mus.snap = ''; console.info('[play] music: mixPresets.json loaded'); } }
+  catch (e) { console.warn('[play] music: no mixPresets.json (' + e.message + '), using the built-in snapshots'); }
+}
+async function initMusic() {
+  if (!window.MusicEngine) return;
+  try {
+    music = MusicEngine.create({ base: MUSIC.base, volume: audioPrefs.musicVol });
+    await music.init(); music.unlockOn(window); await loadMixPresets();
+    if (window.OSWClient && OSWClient.hosted) OSWClient.on('library.changed', (e) => { if (e && e.kind === 'music') loadMixPresets(); });
+    mus.ready = true; stepMusic(0);
+    if (audioPrefs.music) { music.play().catch(() => {}); claimMusic(); }   // play() BEFORE THE UNLOCK IS FINE: IT STARTS THE MOMENT AUDIO IS ALLOWED
+  } catch (e) { mus.err = e.message || String(e); console.warn('[play] music off: ' + mus.err); music = null; }
+}
+function wormNear() {
+  if (!worm.on || worm.state === 'hidden') return false;
+  const x = worm.state === 'tunnel' ? worm.tx : worm.x0; return Math.abs(x - P.x) < MUSIC.worm.range;
+}
+function stepMusic(dt) {   // REAL TIME, ONCE PER FRAME: ZONE -> MOOD, NOVA -> INTENSITY, CRITTERS -> SNAPSHOT
+  if (!music || !mus.ready) return;
+  // ZONE
+  const span = Math.max(1, LEVEL_MAX_X - LEVEL_MIN_X), f = (P.x - LEVEL_MIN_X) / span;
+  let z = 0; MUSIC.zones.forEach((zz, i) => { if (f >= zz.at) z = i; });
+  if (z !== mus.zone) {
+    const first = mus.zone < 0; mus.zone = z;
+    if (first || !music.playing) music.setMood(MUSIC.zones[z].mood);
+    else { music.setMood(MUSIC.zones[z].mood); if (MUSIC.sweep) music.sweepToNext(MUSIC.sweep.kind, MUSIC.sweep.hz); }
+  }
+  // INTENSITY
+  const I = MUSIC.intensity;
+  if (isAttacking || dashTimer > 0 || catSpells.length) mus.fightT = I.fightHold; else mus.fightT = Math.max(0, mus.fightT - dt);
+  const target = mus.fightT > 0 ? I.fight : (Math.abs(P.vx) > I.moveSpeed || !P.grounded) ? I.move : I.idle;
+  mus.intensity += (target - mus.intensity) * Math.min(1, dt * (target > mus.intensity ? I.up : I.down));
+  music.setIntensity(mus.intensity);
+  // WORM
+  const wn = wormNear();
+  if (wn) {
+    if (!mus.wormWas && MUSIC.worm.cutAtBar && music.playing) {   // HE JUST SHOWED UP: TENSION DRUMS AT THE NEXT BAR
+      const cur = music.now().id, pool = music.sections.filter((s) => s.mood === music.mood && s.drums === 'D_tension' && s.id !== cur);
+      if (pool.length) music.queue(pool[Math.floor(Math.random() * pool.length)].id, { at: 'bar' });
+    }
+    mus.wormT = MUSIC.worm.hold; mus.intensity = Math.max(mus.intensity, 0.85);
+  } else mus.wormT = Math.max(0, mus.wormT - dt);
+  mus.wormWas = wn;
+  // TIME SNAIL
+  if (!mus.slow && timeNear > MUSIC.snail.slowAt) mus.slow = true; else if (mus.slow && timeNear < MUSIC.snail.releaseAt) mus.slow = false;
+  // SNAPSHOT: TimeSlow > Tension > ZONE
+  let want = mus.slow ? 'TimeSlow' : mus.wormT > 0 ? 'Tension' : MUSIC.zones[mus.zone].snapshot;
+  if (!music.snapshots[want]) want = MUSIC.zones[mus.zone].snapshot;
+  if (want !== mus.snap && music.snapshots[want]) { const prev = mus.snap; mus.snap = want; music.setSnapshot(want, prev ? (MUSIC.fades[want] || MUSIC.fades.other) : 0); }
+}
+function musicHud() {
+  if (!music) return 'music: ' + (mus.err ? 'ERROR ' + mus.err : 'off');
+  const n = music.now(), s = n.section;
+  const where = s ? '#' + s.id + ' ' + s.mood + ' ' + s.drums.split('_')[1] + ' bar ' + n.bar + '/8' : (music.playing ? 'starting...' : 'stopped');
+  return 'music (M): ' + where + '   mix ' + mus.snap + '   intensity ' + (mus.intensity * 100).toFixed(0) + '%   x' + music.rate.toFixed(2) + (mus.wormT > 0 ? '   WORM' : '') + (music.ctx && music.ctx.state !== 'running' ? '   [CLICK / KEY TO START]' : '');
+}
 const audioOk = () => !!window.OSWAudio;
 function sfx(name, opts) { if (audioOk()) OSWAudio.sfx.play(name, opts); }
 
@@ -2626,7 +2711,7 @@ function frame(now) {
   clockT = now / 1000;
   const frozen = hitStopT > 0; if (frozen) { hitStopT -= dt; acc = 0; }   // HIT-STOP: THE SIMULATION AND THE CAMERA FOLLOW STAND STILL, THE SHAKE KEEPS GOING
   if (!paused && !frozen) {
-    stepTimeSnails(dt); acc += dt * timeScale; let n = 0;   // TIME SNAIL: timeScale < 1 = SLOW MOTION FOR THE WHOLE SIMULATION
+    stepTimeSnails(dt); stepMusic(dt); acc += dt * timeScale; let n = 0;   // TIME SNAIL: timeScale < 1 = SLOW MOTION FOR THE WHOLE SIMULATION
     while (acc >= FIXED_DT && n++ < 8) { tick(FIXED_DT); acc -= FIXED_DT; if (hitStopT > 0) { acc = 0; break; } }
     if (n >= 8) acc = 0;   // A LONG STALL (TAB SWITCH): DROP THE BACKLOG INSTEAD OF SPIRALLING
   }
@@ -2723,15 +2808,19 @@ function syncAudioUI() {
   $('musBtn').classList.toggle('on', audioPrefs.music); $('blipBtn').classList.toggle('on', audioPrefs.blips);
   $('musVol').value = Math.round(audioPrefs.musicVol * 100); $('sfxVol').value = Math.round(audioPrefs.sfxVol * 100);
 }
-function toggleMusic() { if (!audioOk()) return; audioPrefs.music = OSWAudio.music.toggle(); saveAudioPrefs(); syncAudioUI(); }
+function toggleMusic() {
+  if (!music) return;
+  audioPrefs.music = !music.playing;
+  if (audioPrefs.music) { mus.snap = ''; stepMusic(0); music.play().catch(() => {}); claimMusic(); } else music.stop();
+  saveAudioPrefs(); syncAudioUI();
+}
 function toggleBlips() { if (!audioOk()) return; audioPrefs.blips = OSWAudio.blips = !OSWAudio.blips; saveAudioPrefs(); syncAudioUI(); }
 const fmtTime = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 function audioHud() {
   if (!audioOk() || !OSWAudio.supported) return 'not available in this browser';
-  const m = OSWAudio.music, names = OSWAudio.sfx.names(), have = names.filter(n => OSWAudio.sfx.status(n) === 'ok').length;
+  const names = OSWAudio.sfx.names(), have = names.filter(n => OSWAudio.sfx.status(n) === 'ok').length;
   const bad = names.filter(n => /missing|files/.test(OSWAudio.sfx.status(n)));
-  const mus = m.error ? 'ERROR ' + m.error : !m.buffer ? 'loading...' : (m.wantPlay ? 'on ' : 'off ') + fmtTime(m.position()) + ' / ' + fmtTime(m.buffer.duration);
-  return (OSWAudio.running ? '' : '[CLICK OR PRESS A KEY TO START AUDIO]   ') + 'music (M): ' + mus + '   sfx: ' + have + '/' + names.length + ' have files' + (bad.length ? '   MISSING: ' + bad.join(', ') : '') + '   blips (P): ' + (OSWAudio.blips ? 'on' : 'off');
+  return (OSWAudio.running ? '' : '[CLICK OR PRESS A KEY TO START AUDIO]   ') + musicHud() + '   sfx: ' + have + '/' + names.length + ' have files' + (bad.length ? '   MISSING: ' + bad.join(', ') : '') + '   blips (P): ' + (OSWAudio.blips ? 'on' : 'off');
 }
 function initAudio() {
   if (!audioOk()) { console.warn('[play] js/audio.js did not load: no sound'); return; }
@@ -2739,12 +2828,12 @@ function initAudio() {
   OSWAudio.setMusicVolume(audioPrefs.musicVol); OSWAudio.setSfxVolume(audioPrefs.sfxVol); OSWAudio.blips = !!audioPrefs.blips;
   const table = {}; for (const [n, d] of Object.entries(SFX)) table[n] = Object.assign({}, d, { src: d.src == null ? null : [].concat(d.src).map(f => /[\/:]/.test(f) ? f : SFX_DIR + f) });   // A BARE FILE NAME MEANS sfx/<name>
   OSWAudio.sfx.register(table);
-  OSWAudio.music.load(MUSIC.src); if (audioPrefs.music) OSWAudio.music.play();   // play() BEFORE THE UNLOCK IS FINE: IT STARTS THE MOMENT THE CONTEXT RUNS
+  initMusic();
   OSWAudio.unlockOn(window);
   const $ = id => document.getElementById(id), back = () => { document.activeElement && document.activeElement.blur(); cv.focus(); };
-  $('musBtn').onclick = () => { OSWAudio.resume(); toggleMusic(); back(); };
+  $('musBtn').onclick = () => { OSWAudio.resume(); if (music) music.resume(); toggleMusic(); back(); };
   $('blipBtn').onclick = () => { OSWAudio.resume(); toggleBlips(); back(); };
-  $('musVol').oninput = e => { audioPrefs.musicVol = e.target.value / 100; OSWAudio.setMusicVolume(audioPrefs.musicVol); };
+  $('musVol').oninput = e => { audioPrefs.musicVol = e.target.value / 100; if (music) music.setVolume(audioPrefs.musicVol); };
   $('sfxVol').oninput = e => { audioPrefs.sfxVol = e.target.value / 100; OSWAudio.setSfxVolume(audioPrefs.sfxVol); };
   $('musVol').onchange = $('sfxVol').onchange = () => { saveAudioPrefs(); back(); };
   syncAudioUI();
@@ -2752,7 +2841,8 @@ function initAudio() {
   let away = false;
   setInterval(() => {
     let hidden = document.hidden; try { const f = window.frameElement; if (f && (f.hidden || !f.getClientRects().length)) hidden = true; } catch (e) { /* NOT SAME-ORIGIN */ }
-    if (hidden && !away) { away = true; OSWAudio.suspend(); } else if (!hidden && away) { away = false; if (navigator.userActivation ? navigator.userActivation.hasBeenActive : true) OSWAudio.resume(); }
+    if (hidden && !away) { away = true; OSWAudio.suspend(); if (music) music.suspend(); }
+    else if (!hidden && away) { away = false; if (navigator.userActivation ? navigator.userActivation.hasBeenActive : true) { OSWAudio.resume(); if (music) { music.resume(); if (music.playing) claimMusic(); } } }
   }, 400);
 }
 
@@ -2765,7 +2855,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>

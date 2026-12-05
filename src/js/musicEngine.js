@@ -19,12 +19,16 @@
      music.setTimeScale(0.6, 0.5);               // SLOWER + LOWER (TIME SNAIL). SCHEDULING STAYS EXACT
      music.trigger('timeSlow') / release('timeSlow'), trigger('lowHealth'), trigger('deep')
      music.queue(12, { at: 'section' | 'bar' })  // MANUAL PICK (THE BOOTH'S DECK)
+     music.sweepToNext('lp', 350)                // DJ TRANSITION: FILTER CLOSES OVER THE LAST 2 BARS, SNAPS OPEN ON THE NEXT SECTION
+     music.sweep('hp', 1500, 2, 0, 1.5)          // FILTER SWEEP NOW: TO 1.5 kHz OVER 2 s, HOLD 0 s, BACK OVER 1.5 s
+     music.setVolume(0.6) / suspend() / resume() // PLAYER VOLUME (ON TOP OF THE MIX) / FREEZE IN PLACE (HIDDEN TAB) / CARRY ON
 
    TIMING: SECTIONS ARE SCHEDULED BY TIME ON THE AudioContext CLOCK, NEVER BY BUFFER LENGTH (FILES ARE 658,285 OR 658,286
    SAMPLES). A RateClock MAPS "MUSIC SECONDS" (AT RATE 1) TO CONTEXT TIME, SO playbackRate GLIDES KEEP THE GRID EXACT.
-   SIGNAL FLOW PER LAYER: source -> sectionEnv -> on (layer fade) -> vol -> mute -> pan -> analyser -> MIX BUS
-                                                                                   pan -> reverb send / echo send
-   MIX BUS -> highpass -> lowpass -> master -> output.   REVERB = ConvolverNode, IMPULSE MADE IN CODE (TAILS RING ON PAST CUTS)
+   SIGNAL FLOW PER LAYER: source -> sectionEnv (Sanctum pad trim + KICK DUCKING) -> on (layer fade) -> vol
+            -> WOBBLE (lowpass + gain, tempo-synced LFO) -> MOD (chorus / flanger: dry + modulated delay) -> mute -> pan -> MIX BUS
+                                                                                                         pan -> reverb send / echo send
+   MIX BUS -> highpass -> lowpass (SWEEPS) -> master -> out (PLAYER VOLUME) -> output.   REVERB = ConvolverNode, IMPULSE MADE IN CODE (TAILS RING ON PAST CUTS)
    ====================================================================== */
 (function (root) {
   'use strict';
@@ -47,15 +51,22 @@
     cavern: { label: 'CAVERN', seconds: 3.8, decay: 2.4, damp: 4200, pre: 0.022 },
     shaft:  { label: 'ENDLESS SHAFT', seconds: 8.0, decay: 1.6, damp: 3000, pre: 0.045 },
   };
+  const WOB_DIVS = { '2': { label: '1/2', beats: 2 }, '4': { label: '1/4', beats: 1 }, '8': { label: '1/8', beats: 0.5 }, '8T': { label: '1/8T', beats: 1 / 3 }, '16': { label: '1/16', beats: 0.25 } };
+  const MOD_MODES = ['off', 'chorus', 'flanger'];
   const ECHO_TIMES = { e: { label: '1/8', beats: 0.5 }, d8: { label: 'DOTTED 1/8', beats: 0.75 }, q: { label: '1/4', beats: 1 }, d4: { label: 'DOTTED 1/4', beats: 1.5 } };
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, +v || 0));
   const copy = (o) => JSON.parse(JSON.stringify(o));
 
   /* ---------- MIX STATE ---------- */
+  // WOBBLE: target 'filter' (LOWPASS AT cutoff, SWUNG BY depth) OR 'gain' (VOLUME PUMPS DOWN BY depth). div = KEY OF WOB_DIVS
+  const wobOff = () => ({ on: false, target: 'filter', div: '8', depth: 0.6, cutoff: 900 });
+  // MOD: mode 'off' | 'chorus' | 'flanger'. rate = LFO Hz, depth 0..1, feedback 0..1 (FLANGER ONLY), mix 0..1 (WET)
+  const modOff = () => ({ mode: 'off', rate: 0.25, depth: 0.6, feedback: 0.45, mix: 0.4 });
   function defaultMix() {
     const layers = {};
-    for (const l of LAYERS) layers[l] = { on: l !== 'lead', vol: DEFAULT_GAIN[l], pan: 0, rev: 0.12, echo: 0, mute: false };
+    for (const l of LAYERS) layers[l] = { on: l !== 'lead', vol: DEFAULT_GAIN[l], pan: 0, rev: 0.12, echo: 0, mute: false, duck: 0, wob: wobOff(), mod: modOff() };
+    layers.pad.duck = 0.25; layers.arp.duck = 0.2;   // SIDECHAIN-STYLE DIP ON EVERY KICK
     layers.arp.rev = 0.28; layers.arp.pan = -0.15; layers.lead.rev = 0.3; layers.lead.echo = 0.18; layers.lead.pan = 0.12;
     layers.pad.rev = 0.35; layers['808'].rev = 0; layers.midbass.rev = 0.05; layers.drums.rev = 0.08;
     return { layers, reverb: { space: 'cavern', ret: 0.55 }, echo: { time: 'd8', feedback: 0.35, ret: 0.5 }, filter: { lp: 20000, hp: 20 }, master: 0.9 };
@@ -63,7 +74,13 @@
   function normalizeMix(m) {   // FILLS ANYTHING MISSING SO OLD PRESET FILES STILL LOAD
     const d = defaultMix(); m = m && typeof m === 'object' ? m : {};
     const out = { layers: {}, reverb: Object.assign(d.reverb, m.reverb), echo: Object.assign(d.echo, m.echo), filter: Object.assign(d.filter, m.filter), master: m.master == null ? d.master : clamp(m.master, 0, 1.5) };
-    for (const l of LAYERS) out.layers[l] = Object.assign(d.layers[l], (m.layers || {})[l]);
+    for (const l of LAYERS) {
+      const base = d.layers[l], src = (m.layers || {})[l] || {};
+      const L = out.layers[l] = Object.assign({}, base, src, { wob: Object.assign({}, base.wob, src.wob), mod: Object.assign({}, base.mod, src.mod) });
+      if (!WOB_DIVS[L.wob.div]) L.wob.div = '8';
+      if (L.wob.target !== 'gain') L.wob.target = 'filter';
+      if (!MOD_MODES.includes(L.mod.mode)) L.mod.mode = 'off';
+    }
     if (!REVERBS[out.reverb.space]) out.reverb.space = 'cavern';
     if (!ECHO_TIMES[out.echo.time]) out.echo.time = 'd8';
     return out;
@@ -72,13 +89,17 @@
     const explore = defaultMix();
     const tension = defaultMix();
     Object.assign(tension.layers.lead, { on: true }); tension.layers.drums.vol = 0.58; tension.layers.arp.vol = 0.36; tension.reverb.space = 'tunnel';
+    Object.assign(tension.layers.midbass.wob, { on: true, div: '8', depth: 0.55, cutoff: 700 });
     const sanctum = defaultMix();
     sanctum.reverb = { space: 'shaft', ret: 0.62 }; sanctum.layers.arp.rev = 0.4; sanctum.layers.pad.rev = 0.5; sanctum.filter.lp = 9000; sanctum.layers.drums.vol = 0.42;
+    Object.assign(sanctum.layers.arp.mod, { mode: 'flanger', rate: 0.12, depth: 0.7, feedback: 0.5, mix: 0.35 });
     const cutscene = defaultMix();
     Object.assign(cutscene.layers.drums, { on: false }); Object.assign(cutscene.layers['808'], { on: false }); Object.assign(cutscene.layers.lead, { on: true, rev: 0.45 });
     cutscene.layers.pad.vol = 0.3; cutscene.reverb = { space: 'shaft', ret: 0.7 };
+    Object.assign(cutscene.layers.pad.mod, { mode: 'chorus', rate: 0.3, depth: 0.6, mix: 0.45 }); cutscene.layers.pad.duck = 0;
     const timeSlow = defaultMix();
     timeSlow.reverb = { space: 'shaft', ret: 0.8 }; timeSlow.filter.lp = 2400; timeSlow.layers.arp.rev = 0.55; timeSlow.layers.pad.rev = 0.6; timeSlow.layers.drums.vol = 0.35;
+    Object.assign(timeSlow.layers.arp.mod, { mode: 'flanger', rate: 0.07, depth: 0.9, feedback: 0.6, mix: 0.45 });
     return { Explore: explore, Tension: tension, Sanctum: sanctum, Cutscene: cutscene, TimeSlow: timeSlow };
   }
 
@@ -170,10 +191,10 @@
       this.mix = defaultMix(); this.snapshots = defaultSnapshots(); this.snapshotName = 'Explore';
       this.solo = new Set();
       this.mood = 'Lunar'; this.intensity = 0.4; this.auto = true; this.breakEvery = 6;
-      this.history = []; this.sinceBreak = 0; this.nextId = null; this.queued = null; this.resumeId = null; this.resumeId = null;
+      this.history = []; this.sinceBreak = 0; this.nextId = null; this.queued = null; this.resume = null;
       this.playing = false; this.clock = null; this.live = []; this.rate = 1; this.triggers = new Set();
       this.cache = new Map(); this.loading = new Map(); this.errors = []; this.listeners = {};
-      this.rng = opts.rng || Math.random;
+      this.rng = opts.rng || Math.random; this.volume = opts.volume == null ? 1 : opts.volume; this._sweepUntil = 0;
       this._timer = null; this.nodes = null;
     }
 
@@ -193,7 +214,10 @@
       const AC = root.AudioContext || root.webkitAudioContext;
       if (!this.ctx) { if (!AC) throw new Error('No Web Audio in this browser'); this.ctx = new AC({ latencyHint: 'playback' }); }
       const c = this.ctx, n = this.nodes = { ch: {} };
-      n.master = c.createGain(); n.master.connect(this._output || c.destination);
+      n.out = c.createGain(); n.out.gain.value = this.volume; n.out.connect(this._output || c.destination);
+      n.master = c.createGain(); n.master.connect(n.out);
+      // -COS WAVE: THE WOBBLE IS AT ITS LOWEST ON THE BEAT, THEN OPENS (THE CLASSIC "WUB")
+      this._negCos = c.createPeriodicWave(new Float32Array([0, -1]), new Float32Array([0, 0]), { disableNormalization: true });
       n.lp = c.createBiquadFilter(); n.lp.type = 'lowpass'; n.lp.Q.value = 0.5;
       n.hp = c.createBiquadFilter(); n.hp.type = 'highpass'; n.hp.Q.value = 0.5;
       n.bus = c.createGain(); n.bus.connect(n.hp); n.hp.connect(n.lp); n.lp.connect(n.master);
@@ -208,9 +232,18 @@
       n.echoIn.connect(n.delay); n.delay.connect(n.fbLp); n.fbLp.connect(n.fb); n.fb.connect(n.delay); n.fbLp.connect(n.echoRet); n.echoRet.connect(n.bus);
       n.echoRet.connect(n.revIn);   // ECHOES GET A LITTLE OF THE ROOM TOO
       for (const l of LAYERS) {
-        const ch = n.ch[l] = { in: c.createGain(), on: c.createGain(), vol: c.createGain(), mute: c.createGain(), pan: c.createStereoPanner(), rev: c.createGain(), echo: c.createGain(), an: c.createAnalyser() };
+        const ch = n.ch[l] = { in: c.createGain(), on: c.createGain(), vol: c.createGain(), mute: c.createGain(), pan: c.createStereoPanner(), rev: c.createGain(), echo: c.createGain(), an: c.createAnalyser(),
+          wobF: c.createBiquadFilter(), wobG: c.createGain(), wobDepthF: c.createGain(), wobDepthG: c.createGain(), wobOsc: null, wobKey: '',
+          modIn: c.createGain(), modDry: c.createGain(), modWet: c.createGain(), modDelay: c.createDelay(0.1), modFb: c.createGain(), modOsc: c.createOscillator(), modDepth: c.createGain() };
         ch.an.fftSize = 512;
-        ch.in.connect(ch.on); ch.on.connect(ch.vol); ch.vol.connect(ch.mute); ch.mute.connect(ch.pan);
+        ch.wobF.type = 'lowpass'; ch.wobF.frequency.value = 20000; ch.wobF.Q.value = 0.7; ch.wobDepthF.gain.value = 0; ch.wobDepthG.gain.value = 0;
+        ch.wobDepthF.connect(ch.wobF.frequency); ch.wobDepthG.connect(ch.wobG.gain);
+        ch.modWet.gain.value = 0; ch.modFb.gain.value = 0; ch.modDelay.delayTime.value = 0.01; ch.modDepth.gain.value = 0;
+        ch.modOsc.frequency.value = 0.25; ch.modOsc.connect(ch.modDepth); ch.modDepth.connect(ch.modDelay.delayTime); ch.modOsc.start();
+        ch.in.connect(ch.on); ch.on.connect(ch.vol); ch.vol.connect(ch.wobF); ch.wobF.connect(ch.wobG); ch.wobG.connect(ch.modIn);
+        ch.modIn.connect(ch.modDry); ch.modDry.connect(ch.mute);
+        ch.modIn.connect(ch.modDelay); ch.modDelay.connect(ch.modWet); ch.modWet.connect(ch.mute); ch.modDelay.connect(ch.modFb); ch.modFb.connect(ch.modDelay);
+        ch.mute.connect(ch.pan);
         ch.pan.connect(n.bus); ch.pan.connect(ch.an); ch.pan.connect(ch.rev); ch.pan.connect(ch.echo);
         ch.rev.connect(n.revIn); ch.echo.connect(n.echoIn);
       }
@@ -288,21 +321,23 @@
     // SCHEDULE SECTION id SO ITS BEAT 1 SITS AT MUSIC POSITION startPos; offset = MUSIC SECONDS INTO THE SECTION TO START FROM
     startSection(id, startPos, offset) {
       const c = this.ctx, s = this.byId.get(id), when = this.clock.timeAt(startPos + offset);
-      const sec = { id, startPos, when, srcs: [], prevSinceBreak: this.sinceBreak };
+      const sec = { id, startPos, offset, when, srcs: [], prevSinceBreak: this.sinceBreak };
       LAYERS.forEach((l, i) => {
         const e = this.cache.get(this.pathsFor(id)[i]); if (!e) return;
         e.used = performance.now();
         const src = c.createBufferSource(); src.buffer = e.buf;
-        const env = c.createGain();
-        env.gain.value = (l === 'pad' && s.mood === 'Sanctum') ? SANCTUM_PAD_TRIM : 1;
-        if (offset > 0) { env.gain.setValueAtTime(0, when); env.gain.linearRampToValueAtTime(env.gain.value || 1, when + SWITCH_FADE); }
+        const env = c.createGain(), trim = (l === 'pad' && s.mood === 'Sanctum') ? SANCTUM_PAD_TRIM : 1;
+        env.gain.value = trim;
+        if (offset > 0) { env.gain.setValueAtTime(0, when); env.gain.linearRampToValueAtTime(trim, when + SWITCH_FADE); }
         src.connect(env); env.connect(this.nodes.ch[l].in);
         this.applyRateTo(src.playbackRate, when);
         src.start(Math.max(when, c.currentTime), offset);
         src.onended = () => { try { env.disconnect(); } catch (er) { /* GONE */ } };
-        sec.srcs.push({ src, env, layer: l });
+        sec.srcs.push({ src, env, layer: l, trim });
       });
       this.live.push(sec);
+      this.scheduleDucks(sec, when + (offset > 0 ? SWITCH_FADE + 0.005 : 0));
+      for (const l of LAYERS) if (this.mix.layers[l].wob.on) this.startWobble(l, offset > 0 ? this.nextBeatTime(when) : when);   // LFO PHASE LOCKED TO BEAT 1
       this.history.push(id); if (this.history.length > 32) this.history.shift();
       this.sinceBreak = s.drums === 'E_breakdown' ? 0 : this.sinceBreak + 1;
       this.emit('scheduled', { id, when });
@@ -333,11 +368,13 @@
       // DROP SECTIONS THAT HAVE FINISHED
       this.live = this.live.filter((s) => this.clock.timeAt(s.startPos + this.sectionSeconds) > now - 0.5);
       const last = this.live[this.live.length - 1];
-      if (!last) return;
+      if (!last) {   // NOTHING LEFT (SHOULD NOT HAPPEN): PICK UP AGAIN ON THE NEXT BAR SO THE MUSIC NEVER JUST STOPS
+        const id = [this.nextId, this.history[this.history.length - 1]].find((x) => x && this.isReady(x)); if (!id) return;
+        const b = this.barSeconds, barPos = Math.ceil(this.clock.pos(now + 0.1) / b) * b, into = barPos % this.sectionSeconds;
+        this.startSection(id, barPos - into, into); this.prepareNext(); return;
+      }
       const endPos = last.startPos + this.sectionSeconds;
       if (this.clock.timeAt(endPos) - now > LOOKAHEAD) return;
-      if (this.resumeId && this.isReady(this.resumeId)) { const r = this.resumeId; this.resumeId = null; this.startSection(r, endPos, 0); return; }
-      this.resumeId = null;
       let id = this.queued ? this.queued.id : this.nextId;
       if (!id || !this.isReady(id)) { if (id) this.load(id).catch(() => {}); id = last.id; }   // NOT DECODED IN TIME: PLAY THE CURRENT ONE AGAIN, KEEP LOADING
       else if (this.queued && this.queued.id === id) this.queued = null;
@@ -370,13 +407,14 @@
     // (A RATE CHANGE MOVED ITS START TIME); keep = false: A NEW CHOICE TAKES ITS PLACE
     cancelPending(keep) {
       const now = this.ctx.currentTime;
-      const pending = this.live.filter((s) => s.when > now + 0.03);
+      // A BAR CUT WAITING FOR ITS BAR (offset > 0) IS A DELIBERATE PICK: ONLY A RE-TIME (keep) MAY TAKE IT BACK, AND THEN IT IS PUT BACK AT ONCE
+      const pending = this.live.filter((s) => s.when > now + 0.03 && (keep || !(s.offset > 0)));
       for (const s of pending) {
         for (const { src, env } of s.srcs) { try { src.stop(); env.disconnect(); } catch (e) { /* */ } }
         this.history.pop(); this.sinceBreak = s.prevSinceBreak;
       }
       this.live = this.live.filter((s) => !pending.includes(s));
-      if (keep && pending.length) this.resumeId = pending[0].id;
+      if (keep && pending.length) this.resume = pending.map((s) => ({ id: s.id, startPos: s.startPos, offset: s.offset }));
       return pending;
     }
     setMood(mood, opts = {}) {
@@ -401,11 +439,94 @@
       const now = this.ctx.currentTime;
       this.cancelPending(true);                                       // ITS START TIME WAS WORKED OUT AT THE OLD RATE
       this.clock.setRate(now, rate, glide);
+      if (this.resume) { const r = this.resume; this.resume = null; for (const x of r) this.startSection(x.id, x.startPos, x.offset); }   // SAME SECTIONS, NEW TIMES
       for (const s of this.live) for (const { src } of s.srcs) {
         const p = src.playbackRate; p.cancelScheduledValues(now); p.setValueAtTime(this.clock.r0, now); p.linearRampToValueAtTime(rate, now + Math.max(0.01, glide));
       }
+      for (const l of LAYERS) { const o = this.nodes.ch[l].wobOsc; if (o) { const f = o.frequency; f.cancelScheduledValues(now); f.setValueAtTime(f.value, now); f.linearRampToValueAtTime(o._base * rate, now + Math.max(0.01, glide)); } }
+      this.reschedDucks();
       this.tick();
     }
+
+    /* ----- FX: KICK DUCKING, WOBBLE LFO, SWEEPS ----- */
+    // DIP EVERY DUCKING LAYER OF A SECTION ON EACH KICK OF ITS DRUM PATTERN (KICK STEPS IN 16THS, 2-BAR PATTERN x4)
+    scheduleDucks(sec, from) {
+      const s = this.byId.get(sec.id), kicks = KICKS[s.drums] || [], step = this.beatSeconds / 4, k = this.clock;
+      for (const x of sec.srcs) {
+        const d = clamp(this.mix.layers[x.layer].duck, 0, 0.9); if (!d) continue;
+        const g = x.env.gain, low = x.trim * (1 - d), times = [];
+        for (let rep = 0; rep < 4; rep++) for (const st of kicks) times.push(k.timeAt(sec.startPos + (rep * 32 + st) * step));
+        for (let i = 0; i < times.length; i++) {
+          const t = times[i]; if (t < from + 0.002) continue;
+          const nextT = i + 1 < times.length ? times[i + 1] : t + this.beatSeconds;
+          const rel = Math.min(0.6 * this.beatSeconds, (nextT - t) * 0.85);   // BACK UP BEFORE THE NEXT KICK
+          g.setValueAtTime(x.trim, t - 0.001); g.linearRampToValueAtTime(low, t + 0.008); g.linearRampToValueAtTime(x.trim, t + 0.008 + rel);
+        }
+      }
+    }
+    reschedDucks() {   // DUCK AMOUNT OR TEMPO CHANGED: REDO THE DIPS FROM NOW ON
+      if (!this.playing) return;
+      const now = this.ctx.currentTime;
+      for (const sec of this.live) {
+        if (sec.when > now + 0.05) continue;   // PENDING SECTIONS ARE RESCHEDULED WHOLE ELSEWHERE
+        for (const x of sec.srcs) { const g = x.env.gain; g.cancelScheduledValues(now); g.setValueAtTime(x.trim, now); }
+        this.scheduleDucks(sec, now + 0.02);
+      }
+    }
+    nextBeatTime(after) {
+      const t = after == null ? this.ctx.currentTime : after;
+      if (!this.playing || !this.clock) return t;
+      const b = this.beatSeconds, pos = this.clock.pos(t + 0.01);
+      return this.clock.timeAt(Math.ceil(pos / b - 1e-6) * b);
+    }
+    startWobble(l, at) {   // (RE)START ONE LAYER'S WOBBLE LFO AT TIME at, SO ITS LOWEST POINT LANDS ON THE BEAT
+      const ch = this.nodes.ch[l], W = this.mix.layers[l].wob, c = this.ctx;
+      at = Math.max(at, c.currentTime);
+      if (ch.wobOsc) { try { ch.wobOsc.stop(at); } catch (e) { /* */ } ch.wobOsc = null; }
+      ch.wobKey = W.on ? W.div : '';
+      if (!W.on) return;
+      const o = c.createOscillator(); o.setPeriodicWave(this._negCos);
+      o._base = 1 / (WOB_DIVS[W.div].beats * this.beatSecondsOr());
+      const r = this.clock && this.playing ? this.clock.rateAt(at) : this.rate;
+      o.frequency.setValueAtTime(o._base * r, at);
+      if (this.clock && this.playing && this.clock.ramp > 0 && at < this.clock.t + this.clock.ramp) o.frequency.linearRampToValueAtTime(o._base * this.clock.r1, this.clock.t + this.clock.ramp);
+      o.connect(ch.wobDepthF); o.connect(ch.wobDepthG); o.start(at);
+      ch.wobOsc = o;
+    }
+    filterHome(kind) { return kind === 'hp' ? clamp(this.mix.filter.hp, 20, 2000) : Math.max(60, clamp(this.mix.filter.lp, 60, 20000) * (this.triggers.has('lowHealth') ? 0.03 : 1)); }
+    // SWEEP THE MASTER LOW-PASS ('lp') OR HIGH-PASS ('hp') TO hz OVER sec, HOLD, THEN BACK HOME OVER back
+    sweep(kind = 'lp', hz = 400, sec = 2, hold = 0, back = 1.5) {
+      this.ensureCtx(); const p = (kind === 'hp' ? this.nodes.hp : this.nodes.lp).frequency, t = this.ctx.currentTime;
+      p.cancelScheduledValues(t); p.setValueAtTime(Math.max(1, p.value), t);
+      p.exponentialRampToValueAtTime(Math.max(20, hz), t + Math.max(0.02, sec));
+      p.setValueAtTime(Math.max(20, hz), t + sec + hold);
+      p.exponentialRampToValueAtTime(this.filterHome(kind), t + sec + hold + Math.max(0.02, back));
+      this.markSweep(t + sec + hold + back);
+    }
+    // DJ TRANSITION: THE FILTER MOVES OVER THE LAST bars OF THE PLAYING SECTION AND SNAPS HOME ON BEAT 1 OF THE NEXT
+    sweepToNext(kind = 'lp', hz = 350, bars = 2) {
+      if (!this.playing || !this.live.length) return this.sweep(kind, hz, bars * this.barSeconds, 0, 0.5);
+      const now = this.ctx.currentTime, pos = this.clock.pos(now), cur = this.live.filter((s) => s.startPos <= pos + 1e-6).pop() || this.live[0];
+      const endPos = cur.startPos + this.sectionSeconds, end = this.clock.timeAt(endPos);
+      const start = Math.max(now, this.clock.timeAt(endPos - bars * this.barSeconds));
+      const p = (kind === 'hp' ? this.nodes.hp : this.nodes.lp).frequency, home = this.filterHome(kind);
+      p.cancelScheduledValues(now); p.setValueAtTime(Math.max(1, p.value), now); p.setValueAtTime(Math.max(1, p.value), start);
+      p.exponentialRampToValueAtTime(Math.max(20, hz), Math.max(start + 0.05, end));
+      p.exponentialRampToValueAtTime(home, Math.max(start + 0.05, end) + 0.06);
+      this.markSweep(end + 0.06);
+      return end;
+    }
+    markSweep(until) {   // WHILE A SWEEP RUNS, MIX CHANGES LEAVE THE FILTERS ALONE; AFTERWARDS THEY CATCH UP
+      this._sweepUntil = until; clearTimeout(this._sweepTimer);
+      this._sweepTimer = setTimeout(() => { if (this.ctx.currentTime >= this._sweepUntil - 0.01) this.applyFilters(0.3); }, Math.max(0, (until - this.ctx.currentTime) * 1000) + 40);
+    }
+    applyFilters(sec) {
+      if (!this.nodes || this.ctx.currentTime < this._sweepUntil) return;
+      this.rampExp(this.nodes.lp.frequency, this.filterHome('lp'), sec); this.rampExp(this.nodes.hp.frequency, this.filterHome('hp'), sec);
+    }
+    setVolume(v, sec = 0.1) { this.volume = clamp(v, 0, 1.5); if (this.nodes) this.ramp(this.nodes.out.gain, this.volume, sec); }
+    suspend() { if (this.ctx && this.ctx.state === 'running') return this.ctx.suspend(); }
+    resume() { if (this.ctx && this.ctx.state !== 'running') return this.ctx.resume(); }
 
     /* ----- MIX ----- */
     ramp(param, v, sec) {
@@ -425,6 +546,21 @@
       this.ramp(ch.on.gain, L.on ? 1 : 0, sec); this.ramp(ch.vol.gain, clamp(L.vol, 0, 1.5), sec);
       this.ramp(ch.mute.gain, this.muteGain(l), Math.min(sec, 0.03) || 0.01); this.ramp(ch.pan.pan, clamp(L.pan, -1, 1), sec);
       this.ramp(ch.rev.gain, clamp(L.rev, 0, 1), sec); this.ramp(ch.echo.gain, clamp(L.echo, 0, 1), sec);
+      // WOBBLE
+      const W = L.wob, wf = W.on && W.target === 'filter', wg = W.on && W.target === 'gain', dep = clamp(W.depth, 0, 1), cut = clamp(W.cutoff, 80, 8000);
+      this.rampExp(ch.wobF.frequency, wf ? cut : 20000, sec); this.ramp(ch.wobF.Q, wf ? 3 : 0.7, sec);
+      this.ramp(ch.wobDepthF.gain, wf ? cut * 0.85 * dep : 0, sec);
+      this.ramp(ch.wobG.gain, wg ? 1 - dep / 2 : 1, sec); this.ramp(ch.wobDepthG.gain, wg ? dep / 2 : 0, sec);
+      if (ch.wobKey !== (W.on ? W.div : '')) this.startWobble(l, this.nextBeatTime());
+      // CHORUS / FLANGER
+      const M = L.mod, mode = M.mode, md = clamp(M.depth, 0, 1), mix = clamp(M.mix, 0, 1);
+      const baseD = mode === 'flanger' ? 0.0028 : 0.018, amp = mode === 'flanger' ? 0.0024 * md : 0.007 * md;
+      this.ramp(ch.modDelay.delayTime, baseD, Math.max(sec, 0.05)); this.ramp(ch.modDepth.gain, mode === 'off' ? 0 : amp, sec);
+      this.ramp(ch.modOsc.frequency, clamp(M.rate, 0.02, 8), sec);
+      this.ramp(ch.modFb.gain, mode === 'flanger' ? clamp(M.feedback, 0, 1) * 0.85 : 0, sec);
+      this.ramp(ch.modWet.gain, mode === 'off' ? 0 : mix * 0.8, sec); this.ramp(ch.modDry.gain, mode === 'off' ? 1 : 1 - 0.5 * mix, sec);
+      // KICK DUCKING: REDO THE DIPS IF THE AMOUNT CHANGED
+      if (ch.duckWas !== L.duck) { const first = ch.duckWas === undefined; ch.duckWas = L.duck; if (!first) this.reschedDucks(); }
     }
     applyFx(sec = 0.05) {
       if (!this.nodes) return;
@@ -436,13 +572,12 @@
       this.ramp(n.revRet.gain, clamp(m.reverb.ret, 0, 1.5), sec);
       this.ramp(n.delay.delayTime, ECHO_TIMES[m.echo.time].beats * this.beatSecondsOr(), Math.max(sec, 0.05));
       this.ramp(n.fb.gain, clamp(m.echo.feedback, 0, 0.9), sec); this.ramp(n.echoRet.gain, clamp(m.echo.ret, 0, 1.5), sec);
-      const lp = clamp(m.filter.lp, 60, 20000) * (this.triggers.has('lowHealth') ? 0.03 : 1);
-      this.rampExp(n.lp.frequency, Math.max(60, lp), sec); this.rampExp(n.hp.frequency, clamp(m.filter.hp, 20, 2000), sec);
+      this.applyFilters(sec);
       if (this.playing) this.ramp(n.master.gain, clamp(m.master, 0, 1.5), sec);
     }
     beatSecondsOr() { return this.beatSeconds || 60 / 140; }
     applyMix(mix, sec = 0.05) { this.mix = normalizeMix(mix); if (!this.nodes) return; for (const l of LAYERS) this.applyLayer(l, sec); this.applyFx(sec); }
-    set(path, value, sec = 0.05) {   // e.g. set('layers.arp.rev', 0.4), set('reverb.space', 'shaft'), set('filter.lp', 800)
+    set(path, value, sec = 0.05) {   // ALSO layers.midbass.wob.on, layers.arp.mod.mode, layers.pad.duck ...   // e.g. set('layers.arp.rev', 0.4), set('reverb.space', 'shaft'), set('filter.lp', 800)
       const keys = path.split('.'); let o = this.mix; for (let i = 0; i < keys.length - 1; i++) o = o[keys[i]];
       o[keys[keys.length - 1]] = value;
       if (keys[0] === 'layers') this.applyLayer(keys[1], sec); else this.applyFx(sec);
@@ -503,7 +638,7 @@
 
   const MusicEngine = {
     create: (opts) => new Engine(opts),
-    Engine, LAYERS, PATTERNS, MOODS, KICKS, REVERBS, ECHO_TIMES, DEFAULT_GAIN,
+    Engine, LAYERS, PATTERNS, MOODS, KICKS, REVERBS, ECHO_TIMES, WOB_DIVS, MOD_MODES, DEFAULT_GAIN,
     util: { RateClock, pickNext, defaultMix, normalizeMix, defaultSnapshots, PATTERN_ENERGY },
   };
   root.MusicEngine = MusicEngine;

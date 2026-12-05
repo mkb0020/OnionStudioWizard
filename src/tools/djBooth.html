@@ -69,7 +69,7 @@ main{flex:1;display:grid;grid-template-columns:auto minmax(380px,1fr);gap:10px;p
 .box h2 small{font:11px 'Share Tech Mono',monospace;color:var(--mute);letter-spacing:0}
 #mixer{display:flex;gap:6px;flex:1;min-height:0;overflow:hidden}
 .strip{width:88px;flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;border:1px solid rgba(131,12,222,.55);border-radius:8px;padding:6px 4px;min-height:0;background:rgba(12,0,31,.55)}
-.strip .nm{font:700 11px Orbitron,sans-serif;letter-spacing:.1em}
+.strip .nm{font:700 11px Orbitron,sans-serif;letter-spacing:.06em;white-space:nowrap}
 .strip .knobs{display:flex;flex-direction:column;gap:0;align-items:center}
 .strip .fz{display:flex;gap:6px;align-items:stretch;flex:1;min-height:110px}
 .strip .btns{display:grid;grid-template-columns:1fr 1fr;gap:4px;width:100%}
@@ -132,6 +132,16 @@ canvas.meter{width:10px;height:100%;border-radius:3px;background:#0c001f;border:
 #snaps button{min-height:48px}
 #snaps button.cur{border-color:var(--mint);color:var(--mint)}
 .hint{color:var(--mute);font-size:11px;margin:6px 0 0}
+.strip .nm{cursor:pointer;padding:2px 6px;border-radius:4px;border:1px solid transparent}
+.strip.sel .nm{border-color:currentColor;box-shadow:0 0 8px currentColor}
+.strip .fx{display:flex;gap:3px;height:14px}
+.strip .fx span{font-size:8px;padding:0 2px;border-radius:3px;color:#170032;background:rgba(144,144,192,.25)}
+.strip .fx span.on{background:var(--mint)}
+#rackLayers button{min-width:70px}
+#rack .sect{display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid rgba(131,12,222,.35);padding-top:6px;margin-top:6px}
+#rack .sect .lbl{color:var(--hot);font:600 10px Orbitron,sans-serif;letter-spacing:.15em;min-width:64px}
+#rack .sect button{min-height:40px;padding:0 10px}
+#rack .sect .knob svg{width:44px;height:44px}
 #err{position:fixed;left:12px;right:12px;bottom:12px;padding:10px;background:#3a0018;border:1px solid var(--hot);color:#fff;border-radius:6px;display:none}
 #unlock{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(12,0,31,.7);z-index:5}
 #unlock button{font-size:18px;min-height:70px;padding:0 34px}
@@ -184,6 +194,13 @@ canvas.meter{width:10px;height:100%;border-radius:3px;background:#0c001f;border:
     </div>
 
     <div id="lower">
+    <div class="box" id="rack">
+      <h2>FX RACK <small>pick a layer here or tap a strip's name &middot; saved in snapshots</small></h2>
+      <div class="row" id="rackLayers"></div>
+      <div class="sect"><span class="lbl">WOBBLE</span><button id="wobOn">OFF</button><button data-wt="filter">FILTER</button><button data-wt="gain">VOLUME</button><span id="wobDivs" class="row" style="margin:0"></span><span id="wobKnobs" class="row" style="margin:0"></span></div>
+      <div class="sect"><span class="lbl">MOD</span><span id="modModes" class="row" style="margin:0"></span><span id="modKnobs" class="row" style="margin:0"></span></div>
+      <div class="sect"><span class="lbl">DUCK</span><span id="duckKnob"></span><span class="hint" style="margin:0">dips this layer on every kick of the drum pattern (sidechain feel). Pad + arp duck by default.</span></div>
+    </div>
     <div class="box">
       <h2>SNAPSHOTS <small>tap = crossfade to it</small></h2>
       <div class="row" id="snaps"></div>
@@ -216,6 +233,7 @@ canvas.meter{width:10px;height:100%;border-radius:3px;background:#0c001f;border:
       <div class="box">
         <h2>MASTER</h2>
         <div class="row" id="masterKnobs"></div>
+        <div class="row"><span class="lbl">SWEEP</span><button id="swLp" title="Low-pass down and back up now">LP</button><button id="swHp" title="High-pass up and back down now">HP</button><button id="swLpNext" title="Low-pass closes over the last 2 bars, snaps open on the next section">LP &#8594; NEXT</button><button id="swHpNext" title="High-pass rises over the last 2 bars, drops on the next section">HP &#8594; NEXT</button></div>
       </div>
       <div class="box">
         <h2>GAME TRIGGERS <small>test what the game will do</small></h2>
@@ -250,7 +268,7 @@ const COLORS = { drums: '#fecd39', '808': '#ff6200', midbass: '#dc4ce8', pad: '#
 const NAMES = { drums: 'DRUMS', '808': '808', midbass: 'MID BASS', pad: 'PAD', arp: 'ARP', lead: 'LEAD' };
 const STORE = 'djBooth_v1';
 const DEFAULT_SNAPS = ['Explore', 'Tension', 'Sanctum', 'Cutscene', 'TimeSlow'];
-const state = { switchAt: 'section', fade: 1.5, abStash: null, selected: 'Explore' };
+const state = { switchAt: 'section', fade: 1.5, abStash: null, selected: 'Explore', rack: 'midbass' };
 const ui = {};   // CONTROL OBJECTS, SO A SNAPSHOT RECALL CAN MOVE THEM
 let delArmed = 0;
 
@@ -329,7 +347,7 @@ let saveT = 0;
 function saveLocal() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
-    try { localStorage.setItem(STORE, JSON.stringify({ mix: E.mix, snapshots: E.snapshots, mood: E.mood, intensity: E.intensity, auto: E.auto, switchAt: state.switchAt, fade: state.fade, selected: state.selected })); } catch (e) { /* PRIVATE MODE */ }
+    try { localStorage.setItem(STORE, JSON.stringify({ mix: E.mix, snapshots: E.snapshots, mood: E.mood, intensity: E.intensity, auto: E.auto, switchAt: state.switchAt, fade: state.fade, selected: state.selected, rack: state.rack, v: 2 })); } catch (e) { /* PRIVATE MODE */ }
   }, 250);
 }
 function readLocal() { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { return null; } }
@@ -339,7 +357,7 @@ function buildMixer() {
   const host = $('mixer');
   for (const l of LAYERS) {
     const L = E.mix.layers[l], c = COLORS[l], def = MusicEngine.util.defaultMix().layers[l];
-    const s = document.createElement('div'); s.className = 'strip'; s.innerHTML = `<div class="nm" style="color:${c}">${NAMES[l]}</div><div class="knobs"></div><div class="fz"><canvas class="meter"></canvas></div><div class="val"></div><div class="btns"><button class="wide in">IN</button><button class="mute">M</button><button class="solo">S</button></div>`;
+    const s = document.createElement('div'); s.className = 'strip'; s.innerHTML = `<div class="nm" style="color:${c}">${NAMES[l]}</div><div class="fx"><span class="w">WOB</span><span class="m">MOD</span><span class="d">DUCK</span></div><div class="knobs"></div><div class="fz"><canvas class="meter"></canvas></div><div class="val"></div><div class="btns"><button class="wide in">IN</button><button class="mute">M</button><button class="solo">S</button></div>`;
     host.appendChild(s);
     const k = s.querySelector('.knobs'), val = s.querySelector('.val');
     const u = ui[l] = { strip: s, meter: s.querySelector('canvas'), val };
@@ -349,6 +367,7 @@ function buildMixer() {
     u.vol = Fader(s.querySelector('.fz'), { value: L.vol, def: def.vol, color: c, onInput: (v) => { E.set(`layers.${l}.vol`, v); val.textContent = dB(v) + ' dB'; saveLocal(); } });
     s.querySelector('.fz').appendChild(u.meter);
     val.textContent = dB(L.vol) + ' dB';
+    s.querySelector('.nm').onclick = () => { state.rack = l; renderRack(); };
     u.in = s.querySelector('.in'); u.mute = s.querySelector('.mute'); u.solo = s.querySelector('.solo');
     u.in.onclick = () => { E.setLayer(l, !E.mix.layers[l].on, 2); syncStrip(l); saveLocal(); };   // FADES LIKE THE GAME'S setLayer
     u.mute.onclick = () => { E.set(`layers.${l}.mute`, !E.mix.layers[l].mute, 0.02); syncStrip(l); saveLocal(); };
@@ -361,12 +380,14 @@ function syncStrip(l) {
   u.in.classList.toggle('on', L.on); u.in.textContent = L.on ? 'IN' : 'OUT';
   u.strip.classList.toggle('off', !L.on);
   u.mute.classList.toggle('on', L.mute); u.solo.classList.toggle('on', E.solo.has(l));
+  u.strip.classList.toggle('sel', state.rack === l);
+  u.strip.querySelector('.fx .w').classList.toggle('on', L.wob.on); u.strip.querySelector('.fx .m').classList.toggle('on', L.mod.mode !== 'off'); u.strip.querySelector('.fx .d').classList.toggle('on', L.duck > 0);
 }
 function syncAll() {   // AFTER A SNAPSHOT RECALL: MOVE EVERY CONTROL TO THE NEW MIX
   for (const l of LAYERS) { const L = E.mix.layers[l], u = ui[l]; u.vol.set(L.vol); u.val.textContent = dB(L.vol) + ' dB'; u.pan.set(L.pan); u.rev.set(L.rev); u.echo.set(L.echo); syncStrip(l); }
   ui.revRet.set(E.mix.reverb.ret); ui.echoFb.set(E.mix.echo.feedback); ui.echoRet.set(E.mix.echo.ret);
   ui.lp.set(E.mix.filter.lp); ui.hp.set(E.mix.filter.hp); ui.master.set(E.mix.master);
-  syncFxButtons();
+  syncFxButtons(); renderRack();
 }
 
 /* ---------- FX + MASTER ---------- */
@@ -391,6 +412,39 @@ function buildFx() {
 function syncFxButtons() {
   document.querySelectorAll('#revSpaces button').forEach((b) => b.classList.toggle('on', b.dataset.space === E.mix.reverb.space));
   document.querySelectorAll('#echoTimes button').forEach((b) => b.classList.toggle('on', b.dataset.time === E.mix.echo.time));
+}
+
+/* ---------- FX RACK (ONE LAYER AT A TIME) ---------- */
+function buildRack() {
+  for (const l of LAYERS) { const b = document.createElement('button'); b.textContent = NAMES[l]; b.dataset.l = l; b.style.color = COLORS[l]; b.onclick = () => { state.rack = l; renderRack(); }; $('rackLayers').appendChild(b); }
+  for (const [k, d] of Object.entries(MusicEngine.WOB_DIVS)) { const b = document.createElement('button'); b.textContent = d.label; b.dataset.div = k; b.onclick = () => { fxSet('wob.div', k); }; $('wobDivs').appendChild(b); }
+  for (const m of MusicEngine.MOD_MODES) { const b = document.createElement('button'); b.textContent = m.toUpperCase(); b.dataset.mode = m; b.onclick = () => fxSet('mod.mode', m); $('modModes').appendChild(b); }
+  $('wobOn').onclick = () => fxSet('wob.on', !E.mix.layers[state.rack].wob.on);
+  document.querySelectorAll('#rack [data-wt]').forEach((b) => { b.onclick = () => fxSet('wob.target', b.dataset.wt); });
+  $('swLp').onclick = () => E.sweep('lp', 300, 2 * E.barSeconds, 0, E.barSeconds);
+  $('swHp').onclick = () => E.sweep('hp', 1400, 2 * E.barSeconds, 0, E.barSeconds);
+  $('swLpNext').onclick = () => { E.sweepToNext('lp', 300); status('LOW-PASS CLOSING INTO THE NEXT SECTION'); };
+  $('swHpNext').onclick = () => { E.sweepToNext('hp', 1400); status('HIGH-PASS RISING INTO THE NEXT SECTION'); };
+  renderRack();
+}
+function fxSet(path, v) { E.set(`layers.${state.rack}.${path}`, v); renderRack(); syncStrip(state.rack); saveLocal(); }
+function renderRack() {
+  const l = state.rack, L = E.mix.layers[l], W = L.wob, M = L.mod, c = COLORS[l], d = MusicEngine.util.defaultMix().layers[l];
+  document.querySelectorAll('#rackLayers button').forEach((b) => b.classList.toggle('on', b.dataset.l === l));
+  $('wobOn').classList.toggle('on', W.on); $('wobOn').textContent = W.on ? 'ON' : 'OFF';
+  document.querySelectorAll('#rack [data-wt]').forEach((b) => b.classList.toggle('on', b.dataset.wt === W.target));
+  document.querySelectorAll('#wobDivs button').forEach((b) => b.classList.toggle('on', b.dataset.div === W.div));
+  document.querySelectorAll('#modModes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === M.mode));
+  for (const id of ['wobKnobs', 'modKnobs', 'duckKnob']) $(id).innerHTML = '';
+  const k = (host, label, path, o) => Knob($(host), Object.assign({ label, color: c, onInput: (v) => { E.set(`layers.${l}.${path}`, v, 0.03); syncStrip(l); saveLocal(); } }, o));
+  k('wobKnobs', 'DEPTH', 'wob.depth', { value: W.depth, def: d.wob.depth });
+  k('wobKnobs', 'CUTOFF', 'wob.cutoff', { min: 120, max: 6000, log: true, value: W.cutoff, def: d.wob.cutoff, fmt: hz });
+  k('modKnobs', 'RATE', 'mod.rate', { min: 0.03, max: 6, log: true, value: M.rate, def: d.mod.rate, fmt: (v) => v.toFixed(2) + 'Hz' });
+  k('modKnobs', 'DEPTH', 'mod.depth', { value: M.depth, def: d.mod.depth });
+  k('modKnobs', 'FEEDBACK', 'mod.feedback', { value: M.feedback, def: d.mod.feedback });
+  k('modKnobs', 'MIX', 'mod.mix', { value: M.mix, def: d.mod.mix });
+  k('duckKnob', 'DUCK', 'duck', { max: 0.9, value: L.duck, def: d.duck, fmt: pct });
+  LAYERS.forEach((x) => ui[x] && syncStrip(x));
 }
 
 /* ---------- DECK ---------- */
@@ -514,16 +568,26 @@ function frame() {
   let fileSnaps = null;
   if (OSWClient.hosted) { try { fileSnaps = await OSWClient.library.music.get('mixPresets'); } catch (e) { /* NO LIBRARY YET */ } }
   if (saved) {
+    if (saved.snapshots && saved.v !== 2) {   // SAVED BEFORE THE FX RACK: GIVE THE BUILT-IN SNAPSHOTS THEIR NEW FX, KEEP EVERYTHING ELSE
+      const fresh = MusicEngine.util.defaultSnapshots();
+      for (const [n, snap] of Object.entries(saved.snapshots)) if (fresh[n] && snap.layers) for (const l of LAYERS) if (snap.layers[l] && !snap.layers[l].wob) { const f = fresh[n].layers[l]; Object.assign(snap.layers[l], { wob: f.wob, mod: f.mod, duck: f.duck }); }
+    }
     if (saved.snapshots) E.loadPresets({ snapshots: saved.snapshots });
     if (saved.mix) E.applyMix(saved.mix, 0);
     E.mood = saved.mood || 'Lunar'; E.intensity = saved.intensity == null ? 0.4 : saved.intensity; E.auto = saved.auto !== false;
-    state.switchAt = saved.switchAt || 'section'; state.fade = saved.fade == null ? 1.5 : saved.fade; state.selected = saved.selected || 'Explore';
+    state.switchAt = saved.switchAt || 'section'; state.fade = saved.fade == null ? 1.5 : saved.fade; state.selected = saved.selected || 'Explore'; if (saved.rack && LAYERS.includes(saved.rack)) state.rack = saved.rack;
   } else if (fileSnaps) { E.loadPresets(fileSnaps); E.applyMix(E.snapshots.Explore || E.mix, 0); }
   else E.applyMix(E.snapshots.Explore, 0);
   if (!E.snapshots[state.selected]) state.selected = 'Explore';
-  buildTransport(); buildMixer(); buildFx(); buildDeck(); buildSnaps(); buildSnapButtons();
+  buildTransport(); buildMixer(); buildFx(); buildRack(); buildDeck(); buildSnaps(); buildSnapButtons();
   E.unlockOn(window);
   E.on('play', updatePlayBtn); E.on('stop', updatePlayBtn);
+  // ONE MUSIC AT A TIME: WHEN PLAY STARTS ITS MUSIC THE BOOTH STOPS, AND THE OTHER WAY ROUND
+  try {
+    const bc = new BroadcastChannel('osw-music');
+    bc.onmessage = (e) => { if (e.data && e.data.type === 'claim' && e.data.from !== 'booth' && E.playing) { E.stop(); updatePlayBtn(); status('PLAY TOOK OVER THE MUSIC'); } };
+    E.on('play', () => bc.postMessage({ type: 'claim', from: 'booth' }));
+  } catch (e) { /* NO BroadcastChannel */ }
   status('READY · ' + E.sections.length + ' SECTIONS · TAP PLAY');
   requestAnimationFrame(frame);
   const relayout = () => { LAYERS.forEach((l) => ui[l].vol.set(ui[l].vol.value)); ui.int.set(ui.int.value); ui.fade.set(ui.fade.value); ui.rate.set(ui.rate.value); };
