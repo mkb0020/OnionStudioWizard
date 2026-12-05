@@ -95,6 +95,7 @@ const PLAYER_SHEETS = {
   kick:       { src: 'kick.png',       frames: 6 },
   airKick:    { src: 'airKick.png',    frames: 8 },
   doubleSlash:{ src: 'doubleSlash.png', frames: 20, cols: 4 },   // 4 x 5 GRID. 1-8 SLASH 1, 9 TRANSITION, 10-20 SLASH 2 + BACK TO IDLE
+  magicBeam:  { src: 'magicBeam.png',  frames: 6 },   // MAGIC BEAM (Q): 1-2 SMEARS, 3 CHARGE, 4 SMEAR, 5 FIRING (HELD), 6 SMEAR BACK. NO CAPE IN THE ART (SEE MAGIC_BEAM.cape)
 };
 const RUN ={ from: 0, to: 7 };
 const JUMP_FRAME = { start: 0, rise: 1, flipIn: 2, flip: 3, flipOut: 4, fall: 5, land: 6 };
@@ -170,6 +171,36 @@ const DOUBLE_SLASH = {
     /* 20 */ { fps: 10 },
   ],
 };
+/* ---------- MAGIC BEAM (Q): magicBeam.png + spark.png + THE VECTOR BEAM FROM ASTRAL RELICISM (src/fx/beamFx.js) ----------
+   TIMELINE: FRAMES 1-2 (SMEARS, FAST) -> 3 CHARGE (HOLDS) -> 4 (SMEAR, FAST) -> 5 FIRING -> 6 (SMEAR BACK TO IDLE, FAST, THE BEAM FADES).
+   FRAME 5: spark.png PLAYS OVER HER HANDS THE MOMENT IT STARTS; THE BEAM LAUNCHES ON THE SPARK'S fireOn FRAME (THE BIG WHITE STAR), THEN FIRES FOR
+   fire.min SECONDS. KEEP HOLDING Q TO KEEP IT GOING, UP TO fire.max. GROUND ONLY, SHE STAYS PLANTED.
+   frames = ONE ROW PER SHEET FRAME (1-6): fps = HOW FAST IT FLASHES BY (1 / fps SECONDS). FRAME 5 HAS NO fps: IT LASTS AS LONG AS THE BEAM.
+   ART PX = PX INSIDE THE 400 PX CELL, FACING RIGHT (MIRRORED WITH FACING).
+   origin = WHERE THE BEAM LEAVES HER HANDS. spark.offset = WHERE THE SPARK CELL SITS OVER THE FRAME 5 CELL (MEASURED FROM beam_01.png: 4 FORWARD, 19 DOWN).
+   beam = THE SAME NUMBERS AS ASTRAL RELICISM's nova.json fx.beam (WORLD PX). STOPS AT WALLS / GROUND (AND PLATFORM SLABS WHEN stopOnPlatforms).
+   cape: 'none' = NO CAPE AT ALL WHILE SHE CASTS (THE ART HAS NONE: TO JUDGE IT BARE), 'verlet' = THE VERLET CAPE, PINNED AT capeRoots (ART PX FROM HER FEET, LIKE IDLE_CAPE.root). T SWAPS THEM. */
+const MAGIC_BEAM = {
+  enabled: true, groundOnly: true,
+  frames: [
+    /* 1 */ { fps: 30 },
+    /* 2 */ { fps: 30 },
+    /* 3 */ { fps: 5 },     // CHARGE: 0.2 s
+    /* 4 */ { fps: 30 },
+    /* 5 */ {},             // FIRING: SPARK, THEN THE BEAM (fire.min .. fire.max)
+    /* 6 */ { fps: 24 },
+  ],
+  fireFrame: 4, fire: { min: 0.55, max: 2.5 },
+  origin: [286, 224],
+  spark: { src: 'assets/images/vfx/spark.png', frames: 10, fps: 45, offset: [4, 19], fireOn: 6, scale: 1, alpha: 1 },
+  beam: { width: 26, h: 44, maxLen: 1400, growMs: 90, fadeMs: 180, sparksPerSec: 160, stopOnPlatforms: true,
+    colors: { dark: '#450080', mid: '#830cde', bright: '#dc4ce8', accent: '#00ffff', core: '#ffffff' } },
+  launch: { shake: [0.12, 5], stop: 0.05 }, hum: { shake: 1.5 },   // ONE KICK WHEN IT LAUNCHES, THEN A SMALL CONSTANT SHAKE WHILE IT FIRES (px, 0 = OFF)
+  light: { color: '#dc4ce8', radius: 300, impactRadius: 380 },
+  cape: 'none',
+  capeRoots: [[-25, -180], [-65, -170], [-105, -175], [-65, -160], [-20, -150], [-25, -175]],   // PER FRAME 1-6: THE BACK OF HER SHOULDERS (CHECKED HEADLESS ON FRAME 5)
+  capeEase: 25,
+};
 const HIT_W = 35, HIT_H = 148;            // HITBOX IN WORLD PX, CENTRED ON THE FEET. SEPARATE FROM THE ART: JUST UNDER 4 TILES (160), SO SHE CLEARS 4-TILE CORRIDORS
 const ONE_WAY_TOLERANCE = 4;
 const CAM_Y_OFFSET = 225, CAM_LERP_SPEED = 6;
@@ -193,6 +224,7 @@ const PLAYER_ANIMS = {
   attackKick: { sheet: 'kick',       from: 0, to: PLAYER_SHEETS.kick.frames - 1, duration: ATTACK_KICK_HOLD_TIME, holds: KICK_FRAME_HOLDS },
   airKick:    { sheet: 'airKick',    from: 0, to: PLAYER_SHEETS.airKick.frames - 1, duration: AIR_KICK.holdTime, holds: AIR_KICK.holds },
   doubleSlash:{ sheet: 'doubleSlash', from: 0, to: PLAYER_SHEETS.doubleSlash.frames - 1, manual: true },   // FRAMES ARE STEPPED BY updateDoubleSlash (PER-FRAME fps IN DOUBLE_SLASH.frames)
+  magicBeam:  { sheet: 'magicBeam',  from: 0, to: PLAYER_SHEETS.magicBeam.frames - 1, manual: true },     // FRAMES ARE STEPPED BY updateBeam (MAGIC_BEAM.frames)
 };
 
 /* ---------- LEVEL (SAME LAYOUT AS THE KAPLAY PLAYGROUND) ---------- */
@@ -556,6 +588,7 @@ async function loadAssets() {
   IMG.column = await loadImg('assets/images/map/column.png');   // CLIMBABLE WALLS
   if (GROUND_ART.style === 'image') IMG.ground = await loadImg(GROUND_ART.image);
   IMG.backdrop = await loadImg(BACKDROP.bgSrc); IMG.parallaxCol = await loadImg(BACKDROP.colSrc);
+  try { IMG.beamSpark = await loadImg(MAGIC_BEAM.spark.src); } catch (e) { console.warn('[play] no beam spark (' + e.message + ')'); }   // OPTIONAL: THE BEAM FIRES WITHOUT THE SPARK
   try { IMG.swordSpin = await loadImg(DOUBLE_SLASH.spinSrc); } catch (e) { console.warn('[play] no sword spin (' + e.message + ')'); }   // OPTIONAL: THE COMBO PLAYS WITHOUT THE SAW BLADE
   try { IMG.arcade = await loadImg(ARCADE.src); buildArcade(); } catch (e) { console.warn('[play] no arcade backdrop (' + e.message + ')'); }      // OPTIONAL: PLAY RUNS WITHOUT THEM
   try { IMG.bgBottom = await loadImg(BG_BOTTOM.src); } catch (e) { console.warn('[play] no floor strip (' + e.message + ')'); }
@@ -585,7 +618,7 @@ function sheetPlace(key, frame, flip) {   // s = FINAL SCALE, ox / oy = LOCAL PX
 /* ---------- INPUT ---------- */
 const keys = new Set(), pressQ = [], releaseQ = [];
 const KEY_NAMES = { arrowleft: 'left', arrowright: 'right', arrowup: 'up', ' ': 'space', spacebar: 'space' };
-const USED = new Set(['left', 'right', 'up', 'a', 'd', 'w', 'space', 'shift', 'c', 'z', 'x', 'r', 'f1', 'f2', 'f3', 'v', 'g', 'l', 'n', 'b', 'k', 'j', 'm', 'p', 'e', 'f', 'o']);
+const USED = new Set(['left', 'right', 'up', 'a', 'd', 'w', 'space', 'shift', 'c', 'z', 'x', 'r', 'f1', 'f2', 'f3', 'v', 'g', 'l', 'n', 'b', 'k', 'j', 'm', 'p', 'e', 'f', 'o', 'q', 't']);
 const keyName = e => { const k = (e.key || '').toLowerCase(); return KEY_NAMES[k] || k; };
 addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey) return; const k = keyName(e); if (!USED.has(k)) return; e.preventDefault(); if (!keys.has(k) && !e.repeat) pressQ.push(k); keys.add(k); });
 addEventListener('keyup', e => { const k = keyName(e); keys.delete(k); if (k === 'up' || k === 'w' || k === 'space') releaseQ.push(k); });
@@ -613,7 +646,7 @@ function spawnPlayer(x = SPAWN.x, y = SPAWN.y) {
   Object.assign(P, { x, y, px: x, py: y, vx: 0, vy: 0, gs: 1, mx: 0, grounded: false, spin: 0 }); cancelPet();
   currentAnim = ''; isAttacking = false; attackT = 0; visualLift = 0; touching = null; wallJumpLock = 0; wallSlideHOffset = 0;
   dashTimer = 0; dashCooldown = 0; airDashReady = airJumpReady = airKickReady = true; jumpStartTimer = landTimer = 0; wasAirborne = false; airPeakFall = 0; coyoteT = 0; jumpBufT = 0; jumpCutReady = false; P.vx = 0;
-  airKick.t = 0; resetSlash(); doubleJump.t = doubleJump.pre = doubleJump.post = 0; spells.length = 0; swooshes.length = 0; catSpells.length = 0; catFx.length = 0; catCool = 0; catPending = -1; resetFx(); resetCape(); doubleJump.angVel = 0;
+  airKick.t = 0; resetSlash(); resetBeam(); doubleJump.t = doubleJump.pre = doubleJump.post = 0; spells.length = 0; swooshes.length = 0; catSpells.length = 0; catFx.length = 0; catCool = 0; catPending = -1; resetFx(); resetCape(); doubleJump.angVel = 0;
   playAnim('idle');
   wasWallSliding = false; sfx('respawn');
   startSpawnDissolve(); if (FX.on) puffs.push({ img: 'spawn', frames: SPAWN_FX.frames, fps: SPAWN_FX.fps, front: true, x, y, t: 0, s: SPAWN_FX.scale });
@@ -793,6 +826,152 @@ function drawSlashFx(x, y) {
     ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = a; ctx.lineWidth = p.w; ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(p.x, p.y); ctx.stroke();
   }
   ctx.restore();
+}
+/* ---------- MAGIC BEAM (Q) - TUNING LIVES IN MAGIC_BEAM NEAR THE TOP ----------
+   THE BEAM ITSELF IS ASTRAL RELICISM'S BeamFx: NOTHING STORED AS FRAMES, THE SAME LINE STROKED 4 TIMES (THICK + DARK -> THIN + WHITE) WITH 'lighter' DOING THE GLOW,
+   TWO RIPPLING STRANDS TWISTING ROUND IT, AN IMPACT FLASH + PULSING RING + SPARKS WHERE IT HITS A WALL. NO shadowBlur; SPARKS BATCHED INTO 4 STROKES. */
+const beam = { on: false, i: 0, t: 0, sparkT: -1, fireT: -1, ray: null, fade: 0, impactT: 0, sparks: [], spawnAcc: 0 };
+const BEAM_SPARK_BUCKETS = 4, BEAM_MAX_SPARKS = 160;
+function pressBeam() {
+  const B = MAGIC_BEAM; if (!B.enabled || beam.on) return;
+  if (isAttacking || dashTimer > 0 || (B.groundOnly && !P.grounded)) return;
+  isAttacking = true; attackT = 0; dashTimer = 0; jumpStartTimer = 0; landTimer = 0; wallSlideHOffset = 0; visualLift = 0;
+  currentAnim = 'magicBeam'; playSheetAnim('magicBeam');
+  Object.assign(beam, { on: true, i: 0, t: 0, sparkT: -1, fireT: -1 });
+  sfx('beamCharge');
+}
+function resetBeam() { Object.assign(beam, { on: false, i: 0, t: 0, sparkT: -1, fireT: -1, ray: null, fade: 0, impactT: 0, spawnAcc: 0 }); beam.sparks.length = 0; }
+function endBeam() { beam.on = false; isAttacking = false; }   // mainUpdate PICKS IDLE / RUN / FALL ON THE NEXT TICK; THE BEAM FADES ON ITS OWN
+function beamFiring() { return beam.on && beam.i === MAGIC_BEAM.fireFrame && beam.fireT >= 0; }
+function enterBeamFrame(i) { beam.i = i; beam.t = 0; P.frame = i; if (i === MAGIC_BEAM.fireFrame) beam.sparkT = 0; }
+function launchBeam() {   // THE SPARK HIT ITS BIG FRAME: THE BEAM LEAVES HER HANDS
+  const L = MAGIC_BEAM.launch; beam.fireT = 0; sfx('beam'); gustCape();
+  if (L.shake) shakeCamera(L.shake[0], L.shake[1]); if (L.stop) hitStop(L.stop);
+}
+function updateBeam(dt) {   // RUNS EVERY TICK (THE MAIN UPDATE IS SKIPPED WHILE isAttacking)
+  const B = MAGIC_BEAM, S = B.spark;
+  if (beam.on && currentAnim !== 'magicBeam') endBeam();   // SOMETHING ELSE TOOK OVER (RESPAWN, A MAP LOAD...)
+  if (beam.sparkT >= 0) { beam.sparkT += dt; if (beam.sparkT * S.fps >= S.frames) beam.sparkT = -1; }   // THE SPARK PLAYS OUT EVEN IF THE POSE MOVES ON
+  if (!beam.on) return;
+  beam.t += dt;
+  if (beam.i === B.fireFrame) {
+    if (beam.fireT < 0) { if (beam.sparkT < 0 || beam.sparkT * S.fps >= S.fireOn) launchBeam(); }
+    else {
+      beam.fireT += dt;
+      if (beam.fireT >= B.fire.min && (!down('q') || beam.fireT >= B.fire.max)) enterBeamFrame(beam.i + 1);   // LET GO (OR RAN OUT): SMEAR BACK
+      else if (B.hum.shake && FX.on && shake.t <= 0.05) { shake.str = B.hum.shake; shake.dur = shake.t = 0.05; }   // ONCE THE LAUNCH KICK HAS DIED DOWN
+    }
+  } else {
+    while (beam.on && beam.i !== B.fireFrame && beam.t >= 1 / B.frames[beam.i].fps) {
+      const spill = beam.t - 1 / B.frames[beam.i].fps;
+      if (beam.i >= B.frames.length - 1) { endBeam(); return; }
+      enterBeamFrame(beam.i + 1); beam.t = beam.i === B.fireFrame ? 0 : spill;
+    }
+  }
+  P.frame = beam.i; P.mx = 0;
+}
+function beamRay() {   // A HORIZONTAL RAY FROM HER HANDS TO THE FIRST SOLID IN THE WAY (OR maxLen) -> { x0, x1, y, h, dir, blocked, len }
+  const B = MAGIC_BEAM, C = B.beam, dir = P.flip ? -1 : 1, o = slashArtToWorld(B.origin[0], B.origin[1]);
+  const x0 = o.x, y = o.y, top = y - C.h / 2, bot = y + C.h / 2;
+  const grow = C.growMs ? Math.min(1, beam.fireT / (C.growMs / 1000)) : 1;   // THE BEAM GROWS OUT OF HER HANDS OVER growMs
+  let len = C.maxLen, blocked = false;
+  const test = s => {
+    if (s.y >= bot || s.y + s.h <= top) return false;
+    const d = dir > 0 ? s.x - x0 : x0 - (s.x + s.w);                     // DISTANCE FROM THE HAND TO THE SOLID'S NEAR FACE
+    if (d < 0 && (dir > 0 ? s.x + s.w > x0 : s.x < x0)) { len = 0; blocked = true; return true; }   // HAND ALREADY INSIDE A WALL
+    if (d >= 0 && d < len) { len = d; blocked = true; }
+    return false;
+  };
+  for (const s of solids) if (test(s)) break;
+  if (C.stopOnPlatforms && len > 0) for (const s of oneWays) if (test(s)) break;
+  const reach = len * (1 - Math.pow(1 - grow, 3));                          // easeOutCubic
+  return { x0, x1: x0 + dir * reach, y, h: C.h, dir, blocked: blocked && reach >= len - 0.5, len };
+}
+function stepBeamFx(dt) {   // ONCE PER TICK, AFTER SHE MOVED: FOLLOW THE RAY (OR FADE THE LAST ONE), SPAWN / MOVE SPARKS
+  const C = MAGIC_BEAM.beam, r = beamFiring() ? beamRay() : null;
+  if (r) { if (!beam.ray) beam.impactT = 0; beam.ray = r; beam.fade = 1; }
+  else if (beam.ray) { beam.fade -= dt / (C.fadeMs / 1000); if (beam.fade <= 0) { beam.ray = null; beam.fade = 0; } }
+  if (r && r.blocked && FX.on) {
+    beam.impactT += dt; beam.spawnAcc += C.sparksPerSec * dt;
+    const back = r.dir > 0 ? Math.PI : 0;                                   // SPARKS SPRAY BACK TOWARD HER
+    while (beam.spawnAcc >= 1 && beam.sparks.length < BEAM_MAX_SPARKS) {
+      beam.spawnAcc -= 1; const a = back + rnd(-1.2, 1.2), sp = rnd(120, 520);
+      beam.sparks.push({ x: r.x1, y: r.y + rnd(-r.h * 0.3, r.h * 0.3), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.4, 1) });
+    }
+  } else beam.spawnAcc = 0;
+  for (const s of beam.sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 0.96; s.vy *= 0.96; s.life -= dt * 1.4; }
+  if (beam.sparks.length) beam.sparks = beam.sparks.filter(s => s.life > 0);
+}
+function drawBeam(x, y) {   // WORLD SPACE. x / y = THE INTERPOLATED PLAYER POSITION (THE RAY WAS MEASURED FROM P.x / P.y)
+  if (!beam.ray && !beam.sparks.length) return;
+  const C = MAGIC_BEAM.beam, K = C.colors, time = clockT, ease = t => 1 - Math.pow(1 - t, 3);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (beam.ray) {
+    const r = beam.ray, fade = Math.max(0, beam.fade), reach = Math.abs(r.x1 - r.x0), dx = beam.on ? x - P.x : 0, dy = beam.on ? y - P.y : 0;
+    const grow = r.len > 0 ? Math.min(1, reach / r.len) : 1;
+    const w = C.width * ease(Math.min(1, grow * 1.5)) * fade * (1 + Math.sin(time * 60) * 0.08);
+    ctx.save(); ctx.translate(r.x0 + dx, r.y + dy); ctx.scale(r.dir, 1);
+    const orbR = (10 + w * 0.9) * 1.6, og = ctx.createRadialGradient(0, 0, 0, 0, 0, orbR);   // GLOW AT HER HANDS
+    og.addColorStop(0, K.core); og.addColorStop(0.3, K.bright); og.addColorStop(1, K.dark + '00');
+    ctx.globalAlpha = fade; ctx.fillStyle = og; ctx.beginPath(); ctx.arc(0, 0, orbR, 0, Math.PI * 2); ctx.fill();
+    if (reach > 1 && w > 0.2) {
+      for (const [col, lw, al] of [[K.dark, w * 1.6, 0.55], [K.mid, w, 0.8], [K.bright, w * 0.55, 1], [K.core, w * 0.22, 1]]) {   // THE CORE: 4 LAYERS, THICK + DARK -> THIN + WHITE
+        ctx.globalAlpha = al * fade; ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.1, lw);
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(reach, 0); ctx.stroke();
+      }
+      ctx.globalAlpha = fade; ctx.strokeStyle = K.accent; ctx.lineWidth = 2;   // TWO RIPPLING STRANDS TWISTING ROUND IT, PINCHED AT BOTH ENDS
+      for (const side of [1, -1]) {
+        ctx.beginPath();
+        for (let px = 0; px <= reach + 13; px += 14) {
+          const xx = Math.min(px, reach), env = Math.sin((xx / reach) * Math.PI), yy = Math.sin(xx * 0.06 - time * 28) * w * 0.9 * side * env;
+          px === 0 ? ctx.moveTo(xx, yy) : ctx.lineTo(xx, yy);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    if (r.blocked) {   // IMPACT ON THE WALL: FLASH + A RING THAT KEEPS PULSING OUTWARD
+      const k = (beam.impactT % 0.35) / 0.35, R = 70;
+      ctx.save(); ctx.translate(r.x1 + dx, r.y + dy);
+      const ig = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+      ig.addColorStop(0, K.core); ig.addColorStop(0.3, K.bright); ig.addColorStop(1, K.dark + '00');
+      ctx.globalAlpha = 0.85 * fade; ctx.fillStyle = ig; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = (1 - k) * fade; ctx.strokeStyle = K.accent; ctx.lineWidth = 5 - 4 * k;
+      ctx.beginPath(); ctx.arc(0, 0, 18 + ease(k) * 70, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if (beam.sparks.length) {   // SPARKS, BUCKETED BY LIFE INTO 4 STROKES
+    ctx.strokeStyle = K.bright; ctx.lineWidth = 2;
+    for (let b = 0; b < BEAM_SPARK_BUCKETS; b++) {
+      ctx.beginPath(); let any = false;
+      for (const s of beam.sparks) {
+        if (Math.min(BEAM_SPARK_BUCKETS - 1, Math.floor(Math.min(1, s.life) * BEAM_SPARK_BUCKETS)) !== b) continue;
+        ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - s.vx * 0.04, s.y - s.vy * 0.04); any = true;
+      }
+      if (!any) continue;
+      ctx.globalAlpha = (b + 0.5) / BEAM_SPARK_BUCKETS; ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+function drawBeamSpark(x, y) {   // spark.png OVER HER HANDS, IN FRAME 5's ART SPACE (MIRRORED WITH FACING)
+  const S = MAGIC_BEAM.spark, im = IMG.beamSpark; if (!im || beam.sparkT < 0 || P.sheet !== 'magicBeam' || dissolveAmount > 0) return;
+  const f = Math.floor(beam.sparkT * S.fps); if (f >= S.frames) return;
+  const cw = im.naturalWidth / S.frames, ch = im.naturalHeight, w = PLAYER_FRAME * S.scale, h = w * ch / cw, cx = S.offset[0] + PLAYER_FRAME / 2, cy = S.offset[1] + PLAYER_FRAME / 2;
+  inSlashArtSpace(x, y, () => { ctx.globalAlpha = S.alpha; ctx.drawImage(im, f * cw, 0, cw, ch, cx - w / 2, cy - h / 2, w, h); });
+}
+function beamLights() {
+  const r = beam.ray; if (!r || beam.fade <= 0) return [];
+  const Lc = MAGIC_BEAM.light, fl = beam.fade * (1 + 0.05 * Math.sin(clockT * 50)), out = [{ x: r.x0, y: r.y, r: Lc.radius * fl, color: Lc.color }];
+  out.push({ x: r.x1, y: r.y, r: (r.blocked ? Lc.impactRadius : Lc.radius * 0.7) * fl, color: Lc.color });
+  return out;
+}
+function beamHud() {
+  const B = MAGIC_BEAM; if (!B.enabled) return 'off';
+  const cape = '   cape (T): ' + B.cape;
+  if (!beam.on) return 'ready' + cape;
+  return 'frame ' + (beam.i + 1) + (beam.sparkT >= 0 ? '   spark ' + (Math.floor(beam.sparkT * B.spark.fps) + 1) : '') + (beamFiring() ? '   FIRING ' + beam.fireT.toFixed(2) + 's' + (beam.ray && beam.ray.blocked ? '   HIT' : '') : '') + cape;
 }
 function tryDash() {
   if (isAttacking || dashTimer > 0 || dashCooldown > 0 || wallJumpLock > 0) return;
@@ -1376,7 +1555,7 @@ const PET_ARM = {
 const PET = { gap: 171, reach: 320, comeSpeed: 1.3, comeTimeout: 3, minLoops: 2, reachTime: 0.16, tuck: [20, 45] };
 // gap = ART PX FROM NOVA'S FEET TO THE CRITTER'S anchorX. reach = WORLD PX A CRITTER CAN BE FROM THE PAT SPOT AND STILL COME OVER. comeSpeed = x HIS WALK SPEED.
 // reachTime = SECONDS FOR THE ARM TO GO OUT / COME BACK. tuck = WHERE THE PALM STARTS AND ENDS (ART PX FROM THE SHOULDER: TUCKED BEHIND HER BODY)
-const PET_STOP_KEYS = new Set(['up', 'w', 'space', 'shift', 'z', 'x', 'r', 'e', 'f']);
+const PET_STOP_KEYS = new Set(['up', 'w', 'space', 'shift', 'z', 'x', 'r', 'e', 'f', 'q']);
 const pet = { phase: 'none', c: null, spot: 0, dir: 1, k: 0, t: 0, endAt: 0, msg: '', msgT: 0, dbg: null };   // phase: none | wait (HE IS COMING) | pat | release (ARM GOING BACK)
 const petArm = { upper: null, lower: null, L1: 0, L2: 0, bend: 1 };
 function resetPet() { Object.assign(pet, { phase: 'none', c: null, k: 0, t: 0, endAt: 0, dbg: null }); }
@@ -1507,6 +1686,8 @@ function tick(dt) {
     else if (k === 'e') castCat();
     else if (k === 'x') pressKick();
     else if (k === 'f') pressSlash();
+    else if (k === 'q') pressBeam();
+    else if (k === 't') { MAGIC_BEAM.cape = MAGIC_BEAM.cape === 'verlet' ? 'none' : 'verlet'; cloth.need = true; }
     else if (k === 'r') dissolveOutAndRespawn();
     else if (k === 'f1') showHitboxes = !showHitboxes;
     else if (k === 'f2') { FX.on = !FX.on; if (!FX.on) resetFx(); }
@@ -1541,13 +1722,13 @@ function tick(dt) {
   else mainUpdate(dt);
   stepCritters(dt); stepWorm(dt);
   if (pet.msgT > 0) pet.msgT -= dt;
-  updateAirKick(dt); updateDoubleSlash(dt); updateDoubleJump(dt);
+  updateAirKick(dt); updateDoubleSlash(dt); updateBeam(dt); updateDoubleJump(dt);
   if (isAttacking || pet.phase !== 'none') P.vx = P.mx;   // ATTACKS / HEAD PAT DRIVE SIDEWAYS SPEED DIRECTLY (NO ACCEL SMOOTHING)
   if (P.grounded) coyoteT = PHYS.coyote; else if (coyoteT > 0) coyoteT -= dt;
   physics(dt);
   stepAnim(dt);
   if (currentAnim === 'run') updateRun(dt);
-  stepFx(dt); stepSlashSparks(dt); stepDissolve(dt); stepCape(dt);
+  stepFx(dt); stepSlashSparks(dt); stepBeamFx(dt); stepDissolve(dt); stepCape(dt);
   spells.forEach(s => s.t += dt); for (let i = spells.length - 1; i >= 0; i--) if (spells[i].t * SPELL.fps >= SPELL.frames) spells.splice(i, 1);
   stepCatSpells(dt);
   swooshes.forEach(s => s.t += dt); for (let i = swooshes.length - 1; i >= 0; i--) if (swooshes[i].t * SWOOSH.fps >= SWOOSH.frames) swooshes.splice(i, 1);
@@ -1666,6 +1847,8 @@ const SFX = {
   slash:      { src: null, volume: 0.9, pitch: [0.95, 1.05] },   // F: FIRST SWING
   slashCombo: { src: null, volume: 0.9, pitch: [0.95, 1.05] },   // F AGAIN IN TIME: THE SECOND SWING STARTS
   slashHit:   { src: null, volume: 0.9, pitch: [0.95, 1.05] },   // A SLASH FRAME WITH hit: (FRAME 5 AND THE FRAME 15 SLAM)
+  beamCharge: { src: null, volume: 0.8 },                        // Q: THE WIND-UP STARTS
+  beam:       { src: null, volume: 0.9 },                        // Q: THE BEAM LEAVES HER HANDS (THE BIG SPARK FRAME)
   respawn:    { src: null, volume: 0.7 },                        // THE SPAWN BEAM (R, FALLING OFF, A NEW MAP)
 };
 const SFX_LAND_MIN = 150, SFX_LAND_FULL = 1300;   // LANDING IMPACT (px/s) FOR THE QUIETEST / LOUDEST LANDING SOUND
@@ -2129,7 +2312,7 @@ function stepDissolve(dt) {
    EVERYTHING IS VISUAL: THE CHAIN IS STEPPED INSIDE tick() (SO HIT-STOP FREEZES IT) BUT NEVER FEEDS BACK INTO THE PLAYER. */
 const CLOAK = { backSrc: 'assets/images/nova/sprites/cloakBottom.png', frontSrc: 'assets/images/nova/sprites/cloakTop.png', frames: 4, fps: 5, anchor: { x: 0.6, y: 0.7 }, scale: 0.95 };
 const CLOAK_POSE = { run: { x: 135, y: 20, rot: 0 } };
-const CAPE_BAKED_ANIMS = new Set(['idle', 'summon', 'attack', 'attackKick', 'airKick', 'doubleSlash', 'wallSlide', 'jumpStart', 'jump', 'doubleJump', 'fall', 'land']);
+const CAPE_BAKED_ANIMS = new Set(['idle', 'summon', 'attack', 'attackKick', 'airKick', 'doubleSlash', 'magicBeam', 'wallSlide', 'jumpStart', 'jump', 'doubleJump', 'fall', 'land']);
 const CAPE_VERLET_SKIP_ANIMS = new Set(['attackKick', 'airKick', 'doubleSlash', 'wallSlide', 'doubleJump']);
 const CAPE_MODES = ['sprites (original)', 'spring + warp', 'verlet cloth'];
 const CAPE_SPRING = { stiffness: 150, damping: 80, runAngle: 0, fallAngle: 12, kick: 260, strips: 50, ampMin: 6, ampMax: 24, freqMin: 1, freqMax: 3, phase: 5.0 };
@@ -2162,7 +2345,7 @@ let CAPE_RGB, CAPE_EDGE_RGB, CAPE_GLOW_RGB, EDGE_A, EDGE_B;   // FILLED FROM THE
 let LINING_RGB, LINING_EDGE_RGB, LINING_GLOW_RGB;   // FILLED FROM IDLE_CAPE BY refreshLiningColors (ALSO RUN WHEN A CAPE CONFIG LOADS)
 function refreshLiningColors() { LINING_RGB = IDLE_CAPE.liningColors.map(hexRgb); LINING_EDGE_RGB = hexRgb(IDLE_CAPE.liningEdge); LINING_GLOW_RGB = hexRgb(IDLE_CAPE.liningGlow); }
 refreshLiningColors();
-const cape = { mode: 2, spring: { a: 0, v: 0 }, hVel: 0, prevX: null, speed: 0, wave: 0, dirSmooth: 1, jumpBlend: 0, jumpRoot: { x: 0, y: 0, set: false }, attackBlend: 0, idleBlend: 1, jumpPin: { span: 32, ang: 0, set: false }, cloakFrame: 0, cloakT: 0 };
+const cape = { mode: 2, spring: { a: 0, v: 0 }, hVel: 0, prevX: null, speed: 0, wave: 0, dirSmooth: 1, jumpBlend: 0, jumpRoot: { x: 0, y: 0, set: false }, attackBlend: 0, beamBlend: 0, beamRoot: { x: 0, y: 0, set: false }, idleBlend: 1, jumpPin: { span: 32, ang: 0, set: false }, cloakFrame: 0, cloakT: 0 };
 const cloth = { sim: { t: 0, acc: 0 }, need: true, dormant: false, gustT: 0, vy: 0 };   // sim = THE SHARED SIM'S STATE ({ chains, last, acc, t }); gustT = THE CAST GUST TIMER; vy = SMOOTHED VERTICAL SPEED FOR THE SIM'S WIND
 /* ----- CAPE FROM THE CHARACTER SHEET (character.json "cape" BLOCK, WRITTEN BY CAPE LAB'S "SAVE CAPE TO CHARACTER") -----
    WHAT THE SHEET GIVES PLAY:
@@ -2342,7 +2525,7 @@ const clamp01 = v => Math.max(0, Math.min(1, v));
 function kickCape(n) { cape.spring.v += CAPE_SPRING.kick * n; }
 function gustCape() { if (ATTACK_CAPE.enabled) cloth.gustT = ATTACK_CAPE.gustTime; }
 const angDiff = (from, to) => ((((to - from) % 360) + 540) % 360) - 180;   // SHORTEST TURN FROM ONE ANGLE (DEGREES) TO ANOTHER, -180..180
-function resetCape() { cape.spring.a = cape.spring.v = 0; cape.hVel = 0; cape.prevX = null; cape.speed = 0; cape.jumpBlend = 0; cape.jumpRoot.set = false; cape.jumpPin.set = false; cape.attackBlend = 0; cape.idleBlend = 1; cape.dirSmooth = P.flip ? -1 : 1; cloth.need = true; cloth.gustT = 0; }
+function resetCape() { cape.spring.a = cape.spring.v = 0; cape.hVel = 0; cape.prevX = null; cape.speed = 0; cape.jumpBlend = 0; cape.jumpRoot.set = false; cape.jumpPin.set = false; cape.attackBlend = 0; cape.beamBlend = 0; cape.beamRoot.set = false; cape.idleBlend = 1; cape.dirSmooth = P.flip ? -1 : 1; cloth.need = true; cloth.gustT = 0; }
 function updateCape(dt) {
   const dir = P.flip ? -1 : 1, C = cape;
   const dx = C.prevX === null ? 0 : P.x - C.prevX; C.prevX = P.x;   // SIDEWAYS SPEED FROM DISTANCE TRAVELLED (P.mx IS ZERO IN THE AIR AFTER A WALL KICK ETC.)
@@ -2350,6 +2533,10 @@ function updateCape(dt) {
   C.hVel += (hv - C.hVel) * Math.min(1, dt * 14); C.speed = Math.abs(C.hVel) / PHYS.move; C.dirSmooth += (dir - C.dirSmooth) * Math.min(1, dt * 18);
   C.idleBlend += ((IDLE_CAPE.enabled && (currentAnim === 'idle' || currentAnim === 'summon') ? 1 : 0) - C.idleBlend) * Math.min(1, dt * IDLE_CAPE.blendRate);
   C.attackBlend += ((ATTACK_CAPE.enabled && currentAnim === 'attack' ? 1 : 0) - C.attackBlend) * Math.min(1, dt * ATTACK_CAPE.blendRate);
+  const bv = currentAnim === 'magicBeam' && MAGIC_BEAM.cape === 'verlet';   // MAGIC BEAM WITH THE VERLET CAPE: THE COLLAR FOLLOWS capeRoots FRAME BY FRAME
+  C.beamBlend += ((bv ? 1 : 0) - C.beamBlend) * Math.min(1, dt * ATTACK_CAPE.blendRate);
+  if (bv) { const rt = MAGIC_BEAM.capeRoots[P.frame] || MAGIC_BEAM.capeRoots[0], e = Math.min(1, dt * MAGIC_BEAM.capeEase); if (!C.beamRoot.set) { C.beamRoot.x = rt[0]; C.beamRoot.y = rt[1]; C.beamRoot.set = true; } else { C.beamRoot.x += (rt[0] - C.beamRoot.x) * e; C.beamRoot.y += (rt[1] - C.beamRoot.y) * e; } }
+  else if (C.beamBlend < 0.001) C.beamRoot.set = false;
   const jr = JUMP_CAPE.roots[currentAnim]; C.jumpBlend += ((jr ? 1 : 0) - C.jumpBlend) * Math.min(1, dt * JUMP_CAPE.blendRate);
   if (jr) {
     const pl = sheetPlace('jump', P.frame, false), tx = jr.x * pl.s + pl.ox, ty = jr.y * pl.s + pl.oy;
@@ -2363,7 +2550,7 @@ function updateCape(dt) {
   C.wave += dt * (CAPE_SPRING.freqMin + (CAPE_SPRING.freqMax - CAPE_SPRING.freqMin) * Math.min(1, C.speed)) * Math.PI * 2;
   C.cloakT += dt; while (C.cloakT >= 1 / CLOAK.fps) { C.cloakT -= 1 / CLOAK.fps; C.cloakFrame = (C.cloakFrame + 1) % CLOAK.frames; }
 }
-function clothActive() { return cape.mode === 2 || (IDLE_CAPE.enabled && (currentAnim === 'idle' || currentAnim === 'summon')) || (ATTACK_CAPE.enabled && currentAnim === 'attack') || !!JUMP_CAPE.roots[currentAnim]; }
+function clothActive() { if (currentAnim === 'magicBeam') return MAGIC_BEAM.cape === 'verlet'; return cape.mode === 2 || (IDLE_CAPE.enabled && (currentAnim === 'idle' || currentAnim === 'summon')) || (ATTACK_CAPE.enabled && currentAnim === 'attack') || !!JUMP_CAPE.roots[currentAnim]; }
 function clothRoot(px, py) {   // WORLD POSITION OF THE COLLAR PIN (px, py = WHERE TO MEASURE FROM: THE SIM POSITION OR THE INTERPOLATED ONE)
   const pose = CLOAK_POSE[currentAnim] || CLOAK_POSE.run, sx = SCALE * squash.x, sy = SCALE * squash.y, C = cape;
   let lx = pose.x + CAPE_ROOT_OFFSET.x, ly = pose.y + CAPE_ROOT_OFFSET.y - visualLift;
@@ -2373,6 +2560,7 @@ function clothRoot(px, py) {   // WORLD POSITION OF THE COLLAR PIN (px, py = WHE
   }
   if (C.attackBlend > 0.001) { const pl = sheetPlace('attack', 0, false); lx += (ATTACK_CAPE.root.x * pl.s + sheetTweak('attack').offsetX - lx) * C.attackBlend; ly += (ATTACK_CAPE.root.y * pl.s + pl.oy - ly) * C.attackBlend; }
   if (C.jumpBlend > 0.001) { lx += (C.jumpRoot.x - lx) * C.jumpBlend; ly += (C.jumpRoot.y - ly) * C.jumpBlend; }
+  if (C.beamBlend > 0.001 && C.beamRoot.set) { const pl = sheetPlace('magicBeam', 0, false); lx += (C.beamRoot.x * pl.s + pl.ox - lx) * C.beamBlend; ly += (C.beamRoot.y * pl.s + pl.oy - ly) * C.beamBlend; }
   if (capeProf.on && capeProf.data) { lx += capeProf.data.shift.x; ly += capeProf.data.shift.y; }   // THE SHEET'S PINS MOVE EVERY POSE'S ROOT TOGETHER
   return { x: px + lx * C.dirSmooth * sx, y: py + ly * sy };
 }
@@ -2382,6 +2570,7 @@ function capePins(px, py) {   // WORLD POSITIONS OF THE CAPE'S TWO PINS: THE ROO
   pinNow.span = Q.run.span; pinNow.ang = Q.run.ang;   // run IS THE BASE; IDLE, CAST AND JUMP BLEND IN WITH THE SAME BLENDS AS THEIR ROOTS (clothRoot)
   if (C.idleBlend > 0.001) pinMix(Q.idle, C.idleBlend);
   if (C.attackBlend > 0.001) pinMix(Q.attack, C.attackBlend);
+  if (C.beamBlend > 0.001) pinMix(Q.attack, C.beamBlend);   // THE BEAM USES THE CAST's PIN LAYOUT
   if (C.jumpBlend > 0.001 && C.jumpPin.set) pinMix(C.jumpPin, C.jumpBlend);
   const rad = pinNow.ang * Math.PI / 180, hx = Math.cos(rad) * pinNow.span / 2, hy = Math.sin(rad) * pinNow.span / 2;
   return [{ x: r.x - hx * dir * sx, y: r.y - hy * sy }, { x: r.x + hx * dir * sx, y: r.y + hy * sy }];
@@ -2396,7 +2585,7 @@ function resetCloth() {
   CapeSim.capeReset(cloth.sim, CAPE_CLOTH, pins, P.flip ? -1 : 1); cloth.need = false;
 }
 function clothEnv(dt) {   // THE SIM'S INPUTS FROM PLAY'S STATE. PLAY'S IDLE / CAST BLENDS (FLUTTER, BACK BIAS, GUSTS) GO IN AS ADDITIONS TO THE SIM'S OWN FORCES, SO WITH NO BLEND THE SIM RUNS EXACTLY AS IN CAPE LAB
-  const C = CAPE_CLOTH, I = IDLE_CAPE, A = ATTACK_CAPE, B = cape.idleBlend, Ab = cape.attackBlend, S = cloth.sim;
+  const C = CAPE_CLOTH, I = IDLE_CAPE, A = ATTACK_CAPE, B = cape.idleBlend, Ab = Math.max(cape.attackBlend, cape.beamBlend), S = cloth.sim;
   const pins = capePins(P.x, P.y), speed01 = Math.min(1, Math.abs(cape.hVel) / C.vRef);
   const gust = 0.5 + 0.5 * Math.sin(S.t * I.gustHz * Math.PI * 2) * (0.6 + 0.4 * Math.sin(S.t * 0.7 + 1));   // IDLE GUST: TWO SLOW SINES, SO THE PEAKS ARE IRREGULAR
   let gustEnv = 0;   // CAST GUST: SWELLS FAST, PEAKS ~1/4 IN, EASES OFF
@@ -2523,6 +2712,7 @@ function collectLights(px, py, cx) {   // { x, y, r, color } IN WORLD PX
   const L = [{ x: px, y: py - LIGHT.player.height, r: LIGHT.player.radius * (1 + 0.015 * Math.sin(clockT * 3)), color: LIGHT.player.color }];
   for (let i = 0; i < Math.min(2, spells.length); i++) L.push({ x: spells[i].x, y: spells[i].y, r: LIGHT.spell.radius * (1 + 0.06 * Math.sin(clockT * 40)), color: LIGHT.spell.color });
   L.push(...catLights());
+  L.push(...beamLights());
   for (const l of snailLights(cx)) if (L.length < LIGHT.max - 1) L.push(l);
   const near = lamps.filter(l => Math.abs(l.x - cx) < W / 2 + LAMP.radius).sort((a, b) => Math.abs(a.x - cx) - Math.abs(b.x - cx)).slice(0, LIGHT.max - L.length);
   for (const l of near) L.push({ x: l.x, y: l.y + flameLightOff, r: LAMP.radius * lampFlicker(l), color: l.color });
@@ -2749,10 +2939,11 @@ function drawHud() {
     'critters (N): ' + (crittersOn ? critters.map(c => c.kind + ' ' + c.state + (c.dir > 0 ? ' >' : ' <') + ' x ' + c.x.toFixed(0)).join('   ') || 'none' : 'off'),
     'worm (K): ' + (worm.on ? worm.state + (worm.state === 'hidden' ? ' ' + Math.max(0, worm.t).toFixed(1) + 's' : (worm.state === 'tunnel' ? '   ridge x ' + worm.tx.toFixed(0) : '') + '   exit x ' + worm.x0.toFixed(0) + (worm.dir > 0 ? ' >' : ' <')) + '   particles ' + wormParts.length : 'off') + '   J = tunnel under Nova, come up in front of her',
     'slash (F): ' + slashHud(),
+    'beam (Q): ' + beamHud(),
     'pet (C): ' + (pet.phase === 'none' ? (pet.msgT > 0 ? pet.msg : 'ready') : pet.phase + (pet.dbg ? '   reach ' + (pet.dbg.reach * 100).toFixed(0) + '%   shoulder ' + pet.dbg.r1.toFixed(1) + 'deg   elbow ' + pet.dbg.r2.toFixed(1) + 'deg' : '')),
     'time snail: ' + timeSnailHud(),
     'audio: ' + audioHud(),
-    'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   C head pats (hold)   J worm   R respawn   H hide UI   F1 hitboxes   M music   P blips   O platform art (v2 / v1 / bricks)',
+    'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   Q magic beam (hold = longer)   T beam cape none / verlet   C head pats (hold)   J worm   R respawn   H hide UI   F1 hitboxes   M music   P blips   O platform art (v2 / v1 / bricks)',
   ];
   lines.forEach((t, i) => { ctx.fillStyle = i === lines.length - 1 ? '#657383' : '#00ffff'; ctx.fillText(t, 20, 20 + i * 15); });
 }
@@ -2777,12 +2968,15 @@ function render(alpha) {
   drawSwordSpin(x, y);                                                    // z 9.8: DOUBLE SLASH SAW BLADE, BEHIND THE BODY
   drawPlayer(x, y);
   drawSlashFx(x, y);                                                      // z 10.5: IMPACT FLASH OVER THE CLIPPED TIP + SPARK STREAKS
+  drawBeam(x, y);                                                         // z 10.6: MAGIC BEAM (VECTOR) + IMPACT + SPARKS
+  drawBeamSpark(x, y);                                                    // z 10.7: spark.png OVER HER HANDS, RIGHT BEFORE THE BEAM
   drawOneShots(true);                                                     // z 11: THE SPAWN BEAM
   drawSwooshes();                                                         // z 11: IN FRONT
   if (showHitboxes) {
     ctx.lineWidth = 1; ctx.strokeStyle = '#ff69b4'; solids.forEach(s => ctx.strokeRect(s.x + .5, s.y + .5, s.w, s.h));
     ctx.strokeStyle = '#58e84c'; oneWays.forEach(o => ctx.strokeRect(o.x + .5, o.y + .5, o.w, o.h));
     ctx.strokeStyle = '#00ffff'; ctx.strokeRect(x - HIT_W / 2 + .5, y - HIT_H + .5, HIT_W, HIT_H);
+    if (beam.ray) { const r = beam.ray; ctx.strokeStyle = '#fecd39'; ctx.strokeRect(Math.min(r.x0, r.x1) + .5, r.y - r.h / 2 + .5, Math.abs(r.x1 - r.x0), r.h); }   // BEAM HITBOX
     const bc = capeColliders(); if (bc) { ctx.strokeStyle = '#dc4ce8'; for (const c of bc) { ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.stroke(); } }   // CAPE BODY CIRCLES
   }
   ctx.restore(); drawLighting(x, y, cam.x + shake.x, cam.y + shake.y);
@@ -2943,7 +3137,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
