@@ -95,7 +95,7 @@ const PLAYER_SHEETS = {
   kick:       { src: 'kick.png',       frames: 6 },
   airKick:    { src: 'airKick.png',    frames: 8 },
   doubleSlash:{ src: 'doubleSlash.png', frames: 20, cols: 4 },   // 4 x 5 GRID. 1-8 SLASH 1, 9 TRANSITION, 10-20 SLASH 2 + BACK TO IDLE
-  magicBeam:  { src: 'magicBeam.png',  frames: 6 },   // MAGIC BEAM (Q): 1-2 SMEARS, 3 CHARGE, 4 SMEAR, 5 FIRING (HELD), 6 SMEAR BACK. NO CAPE IN THE ART (SEE MAGIC_BEAM.cape)
+  magicBeam:  { src: 'magicBeam.png',  frames: 7 },   // MAGIC BEAM (Q): 1-3 SMEARS, 4 CHARGE, 5 SMEAR, 6 FIRING (HELD), 7 SMEAR BACK. CAPE BAKED INTO ALL BUT 6 (6 GETS THE VERLET CAPE, MAGIC_BEAM.cape)
 };
 const RUN ={ from: 0, to: 7 };
 const JUMP_FRAME = { start: 0, rise: 1, flipIn: 2, flip: 3, flipOut: 4, fall: 5, land: 6 };
@@ -172,34 +172,39 @@ const DOUBLE_SLASH = {
   ],
 };
 /* ---------- MAGIC BEAM (Q): magicBeam.png + spark.png + THE VECTOR BEAM FROM ASTRAL RELICISM (src/fx/beamFx.js) ----------
-   TIMELINE: FRAMES 1-2 (SMEARS, FAST) -> 3 CHARGE (HOLDS) -> 4 (SMEAR, FAST) -> 5 FIRING -> 6 (SMEAR BACK TO IDLE, FAST, THE BEAM FADES).
-   FRAME 5: spark.png PLAYS OVER HER HANDS THE MOMENT IT STARTS; THE BEAM LAUNCHES ON THE SPARK'S fireOn FRAME (THE BIG WHITE STAR), THEN FIRES FOR
+   TIMELINE: FRAMES 1-3 (SMEARS, FAST) -> 4 CHARGE (HOLDS) -> 5 (SMEAR, FAST) -> 6 FIRING -> 7 (SMEAR BACK TO IDLE, FAST, THE BEAM FADES).
+   FRAME 6: spark.png PLAYS OVER HER HANDS THE MOMENT IT STARTS; THE BEAM LAUNCHES ON THE SPARK'S fireOn FRAME (THE BIG WHITE STAR), THEN FIRES FOR
    fire.min SECONDS. KEEP HOLDING Q TO KEEP IT GOING, UP TO fire.max. GROUND ONLY, SHE STAYS PLANTED.
-   frames = ONE ROW PER SHEET FRAME (1-6): fps = HOW FAST IT FLASHES BY (1 / fps SECONDS). FRAME 5 HAS NO fps: IT LASTS AS LONG AS THE BEAM.
+   frames = ONE ROW PER SHEET FRAME (1-7): fps = HOW FAST IT FLASHES BY (1 / fps SECONDS). FRAME 6 (fireFrame, 0-BASED 5) HAS NO fps: IT LASTS AS LONG AS THE BEAM.
    ART PX = PX INSIDE THE 400 PX CELL, FACING RIGHT (MIRRORED WITH FACING).
-   origin = WHERE THE BEAM LEAVES HER HANDS. spark.offset = WHERE THE SPARK CELL SITS OVER THE FRAME 5 CELL (MEASURED FROM beam_01.png: 4 FORWARD, 19 DOWN).
+   origin = WHERE THE BEAM LEAVES HER HANDS. spark.offset = WHERE THE SPARK CELL SITS OVER THE FIRING CELL (MEASURED FROM beam_01.png: 4 FORWARD, 19 DOWN).
    beam = THE SAME NUMBERS AS ASTRAL RELICISM's nova.json fx.beam (WORLD PX). STOPS AT WALLS / GROUND (AND PLATFORM SLABS WHEN stopOnPlatforms).
-   cape: 'none' = NO CAPE AT ALL WHILE SHE CASTS (THE ART HAS NONE: TO JUDGE IT BARE), 'verlet' = THE VERLET CAPE, PINNED AT capeRoots (ART PX FROM HER FEET, LIKE IDLE_CAPE.root). T SWAPS THEM. */
+   CAPE: BAKED INTO EVERY FRAME EXCEPT THE FIRING FRAME. ON THE FIRING FRAME cape 'verlet' = THE VERLET CAPE PINNED AT capeRoot (ART PX FROM HER FEET, LIKE IDLE_CAPE.root)
+   AND BLOWN BACK BY THE BEAM (capeBlow), 'none' = NO CAPE ON THAT FRAME. T SWAPS THEM.
+   capeBlow: wind = A HEADWIND IN px/s (THE SIM TREATS IT LIKE RUNNING THAT FAST: IT STREAMS BACK AND GRAVITY EASES OFF), backBias = EXTRA PUSH BEHIND HER (GROWS TOWARD THE HEM),
+   flutter = TURBULENCE AT THE HEM, gravity = GRAVITY MULTIPLIER (LOWER = FLOATS MORE LEVEL), startDeg = HOW FAR BACK IT IS ALREADY SWEPT WHEN FRAME 6 APPEARS (0 = HANGING, 90 = LEVEL). */
 const MAGIC_BEAM = {
   enabled: true, groundOnly: true,
   frames: [
     /* 1 */ { fps: 30 },
     /* 2 */ { fps: 30 },
-    /* 3 */ { fps: 5 },     // CHARGE: 0.2 s
-    /* 4 */ { fps: 30 },
-    /* 5 */ {},             // FIRING: SPARK, THEN THE BEAM (fire.min .. fire.max)
-    /* 6 */ { fps: 24 },
+    /* 3 */ { fps: 30 },
+    /* 4 */ { fps: 5 },     // CHARGE: 0.2 s
+    /* 5 */ { fps: 30 },
+    /* 6 */ {},             // FIRING: SPARK, THEN THE BEAM (fire.min .. fire.max)
+    /* 7 */ { fps: 24 },
   ],
-  fireFrame: 4, fire: { min: 0.55, max: 2.5 },
+  fireFrame: 5, fire: { min: 0.55, max: 2.5 },
   origin: [286, 224],
   spark: { src: 'assets/images/vfx/spark.png', frames: 10, fps: 45, offset: [4, 19], fireOn: 6, scale: 1, alpha: 1 },
   beam: { width: 26, h: 44, maxLen: 1400, growMs: 90, fadeMs: 180, sparksPerSec: 160, stopOnPlatforms: true,
     colors: { dark: '#450080', mid: '#830cde', bright: '#dc4ce8', accent: '#00ffff', core: '#ffffff' } },
   launch: { shake: [0.12, 5], stop: 0.05 }, hum: { shake: 1.5 },   // ONE KICK WHEN IT LAUNCHES, THEN A SMALL CONSTANT SHAKE WHILE IT FIRES (px, 0 = OFF)
   light: { color: '#dc4ce8', radius: 300, impactRadius: 380 },
-  cape: 'none',
-  capeRoots: [[-25, -180], [-65, -170], [-105, -175], [-65, -160], [-20, -150], [-25, -175]],   // PER FRAME 1-6: THE BACK OF HER SHOULDERS (CHECKED HEADLESS ON FRAME 5)
-  capeEase: 25,
+  cape: 'verlet',
+  capeRoot: [-20, -150],   // THE BACK OF HER SHOULDERS ON THE FIRING FRAME
+  capePin: { span: 44, angle: 95 },   // PIN LAYOUT (SEE CAPE_PIN_POSES): STACKED, SO THE CLOTH SHOWS ITS WIDTH WHEN IT STREAMS LEVEL (SIDE BY SIDE = A THIN STREAK)
+  capeBlow: { wind: 1100, backBias: 900, flutter: 420, gravity: 0.5, startDeg: 70 },
 };
 const HIT_W = 35, HIT_H = 148;            // HITBOX IN WORLD PX, CENTRED ON THE FEET. SEPARATE FROM THE ART: JUST UNDER 4 TILES (160), SO SHE CLEARS 4-TILE CORRIDORS
 const ONE_WAY_TOLERANCE = 4;
@@ -969,7 +974,7 @@ function beamLights() {
 }
 function beamHud() {
   const B = MAGIC_BEAM; if (!B.enabled) return 'off';
-  const cape = '   cape (T): ' + B.cape;
+  const cape = '   frame 6 cape (T): ' + B.cape;
   if (!beam.on) return 'ready' + cape;
   return 'frame ' + (beam.i + 1) + (beam.sparkT >= 0 ? '   spark ' + (Math.floor(beam.sparkT * B.spark.fps) + 1) : '') + (beamFiring() ? '   FIRING ' + beam.fireT.toFixed(2) + 's' + (beam.ray && beam.ray.blocked ? '   HIT' : '') : '') + cape;
 }
@@ -2533,10 +2538,8 @@ function updateCape(dt) {
   C.hVel += (hv - C.hVel) * Math.min(1, dt * 14); C.speed = Math.abs(C.hVel) / PHYS.move; C.dirSmooth += (dir - C.dirSmooth) * Math.min(1, dt * 18);
   C.idleBlend += ((IDLE_CAPE.enabled && (currentAnim === 'idle' || currentAnim === 'summon') ? 1 : 0) - C.idleBlend) * Math.min(1, dt * IDLE_CAPE.blendRate);
   C.attackBlend += ((ATTACK_CAPE.enabled && currentAnim === 'attack' ? 1 : 0) - C.attackBlend) * Math.min(1, dt * ATTACK_CAPE.blendRate);
-  const bv = currentAnim === 'magicBeam' && MAGIC_BEAM.cape === 'verlet';   // MAGIC BEAM WITH THE VERLET CAPE: THE COLLAR FOLLOWS capeRoots FRAME BY FRAME
-  C.beamBlend += ((bv ? 1 : 0) - C.beamBlend) * Math.min(1, dt * ATTACK_CAPE.blendRate);
-  if (bv) { const rt = MAGIC_BEAM.capeRoots[P.frame] || MAGIC_BEAM.capeRoots[0], e = Math.min(1, dt * MAGIC_BEAM.capeEase); if (!C.beamRoot.set) { C.beamRoot.x = rt[0]; C.beamRoot.y = rt[1]; C.beamRoot.set = true; } else { C.beamRoot.x += (rt[0] - C.beamRoot.x) * e; C.beamRoot.y += (rt[1] - C.beamRoot.y) * e; } }
-  else if (C.beamBlend < 0.001) C.beamRoot.set = false;
+  C.beamBlend = beamCapeOn() ? 1 : 0;   // MAGIC BEAM FIRING FRAME: THE COLLAR SNAPS TO capeRoot (THE CLOTH ONLY EXISTS ON THAT FRAME, SO NO EASING IN)
+  if (C.beamBlend) { C.beamRoot.x = MAGIC_BEAM.capeRoot[0]; C.beamRoot.y = MAGIC_BEAM.capeRoot[1]; C.beamRoot.set = true; } else C.beamRoot.set = false;
   const jr = JUMP_CAPE.roots[currentAnim]; C.jumpBlend += ((jr ? 1 : 0) - C.jumpBlend) * Math.min(1, dt * JUMP_CAPE.blendRate);
   if (jr) {
     const pl = sheetPlace('jump', P.frame, false), tx = jr.x * pl.s + pl.ox, ty = jr.y * pl.s + pl.oy;
@@ -2550,7 +2553,8 @@ function updateCape(dt) {
   C.wave += dt * (CAPE_SPRING.freqMin + (CAPE_SPRING.freqMax - CAPE_SPRING.freqMin) * Math.min(1, C.speed)) * Math.PI * 2;
   C.cloakT += dt; while (C.cloakT >= 1 / CLOAK.fps) { C.cloakT -= 1 / CLOAK.fps; C.cloakFrame = (C.cloakFrame + 1) % CLOAK.frames; }
 }
-function clothActive() { if (currentAnim === 'magicBeam') return MAGIC_BEAM.cape === 'verlet'; return cape.mode === 2 || (IDLE_CAPE.enabled && (currentAnim === 'idle' || currentAnim === 'summon')) || (ATTACK_CAPE.enabled && currentAnim === 'attack') || !!JUMP_CAPE.roots[currentAnim]; }
+function beamCapeOn() { return currentAnim === 'magicBeam' && MAGIC_BEAM.cape === 'verlet' && P.frame === MAGIC_BEAM.fireFrame; }   // THE OTHER BEAM FRAMES HAVE THE CAPE BAKED IN
+function clothActive() { if (currentAnim === 'magicBeam') return beamCapeOn(); return cape.mode === 2 || (IDLE_CAPE.enabled && (currentAnim === 'idle' || currentAnim === 'summon')) || (ATTACK_CAPE.enabled && currentAnim === 'attack') || !!JUMP_CAPE.roots[currentAnim]; }
 function clothRoot(px, py) {   // WORLD POSITION OF THE COLLAR PIN (px, py = WHERE TO MEASURE FROM: THE SIM POSITION OR THE INTERPOLATED ONE)
   const pose = CLOAK_POSE[currentAnim] || CLOAK_POSE.run, sx = SCALE * squash.x, sy = SCALE * squash.y, C = cape;
   let lx = pose.x + CAPE_ROOT_OFFSET.x, ly = pose.y + CAPE_ROOT_OFFSET.y - visualLift;
@@ -2564,13 +2568,14 @@ function clothRoot(px, py) {   // WORLD POSITION OF THE COLLAR PIN (px, py = WHE
   if (capeProf.on && capeProf.data) { lx += capeProf.data.shift.x; ly += capeProf.data.shift.y; }   // THE SHEET'S PINS MOVE EVERY POSE'S ROOT TOGETHER
   return { x: px + lx * C.dirSmooth * sx, y: py + ly * sy };
 }
+const beamPin = { span: 44, ang: 95 };
 function pinMix(to, t) { pinNow.span += (to.span - pinNow.span) * t; pinNow.ang += angDiff(pinNow.ang, to.ang) * t; }
 function capePins(px, py) {   // WORLD POSITIONS OF THE CAPE'S TWO PINS: THE ROOT (clothRoot) +- HALF THE POSE'S span ALONG ITS angle, MIRRORED WITH FACING AND SQUASHED WITH THE BODY
   const r = clothRoot(px, py), sx = SCALE * squash.x, sy = SCALE * squash.y, dir = cape.dirSmooth, C = cape, Q = capePinCache;
   pinNow.span = Q.run.span; pinNow.ang = Q.run.ang;   // run IS THE BASE; IDLE, CAST AND JUMP BLEND IN WITH THE SAME BLENDS AS THEIR ROOTS (clothRoot)
   if (C.idleBlend > 0.001) pinMix(Q.idle, C.idleBlend);
   if (C.attackBlend > 0.001) pinMix(Q.attack, C.attackBlend);
-  if (C.beamBlend > 0.001) pinMix(Q.attack, C.beamBlend);   // THE BEAM USES THE CAST's PIN LAYOUT
+  if (C.beamBlend > 0.001) { const bp = MAGIC_BEAM.capePin; beamPin.span = bp.span; beamPin.ang = bp.angle; pinMix(beamPin, C.beamBlend); }   // MAGIC BEAM: ITS OWN PIN LAYOUT
   if (C.jumpBlend > 0.001 && C.jumpPin.set) pinMix(C.jumpPin, C.jumpBlend);
   const rad = pinNow.ang * Math.PI / 180, hx = Math.cos(rad) * pinNow.span / 2, hy = Math.sin(rad) * pinNow.span / 2;
   return [{ x: r.x - hx * dir * sx, y: r.y - hy * sy }, { x: r.x + hx * dir * sx, y: r.y + hy * sy }];
@@ -2582,10 +2587,11 @@ function capeWidths(pins) {   // WIDTH OF THE CLOTH ALONG ITS LENGTH: THE DISTAN
 }
 function resetCloth() {
   const pins = capePins(P.x, P.y); cloth.sim = { t: cloth.sim.t || 0, acc: 0 }; cloth.vy = 0;
-  CapeSim.capeReset(cloth.sim, CAPE_CLOTH, pins, P.flip ? -1 : 1); cloth.need = false;
+  const blow = beamCapeOn() ? Object.assign({}, CAPE_CLOTH, { hangDeg: MAGIC_BEAM.capeBlow.startDeg }) : CAPE_CLOTH;   // BEAM: START ALREADY SWEPT BACK, NOT HANGING
+  CapeSim.capeReset(cloth.sim, blow, pins, P.flip ? -1 : 1); cloth.need = false;
 }
 function clothEnv(dt) {   // THE SIM'S INPUTS FROM PLAY'S STATE. PLAY'S IDLE / CAST BLENDS (FLUTTER, BACK BIAS, GUSTS) GO IN AS ADDITIONS TO THE SIM'S OWN FORCES, SO WITH NO BLEND THE SIM RUNS EXACTLY AS IN CAPE LAB
-  const C = CAPE_CLOTH, I = IDLE_CAPE, A = ATTACK_CAPE, B = cape.idleBlend, Ab = Math.max(cape.attackBlend, cape.beamBlend), S = cloth.sim;
+  const C = CAPE_CLOTH, I = IDLE_CAPE, A = ATTACK_CAPE, B = cape.idleBlend, Ab = cape.attackBlend, Bb = cape.beamBlend, BW = MAGIC_BEAM.capeBlow, S = cloth.sim;
   const pins = capePins(P.x, P.y), speed01 = Math.min(1, Math.abs(cape.hVel) / C.vRef);
   const gust = 0.5 + 0.5 * Math.sin(S.t * I.gustHz * Math.PI * 2) * (0.6 + 0.4 * Math.sin(S.t * 0.7 + 1));   // IDLE GUST: TWO SLOW SINES, SO THE PEAKS ARE IRREGULAR
   let gustEnv = 0;   // CAST GUST: SWELLS FAST, PEAKS ~1/4 IN, EASES OFF
@@ -2594,8 +2600,9 @@ function clothEnv(dt) {   // THE SIM'S INPUTS FROM PLAY'S STATE. PLAY'S IDLE / C
   let fl = flBase + (I.flutter - flBase) * B, bias = biasBase + (I.backBias + gust * I.gust - biasBase) * B;
   fl += (A.flutter - fl) * Ab; bias += (A.backBias - bias) * Ab; bias += A.gust * gustEnv;
   const lift = 1 - C.lift * speed01, body = capeColliders();
-  return { pins, widths: capeWidths(pins), facing: P.flip ? -1 : 1, vel: { x: cape.hVel, y: cloth.vy }, colliders: body || [], floorAt: (x, y) => Math.min(floorBelow(x, y), FLOOR_MAX),
-    gravMul: Math.max(0, (lift - A.gustLift * gustEnv) / Math.max(0.05, lift)), biasAdd: bias - biasBase, flutterAdd: fl - flBase,
+  if (Bb) { fl += BW.flutter * Bb; bias += BW.backBias * Bb; }   // MAGIC BEAM: BLOWN BACK (THE HEADWIND GOES IN AS vel BELOW)
+  return { pins, widths: capeWidths(pins), facing: P.flip ? -1 : 1, vel: { x: cape.hVel + (P.flip ? -1 : 1) * BW.wind * Bb, y: cloth.vy }, colliders: body || [], floorAt: (x, y) => Math.min(floorBelow(x, y), FLOOR_MAX),
+    gravMul: Math.max(0, (lift - A.gustLift * gustEnv) / Math.max(0.05, lift)) * (Bb ? BW.gravity : 1), biasAdd: bias - biasBase, flutterAdd: fl - flBase,
     keepBehind: B > 0.02 && body ? cape.dirSmooth : 0 };   // RUN -> IDLE: THE CHAIN SWINGS IN FRONT OF THE TORSO AND HOOKS ON THE CIRCLES, SO IT NEVER GETS AHEAD OF THE COLLAR WHILE IDLE IS ACTIVE
 }
 function stepCloth(dt) {
@@ -2943,7 +2950,7 @@ function drawHud() {
     'pet (C): ' + (pet.phase === 'none' ? (pet.msgT > 0 ? pet.msg : 'ready') : pet.phase + (pet.dbg ? '   reach ' + (pet.dbg.reach * 100).toFixed(0) + '%   shoulder ' + pet.dbg.r1.toFixed(1) + 'deg   elbow ' + pet.dbg.r2.toFixed(1) + 'deg' : '')),
     'time snail: ' + timeSnailHud(),
     'audio: ' + audioHud(),
-    'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   Q magic beam (hold = longer)   T beam cape none / verlet   C head pats (hold)   J worm   R respawn   H hide UI   F1 hitboxes   M music   P blips   O platform art (v2 / v1 / bricks)',
+    'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   Q magic beam (hold = longer)   T beam frame 6 cape verlet / none   C head pats (hold)   J worm   R respawn   H hide UI   F1 hitboxes   M music   P blips   O platform art (v2 / v1 / bricks)',
   ];
   lines.forEach((t, i) => { ctx.fillStyle = i === lines.length - 1 ? '#657383' : '#00ffff'; ctx.fillText(t, 20, 20 + i * 15); });
 }
