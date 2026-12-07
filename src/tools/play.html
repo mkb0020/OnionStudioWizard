@@ -1080,9 +1080,17 @@ const CRITTER_KINDS = {
     // ALL THREE SHEETS: 600 PX CELLS, FACING RIGHT, FEET ON THE CELL BOTTOM, ART ~420 PX TALL. HIS HEAD SITS AT THE SAME x IN IDLE + WALK, SO ONE anchorX (NO HOP)
     idle: { src: 'ogre_idle.png', frames: 6, fps: 6 },
     // stepPx 20: THE PLANTED FOOT SLIDES ~20 ART PX PER WALK FRAME -> 20 x 1.2 x 0.5 x 8 = ~96 WORLD PX / S. A HEAVY PLOD
-    walk: { src: 'ogre_walk_cycle.png', frames: 8, fps: 8 },
+    // STOMP (HEAVY WALK, ALL CODE, THE SHEET IS UNTOUCHED): contacts = WALK FRAMES WHERE A FOOT LANDS (EVENLY SPACED). ON EACH ONE:
+    //   squash = HE SINKS A HAIR AND SPREADS (SCALED FROM THE FEET, SO THEY NEVER LEAVE THE FLOOR), RECOVERING OVER THE STEP
+    //   rise   = HOW MUCH HE STRETCHES UP MID-STEP (THE BOB). BOTH ARE FRACTIONS OF HIS HEIGHT: 0.012 ~ 3 WORLD PX
+    //   lurch  = SPEED SWING: SLOWER AS THE FOOT LANDS, FASTER MID-STEP (SAME AVERAGE SPEED). 0 = STEADY. TOO HIGH = THE PLANTED FOOT SKATES
+    //   shake  = [SECONDS, STRENGTH] CAMERA THUD, FADING OUT TO NOTHING AT shakeRange FROM NOVA. dust = PUFFS AT THE LANDING FOOT (footX, ART PX)
+    walk: { src: 'ogre_walk_cycle.png', frames: 8, fps: 8,
+      stomp: { contacts: [1, 5], squash: 0.025, rise: 0.012, lurch: 0.2, shake: [0.09, 1.6], shakeRange: 600, dust: 3, footX: 380 } },
     // SMASH: PLAYS ONCE, THEN BACK TO IDLE (FRAME 0 + 6 MATCH THE IDLE POSE). impactFrame 3 = FIST HITS THE FLOOR -> CAMERA THUMP IF NOVA IS WITHIN shakeRange
-    smash: { src: 'ogre_smash.png', frames: 7, fps: 10, once: true, impactFrame: 3, shake: [0.22, 7], shakeRange: 700 },
+    // rubble = ROCKS + DUST KICKED UP WHERE THE FIST LANDS (x = ART PX IN THE CELL), USING THE WORM'S ROCK / SMOKE SHEETS. power 1 = A WORM BREACH
+    smash: { src: 'ogre_smash.png', frames: 7, fps: 10, once: true, impactFrame: 3, shake: [0.22, 7], shakeRange: 700,
+      rubble: { x: 420, rocks: 14, smoke: 6, power: 0.75 } },
     frame: 600, scale: 1.2, anchorX: 285, stepPx: 20, hitW: 160, hitH: 240, stepUp: 14,   // scale 1.2 = ~250 PX TALL ON SCREEN (~6 TILES). TUNE TO TASTE
     idleTime: [1.5, 3.5], walkTime: [2, 4.5], turnChance: 0.4, pauseAfterTurn: [0.8, 1.6], leash: 550,
     smashChance: 0.35,   // CHANCE THAT AN IDLE ENDS IN A SMASH INSTEAD OF A WALK. Y = MAKE THE NEAREST OGRE SMASH NOW
@@ -1104,7 +1112,7 @@ function critBlocked(x, y, K) {   // A SOLID STANDS IN FRONT OF THE BODY (TALLER
   return false;
 }
 function spawnCritters() {
-  resetPet(); critters.length = 0;
+  resetPet(); critters.length = 0; critterParts.length = 0;
   const list = MAP.on ? CRITTER_SPAWNS.map.map(d => ({ kind: d.kind, x: SPAWN.x + d.cells * MAP.cell })) : CRITTER_SPAWNS.test;
   for (const d of list) {
     const K = CRITTER_KINDS[d.kind]; if (!K) continue;
@@ -1125,8 +1133,9 @@ function stepCritter(c, dt) {
     if (K.walk && c.state !== 'smash') c.animT = 0;
   }
   if (c.state === 'smash') stepCritterSmash(c, K);
+  if (c.state === 'walk' && c.vy === 0 && K.walk.stomp) stepStomp(c, K);
   if (c.state === 'walk' && c.vy === 0) {
-    const nx = c.x + c.dir * critSpeed(K) * dt, front = nx + c.dir * K.hitW / 2, g = critGround(front, c.y, K.stepUp);
+    const nx = c.x + c.dir * critSpeed(K) * dt * stompLurch(c, K), front = nx + c.dir * K.hitW / 2, g = critGround(front, c.y, K.stepUp);
     if (front < LEVEL_MIN_X + 4 || front > LEVEL_MAX_X - 4 || critBlocked(front, c.y, K) || g - c.y > K.stepUp) {
       c.dir = -c.dir; c.state = 'idle'; c.t = critRand(K.pauseAfterTurn); c.animT = 0;   // TURN AROUND, LOOK AROUND, CARRY ON
     } else c.x = nx;
@@ -1141,21 +1150,57 @@ function startCritterSmash(c) {   // ONE-SHOT ATTACK ANIM (LOOKS ONLY): RUNS ITS
 }
 function stepCritterSmash(c, K) {   // CALLED FROM stepCritter WHILE state === 'smash'
   const A = K.smash, f = Math.floor(c.animT * A.fps);
-  if (!c.impact && f >= A.impactFrame) { c.impact = true; if (A.shake && Math.abs(P.x - c.x) < A.shakeRange) shakeCamera(A.shake[0], A.shake[1]); }
+  if (!c.impact && f >= A.impactFrame) {
+    c.impact = true; if (A.shake && Math.abs(P.x - c.x) < A.shakeRange) shakeCamera(A.shake[0], A.shake[1]);
+    if (A.rubble) { const R = A.rubble; critterBurst(c.x + c.dir * (R.x - (A.anchorX ?? K.anchorX)) * SCALE * K.scale, c.y, R, c.dir); }
+  }
+}
+/* ---------- HEAVY WALK (STOMP) + SMASH RUBBLE ----------
+   ALL DRIVEN BY walk.stomp / smash.rubble IN CRITTER_KINDS, SO ANY CRITTER CAN GET THEM. stompPhase = 0 AS A FOOT LANDS -> 1 JUST BEFORE THE NEXT ONE. */
+const critterParts = [];   // ROCKS + DUST FROM CRITTERS. SAME FORMAT (AND ART) AS wormParts, SO IT WORKS EVEN WITH THE WORM OFF
+function stompPhase(c, K) {
+  const S = K.walk.stomp, len = K.walk.frames / S.contacts.length, u = c.animT * K.walk.fps - S.contacts[0];
+  return { p: ((u % len) + len) % len / len, step: Math.floor(u / len) };
+}
+function stompLurch(c, K) { const S = K.walk.stomp; return S && S.lurch ? 1 - S.lurch * Math.cos(stompPhase(c, K).p * Math.PI * 2) : 1; }
+function stepStomp(c, K) {   // FIRES ONCE PER FOOTFALL: CAMERA THUD (FADING WITH DISTANCE) + DUST AT THE LANDING FOOT
+  const S = K.walk.stomp, { step } = stompPhase(c, K);
+  if (c.stepIdx === undefined || step < c.stepIdx) { c.stepIdx = step; return; }   // JUST STARTED WALKING: NO THUD UNTIL A FOOT ACTUALLY LANDS
+  if (step === c.stepIdx) return;
+  c.stepIdx = step;
+  const d = Math.abs(P.x - c.x), k = 1 - d / S.shakeRange;
+  if (S.shake && k > 0 && (shake.t <= 0 || shake.str < S.shake[1] * k)) shakeCamera(S.shake[0], S.shake[1] * k);   // NEVER CUTS SHORT A BIGGER SHAKE (THE SMASH)
+  const fx = c.x + c.dir * (S.footX - (K.walk.anchorX ?? K.anchorX)) * SCALE * K.scale;
+  for (let i = 0; i < (S.dust || 0); i++) wormSmoke(fx + (Math.random() - 0.5) * 30, c.y - 3, (Math.random() - 0.5) * 70 - c.dir * 15, -wRand([8, 30]), 0.35, critterParts);
+}
+function stompScale(c, K, st) {   // -> [sx, sy] FOR drawCritters: SQUASH ON LANDING, A LITTLE STRETCH UP MID-STEP
+  const S = st === 'walk' && K.walk && K.walk.stomp; if (!S || c.vy !== 0) return [1, 1];
+  const { p } = stompPhase(c, K), sq = S.squash * Math.pow(1 - Math.min(1, p * 2.5), 2), up = S.rise * Math.pow(Math.sin(Math.PI * p), 2);
+  const sy = 1 + up - sq; return [1 + (1 - sy) * 0.6, sy];   // WIDER WHEN SHORTER (KEEPS HIS BULK)
+}
+function critterBurst(x, y, R, dir) {   // SMASH: ROCKS THROWN UP + A LITTLE DUST, LIKE A SMALL WORM BREACH
+  const F = WORM_FX, pw = R.power || 1;
+  for (let i = 0; i < R.rocks && critterParts.length < F.max; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.5 + dir * 0.3, v = wRand([300, 800]) * Math.sqrt(pw);
+    critterParts.push({ k: 'rock', f: Math.floor(Math.random() * F.rockGrid * F.rockGrid), x: x + (Math.random() - 0.5) * 50, y: y - 4, vx: Math.cos(a) * v * 0.55, vy: Math.sin(a) * v,
+      rot: Math.random() * 6.28, spin: (Math.random() - 0.5) * 14, s: wRand(F.rockScale) * 0.8, age: 0, life: wRand(F.rockLife), floor: y, front: Math.random() < F.frontChance });
+  }
+  for (let i = 0; i < (R.smoke || 0); i++) wormSmoke(x + (Math.random() - 0.5) * 70, y - 6, (Math.random() - 0.5) * 140 + dir * 30, -wRand([20, 110]) * pw, 0.8, critterParts);
 }
 function smashNearest() {   // Y: THE NEAREST CRITTER THAT HAS A SMASH SHEET SMASHES NOW
   let best = null, bd = Infinity;
   for (const c of critters) { const K = CRITTER_KINDS[c.kind]; if (!K.smash || !IMG['critter_' + c.kind + '_smash'] || c.state === 'smash' || c.vy !== 0) continue; const d = Math.abs(c.x - P.x); if (d < bd) { bd = d; best = c; } }
   if (best) { best.dir = P.x >= best.x ? 1 : -1; startCritterSmash(best); }   // TURNS TO FACE NOVA FIRST
 }
-function stepCritters(dt) { if (crittersOn) for (const c of critters) { stepCritter(c, dt); if (CRITTER_KINDS[c.kind].timeSnail) stepSnailSim(c, CRITTER_KINDS[c.kind], dt); } }
+function stepCritters(dt) { stepWormParts(dt, critterParts); if (crittersOn) for (const c of critters) { stepCritter(c, dt); if (CRITTER_KINDS[c.kind].timeSnail) stepSnailSim(c, CRITTER_KINDS[c.kind], dt); } }
 function drawCritters(alpha) {
   if (!crittersOn) return;
   for (const c of critters) {
     const st = c.state === 'come' ? 'walk' : c.state, K = CRITTER_KINDS[c.kind], A = K[st], im = IMG['critter_' + c.kind + '_' + st]; if (!im) continue;
     const x = c.px + (c.x - c.px) * alpha, y = c.py + (c.y - c.py) * alpha, cw = im.naturalWidth / A.frames, ch = im.naturalHeight;
     const f = A.once ? Math.min(A.frames - 1, Math.floor(c.animT * A.fps)) : Math.floor(c.animT * A.fps) % A.frames, s = SCALE * K.scale * (K.frame / ch), footY = (A.footY ?? K.footY ?? K.frame) * ch / K.frame, ax = A.anchorX ?? K.anchorX;
-    ctx.save(); ctx.translate(x, y); ctx.scale(c.dir * s, s); ctx.drawImage(im, f * cw, 0, cw, ch, -ax * ch / K.frame, -footY, cw, ch);
+    const [ssx, ssy] = stompScale(c, K, st);   // HEAVY WALK: SCALED FROM THE FEET (THE ORIGIN), SO THEY STAY PLANTED
+    ctx.save(); ctx.translate(x, y); ctx.scale(c.dir * s * ssx, s * ssy); ctx.drawImage(im, f * cw, 0, cw, ch, -ax * ch / K.frame, -footY, cw, ch);
     if (K.timeSnail) drawSnailHands(c, f, ax * ch / K.frame, footY);   // CLOCK HANDS ON THE SHELL, IN THE SAME (FLIPPED) ART SPACE
     ctx.restore();
     if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }
@@ -1455,9 +1500,9 @@ function wormBurst(x, y, power, dir) {
   }
   for (let i = 0; i < Math.round(F.smoke * power) && wormParts.length < F.max; i++) wormSmoke(x + (Math.random() - 0.5) * 80, y - 6, (Math.random() - 0.5) * 160 + dir * 30, -wRand([30, 160]) * power, 1);
 }
-function wormSmoke(x, y, vx, vy, size) {
+function wormSmoke(x, y, vx, vy, size, list = wormParts) {
   const F = WORM_FX;
-  wormParts.push({ k: 'smoke', f: Math.floor(Math.random() * F.smokeGrid * F.smokeGrid), x, y, vx, vy, rot: Math.random() * 6.28, spin: (Math.random() - 0.5) * 1.5,
+  list.push({ k: 'smoke', f: Math.floor(Math.random() * F.smokeGrid * F.smokeGrid), x, y, vx, vy, rot: Math.random() * 6.28, spin: (Math.random() - 0.5) * 1.5,
     s: wRand(F.smokeScale) * size, age: 0, life: wRand(F.smokeLife), front: Math.random() < F.frontChance });
 }
 function wormGo(x, dir) {   // J: BREACH HERE, NOW (IGNORED WHILE HE IS ALREADY OUT)
@@ -1514,10 +1559,10 @@ function stepBreach(dt) {
     for (const o of wormHoles) if (o.closeT < 0) o.closeT = WORM_FX.hole.fade;
   }
 }
-function stepWormParts(dt) {
+function stepWormParts(dt, list = wormParts) {   // ALSO STEPS critterParts (OGRE RUBBLE / DUST)
   const F = WORM_FX;
-  for (let i = wormParts.length - 1; i >= 0; i--) {
-    const p = wormParts[i]; p.age += dt; if (p.age >= p.life) { wormParts.splice(i, 1); continue; }
+  for (let i = list.length - 1; i >= 0; i--) {
+    const p = list[i]; p.age += dt; if (p.age >= p.life) { list.splice(i, 1); continue; }
     p.rot += p.spin * dt;
     if (p.k === 'rock') {
       if (p.rest) continue;
@@ -1525,11 +1570,11 @@ function stepWormParts(dt) {
       if (p.y >= p.floor && p.vy > 0) { p.y = p.floor; p.vy *= -F.bounce; p.vx *= 0.55; p.spin *= 0.5; if (Math.abs(p.vy) < 70) { p.rest = true; p.spin = 0; } }
     } else { p.vx *= Math.pow(0.4, dt); p.vy *= Math.pow(0.55, dt); p.vy -= 18 * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
   }
-  for (let i = wormHoles.length - 1; i >= 0; i--) { const o = wormHoles[i]; o.age += dt; if (o.closeT >= 0 && (o.closeT -= dt) <= 0) wormHoles.splice(i, 1); }
+  if (list === wormParts) for (let i = wormHoles.length - 1; i >= 0; i--) { const o = wormHoles[i]; o.age += dt; if (o.closeT >= 0 && (o.closeT -= dt) <= 0) wormHoles.splice(i, 1); }
 }
-function drawWormParts(front) {
+function drawWormParts(front, list = wormParts) {
   const F = WORM_FX;
-  for (const p of wormParts) {
+  for (const p of list) {
     if (p.front !== front) continue;
     const t = p.age / p.life;
     if (p.k === 'rock') {
@@ -3009,7 +3054,9 @@ function render(alpha) {
   drawTorches(cam.x - W / 2, cam.x + W / 2);                              // z 3
   drawWorm(alpha);                                                        // z 4: THE WORM, ITS HOLES AND THE DEBRIS BEHIND HIM (CLIPPED AT THE FLOOR)
   drawTimeField(); drawSlime(false);                                      // z 4.8: TIME SNAIL RIPPLES + SLIME TRAILS, ON THE FLOOR BEHIND HIM
+  drawWormParts(false, critterParts);                                     // z 4.9: OGRE RUBBLE / DUST BEHIND HIM
   drawCritters(alpha);                                                    // z 5: WANDERING CRITTERS, BEHIND THE PLAYER AND HER FX
+  drawWormParts(true, critterParts);                                      // z 5.1: OGRE RUBBLE / DUST IN FRONT OF HIM
   drawWormFront();                                                        // z 5.5: ROCKS / SMOKE IN FRONT OF THE WORM
   drawParticles();                                                        // z 8
   drawGhosts();                                                           // z 9
