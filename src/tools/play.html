@@ -240,7 +240,11 @@ const TILE = 40;
 const GROUND_Y = 460, GROUND_W = 16000, GROUND_H = 2 * TILE, TILE_SEED = 1337;
 /* GROUND: ONE ROW OF BIG BRICKS 2 TILES TALL (MEGALITHIC) = THE TILE LAB BRICKS AT 2x. style 'image' = A REPEATING PNG INSTEAD
    (DRAWN GROUND_H TALL; MAKE ITS WIDTH A MULTIPLE OF 80 SO IT SITS ON THE TILE GRID). */
-const GROUND_ART = { style: 'bricks', bricks: [1, 2], image: 'assets/images/map/ground.png' };
+/* style 'blocks' (DEFAULT) = map/stoneBlocks.png: 2 x 4 CELLS, EACH A 2 x 1 TILE BLOCK. scale 2 = MEGALITHIC: EACH BLOCK DRAWN 4 TILES WIDE x 2 TILES TALL,
+   SO THE 2-TILE GROUND IS ONE ROW. scale 1 = 2 ROWS OF 2 x 1 BLOCKS, EVERY OTHER ROW SHIFTED BY offset (RUNNING BOND).
+   EACH BLOCK IS PICKED BY POSITION (SEEDED, SO THE GROUND LOOKS THE SAME EVERY TIME). FALLS BACK TO 'bricks' IF THE PNG IS MISSING. */
+const GROUND_ART = { style: 'blocks', bricks: [1, 2], image: 'assets/images/map/ground.png',
+  blocks: { src: 'assets/images/map/stoneBlocks.png', cols: 2, rows: 4, scale: 2, offset: TILE } };
 /* WALLS (CLING / WALL JUMP): column.png (7 FRAMES OF 50 PX: TOP, PLAIN, 4 RUNES, BASE), 1 TILE WIDE. x IN TILES, h IN TILES. */
 const COLUMN_SRC = 50, COLUMN_TOP = 0, COLUMN_PLAIN = 1, COLUMN_RUNES = [2, 3, 4, 5], COLUMN_BASE = 6;
 const COLUMN_SHAFT_INSET = 4, COLUMN_RUNE_CHANCE = 0.6, COLUMN_SEED = 4242;   // INSET = SOURCE PX OF ART EACH SIDE OF THE SOLID SHAFT
@@ -592,6 +596,7 @@ async function loadAssets() {
   IMG.bricks = await loadImg(PLATFORM.src);   // SLABS, COLUMNS + GROUND BRICKS (SAME SHEET AS TILE LAB)
   IMG.column = await loadImg('assets/images/map/column.png');   // CLIMBABLE WALLS
   if (GROUND_ART.style === 'image') IMG.ground = await loadImg(GROUND_ART.image);
+  if (GROUND_ART.style === 'blocks') try { IMG.groundBlocks = await loadImg(GROUND_ART.blocks.src); } catch (e) { console.warn('[play] no stone blocks, using the bricks (' + e.message + ')'); }
   IMG.backdrop = await loadImg(BACKDROP.bgSrc); IMG.parallaxCol = await loadImg(BACKDROP.colSrc);
   try { IMG.beamSpark = await loadImg(MAGIC_BEAM.spark.src); } catch (e) { console.warn('[play] no beam spark (' + e.message + ')'); }   // OPTIONAL: THE BEAM FIRES WITHOUT THE SPARK
   try { IMG.swordSpin = await loadImg(DOUBLE_SLASH.spinSrc); } catch (e) { console.warn('[play] no sword spin (' + e.message + ')'); }   // OPTIONAL: THE COMBO PLAYS WITHOUT THE SAW BLADE
@@ -2856,6 +2861,20 @@ function drawGround(vl, vr) {   // BIG BRICKS (GROUND_H SQUARE, PICKED BY POSITI
   if (GROUND_ART.style === 'image' && IMG.ground) {
     const g = IMG.ground, gw = g.naturalWidth * B / g.naturalHeight;
     for (let i = Math.max(0, Math.floor(vl / gw)); i * gw < end; i++) ctx.drawImage(g, i * gw, GROUND_Y, gw, B);
+    return;
+  }
+  if (GROUND_ART.style === 'blocks' && IMG.groundBlocks) {   // ROWS OF (2 x 1) * scale TILE BLOCKS, RUNNING BOND WHEN THERE IS MORE THAN ONE ROW
+    const G = GROUND_ART.blocks, g = IMG.groundBlocks, sw = g.naturalWidth / G.cols, sh = g.naturalHeight / G.rows, n = G.cols * G.rows;
+    const bw = 2 * TILE * G.scale, bh = TILE * G.scale, rows = Math.max(1, Math.round(GROUND_H / bh));
+    ctx.save(); ctx.beginPath(); ctx.rect(0, GROUND_Y, GROUND_W, GROUND_H); ctx.clip();   // THE OFFSET ROW'S HALF BLOCKS STAY INSIDE THE GROUND
+    for (let r = 0; r < rows; r++) {
+      const off = (r % 2) * G.offset, y = GROUND_Y + r * bh;
+      for (let i = Math.max(-1, Math.floor((vl + off) / bw) - 1); i * bw - off < end; i++) {
+        const t = OSWTiles.hash(i * 7 + r * 131, 29) % n;
+        ctx.drawImage(g, (t % G.cols) * sw, Math.floor(t / G.cols) * sh, sw, sh, i * bw - off, y, bw, bh);
+      }
+    }
+    ctx.restore();
     return;
   }
   const im = IMG.bricks; if (!im) return;
