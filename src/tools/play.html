@@ -1095,8 +1095,17 @@ const CRITTER_KINDS = {
     idleTime: [1.5, 3.5], walkTime: [2, 4.5], turnChance: 0.4, pauseAfterTurn: [0.8, 1.6], leash: 550,
     smashChance: 0.35,   // CHANCE THAT AN IDLE ENDS IN A SMASH INSTEAD OF A WALK. Y = MAKE THE NEAREST OGRE SMASH NOW
   },
+  spindler: {   // LONG-LEGGED LURKER WITH THE BIG WHITE EYE. LOOKS ONLY FOR NOW (NO DAMAGE, NO COLLISION). FUTURE ENEMY: ATTACK SHEET COMING LATER
+    // BOTH SHEETS: 8 FRAMES OF 500 PX, FACING RIGHT, FEET ON THE CELL BOTTOM, ART ~470 PX TALL. HEAD / BODY AT THE SAME x IN IDLE + WALK, SO ONE anchorX (NO HOP)
+    idle: { src: 'spindler_idle.png', frames: 8, fps: 6 },
+    // stepPx 34: THE PLANTED FOOT SLIDES ~44 THEN ~26 ART PX ON ITS TWO CONTACT FRAMES (EACH HALF OF THE CYCLE), AVG ~34 -> 34 x 1 x 0.5 x 8 = ~136 WORLD PX / S.
+    // A TOUCH OF SKATE IS EXPECTED SINCE THE TWO STEPS AREN'T EVEN. SLOWER = LOWER walk.fps (SPEED FOLLOWS IT)
+    walk: { src: 'spindler_walk_cycle.png', frames: 8, fps: 8 },
+    frame: 500, scale: 1, anchorX: 245, stepPx: 34, hitW: 110, hitH: 225, stepUp: 14,   // scale 1 = ~235 PX TALL ON SCREEN (~6 TILES, TALLER THAN NOVA). TUNE TO TASTE
+    idleTime: [2, 5], walkTime: [1.5, 3.5], turnChance: 0.5, pauseAfterTurn: [1, 2.2], leash: 350,   // LONG, STILL STARES BETWEEN SHORT CREEPS. leash KEEPS HIM OFF THE x 4000 WALL
+  },
 };
-const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 2300 }, { kind: 'ogre', x: 3000 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
+const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 2300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
 const critters = [];
 let crittersOn = true;
 const critRand = ([a, b]) => a + Math.random() * (b - a);
