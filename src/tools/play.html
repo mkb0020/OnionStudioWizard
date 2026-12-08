@@ -1104,6 +1104,11 @@ const CRITTER_KINDS = {
     frame: 500, scale: 1, anchorX: 245, stepPx: 34, hitW: 110, hitH: 225, stepUp: 14,   // scale 1 = ~235 PX TALL ON SCREEN (~6 TILES, TALLER THAN NOVA). TUNE TO TASTE
     idleTime: [2, 5], walkTime: [1.5, 3.5], turnChance: 0.5, pauseAfterTurn: [1, 2.2], leash: 350,   // LONG, STILL STARES BETWEEN SHORT CREEPS. leash KEEPS HIM OFF THE x 4000 WALL
     creep: { amount: 1 },   // UNCANNY STOP-MOTION TIMING, SEE THE CREEP BLOCK BELOW. amount 0 = PLAYS NORMALLY. ANY CREEP_DEFAULTS KEY CAN BE OVERRIDDEN HERE
+    // HEAD TWITCH (SEE HEAD TWITCH BELOW), ART PX IN THE 500 CELL, SAME IN EVERY FRAME OF BOTH SHEETS: THE HEAD = AN ELLIPSE (center, radii)
+    // THAT TURNS AROUND pivot (WHERE THE NECK MEETS THE BODY). neck = THE x BAND WHERE HEAD BLENDS INTO BODY (LEFT OF neck[0] NEVER MOVES)
+    head: { pivot: [325, 80], center: [366, 78], radii: [76, 66], neck: [290, 350] },
+    // STALK (SEE STALK BELOW): FREEZES WHILE NOVA FACES HIM, CREEPS UP BEHIND HER WHEN SHE DOESN'T
+    stalk: { on: true, sight: 950, range: 850, vRange: 260, minDist: 140, rush: 1.7, watchedTwitch: 0.12, blockedCool: 1.2 },
   },
 };
 const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 2300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
@@ -1134,7 +1139,9 @@ function spawnCritters() {
 }
 function stepCritter(c, dt) {
   if (c === pet.c && (c.state === 'come' || c.state === 'pat')) { c.px = c.x; c.py = c.y; stepPetCritter(c, dt); return; }   // BUSY WITH NOVA
-  const K = CRITTER_KINDS[c.kind]; c.px = c.x; c.py = c.y; c.t -= dt; c.animT += dt;
+  const K = CRITTER_KINDS[c.kind];
+  if (K.stalk && stepStalk(c, K, dt)) return;   // NOVA IS LOOKING: FROZEN
+  c.px = c.x; c.py = c.y; c.t -= dt; c.animT += dt;
   if (c.t <= 0) {
     if (!K.walk) { c.t = critRand(K.idleTime); }   // IDLE-ONLY: KEEP CHILLING (animT KEEPS RUNNING SO THE LOOP NEVER RESTARTS)
     else if (c.state === 'idle' && K.smash && IMG['critter_' + c.kind + '_smash'] && Math.random() < (K.smashChance || 0)) startCritterSmash(c);
@@ -1143,12 +1150,13 @@ function stepCritter(c, dt) {
     if (K.walk && c.state !== 'smash') c.animT = 0;
   }
   if (c.state === 'smash') stepCritterSmash(c, K);
-  if (K.creep) stepCreep(c, K, dt);
+  if (K.creep) { stepCreep(c, K, dt * (c.stalking ? K.stalk.rush : 1)); if (K.head) stepHead(c, K, dt); }
   if (c.state === 'walk' && c.vy === 0 && K.walk.stomp) stepStomp(c, K);
   if (c.state === 'walk' && c.vy === 0 && !(K.creep && !c.creepMove)) {   // CREEP: ONLY MOVES ON A FRAME CHANGE
     const nx = c.x + c.dir * (K.creep ? c.creepMove : critSpeed(K) * dt * stompLurch(c, K)), front = nx + c.dir * K.hitW / 2, g = critGround(front, c.y, K.stepUp);
     if (front < LEVEL_MIN_X + 4 || front > LEVEL_MAX_X - 4 || critBlocked(front, c.y, K) || g - c.y > K.stepUp) {
       c.dir = -c.dir; c.state = 'idle'; c.t = critRand(K.pauseAfterTurn); c.animT = 0;   // TURN AROUND, LOOK AROUND, CARRY ON
+      if (c.stalking) c.stalkCool = K.stalk.blockedCool;   // STALKER HIT A WALL: GIVE UP FOR A BIT
     } else { c.x = nx; if (K.creep) c.px = c.x; }   // CREEP: HARD SNAP, NO SMOOTHING BETWEEN TICKS
   }
   const g = critGround(c.x, c.y, K.stepUp);   // STAY ON THE FLOOR: SMALL STEPS SNAP, ANYTHING ELSE IS A FALL
@@ -1248,6 +1256,60 @@ function stepCreep(c, K, dt) {   // FROM stepCritter: ADVANCES c.cf (THE FRAME d
   if (Math.random() < C.freeze * a) { c.cFrozen = true; c.jt = 0; c.cHold = critRand(C.freezeTime); }
   else c.cHold = creepHold(C, A, a);
 }
+/* ---------- HEAD TWITCH (PART OF CREEP) ----------
+   KINDS WITH head: { ... } GET A HEAD THAT SNAPS TO AN ANGLE, HOLDS, AND SNAPS BACK, ALL WITHOUT EASING (THE SNAP IS THE CREEPY PART).
+   EACH SHEET FRAME IS SPLIT ONCE INTO A BODY LAYER (HEAD CUT OUT) AND A HEAD LAYER (FADING IN ACROSS THE neck BAND), CACHED.
+   angle / hold = A NORMAL TWITCH (DEGREES, SECONDS). cock = CHANCE OF A LONG, TOO-FAR HEAD TILT. tremor = CHANCE OF A QUICK RUN OF TINY SNAPS.
+   back = CHANCE THE NEXT CHANGE IS A SNAP BACK TO STRAIGHT. every = THE GAP (SECONDS) SPENT STRAIGHT BEFORE THE NEXT TWITCH. SCALES WITH THE CREEP SLIDER. */
+CREEP_DEFAULTS.twitch = { every: [0.5, 2.2], angle: [7, 20], hold: [0.12, 0.8], back: 0.6, cock: 0.12, cockAngle: [28, 42], cockHold: [1.1, 2.6],
+  tremor: 0.18, tremorSnaps: [3, 7], tremorAngle: [2, 6], tremorGap: [0.03, 0.07] };
+function stepHead(c, K, dt) {
+  const C = creepCfg(K), T = C.twitch, a = C.amount * creepLevel;
+  if (!K.head || a <= 0) { c.hA = 0; return; }
+  if (c.hT == null) { c.hA = 0; c.hT = critRand(T.every); c.hQ = []; }
+  c.hT -= dt; if (c.hT > 0) return;
+  if (c.hQ.length) { c.hA = c.hQ.shift(); c.hT = c.hQ.length ? critRand(T.tremorGap) : critRand(T.hold); return; }
+  if (c.hA && Math.random() < T.back) { c.hA = 0; c.hT = critRand(T.every) / Math.max(0.3, a); return; }
+  const r = Math.random(), sg = Math.random() < 0.5 ? -1 : 1;
+  if (r < T.cock * a) { c.hA = sg * critRand(T.cockAngle); c.hT = critRand(T.cockHold); }
+  else if (r < (T.cock + T.tremor) * a) { const n = Math.round(critRand(T.tremorSnaps)), b = c.hA; for (let i = 0; i < n; i++) c.hQ.push(b + (i % 2 ? -1 : 1) * critRand(T.tremorAngle)); c.hQ.push(b); c.hT = 0; }
+  else { c.hA = sg * critRand(T.angle) * Math.min(1, a); c.hT = critRand(T.hold); }
+}
+function headMask(K, w, h, k, forBody) {   // forBody: HARD CUT ONLY RIGHT OF neck[1]. HEAD: FADES IN ACROSS THE neck BAND
+  const H = K.head, m = document.createElement('canvas'); m.width = w; m.height = h; const g = m.getContext('2d');
+  const gr = g.createLinearGradient(H.neck[0] * k, 0, H.neck[1] * k, 0);
+  if (forBody) { gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.97, 'rgba(255,255,255,0)'); gr.addColorStop(1, '#fff'); }
+  else { gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, '#fff'); }
+  g.fillStyle = gr; g.beginPath(); g.ellipse(H.center[0] * k, H.center[1] * k, H.radii[0] * k, H.radii[1] * k, 0, 0, Math.PI * 2); g.fill();
+  return m;
+}
+const headCache = new Map();
+function headLayers(c, K, st, im, f, cw, ch) {   // -> { body, head } CANVASES FOR ONE SHEET FRAME (BUILT ONCE)
+  const key = c.kind + '_' + st + '_' + f; let L = headCache.get(key); if (L) return L;
+  const k = ch / K.frame, mk = K._hm || (K._hm = { body: headMask(K, cw, ch, k, true), head: headMask(K, cw, ch, k, false) });
+  const layer = (mask, op) => { const v = document.createElement('canvas'); v.width = cw; v.height = ch; const g = v.getContext('2d'); g.drawImage(im, f * cw, 0, cw, ch, 0, 0, cw, ch); g.globalCompositeOperation = op; g.drawImage(mask, 0, 0); return v; };
+  L = { body: layer(mk.body, 'destination-out'), head: layer(mk.head, 'destination-in') }; headCache.set(key, L); return L;
+}
+
+/* ---------- STALK ----------
+   KINDS WITH stalk: { on: true, ... }: WHILE NOVA FACES HIM (WITHIN sight PX, vRange PX UP / DOWN) HE FREEZES SOLID MID-FRAME (THE HEAD ONLY
+   TWITCHES AT watchedTwitch SPEED: "DID IT JUST MOVE?"). WHEN SHE LOOKS AWAY AND IS WITHIN range, HE TURNS AND CREEPS TOWARD HER, rush x FASTER,
+   STOPPING minDist PX AWAY TO LOOM. A WALL IN THE WAY = HE GIVES UP FOR blockedCool SECONDS. OUTSIDE range HE WANDERS AS USUAL (leash STILL PULLS HIM HOME). */
+function stepStalk(c, K, dt) {   // TRUE = FROZEN THIS TICK (stepCritter STOPS)
+  const S = K.stalk; c.stalking = false; c.watched = false; if (!S.on) return false;
+  const dx = P.x - c.x, dist = Math.abs(dx), dy = Math.abs(P.y - c.y), face = P.flip ? -1 : 1;
+  c.watched = dist < S.sight && dy < S.vRange && Math.sign(c.x - P.x) === face;
+  if (c.watched && c.vy === 0) { c.px = c.x; c.py = c.y; if (K.head && K.creep) stepHead(c, K, dt * S.watchedTwitch); return true; }
+  if (c.stalkCool > 0) { c.stalkCool -= dt; return false; }
+  if (dist < S.range && dy < S.vRange && c.state !== 'smash') {
+    const d = Math.sign(dx) || c.dir;
+    if (dist > S.minDist) { if (c.state !== 'walk' || c.dir !== d) { c.state = 'walk'; c.dir = d; } c.stalking = true; }
+    else { if (c.state === 'walk') c.state = 'idle'; c.dir = d; }
+    c.t = Math.max(c.t, 0.4);
+  }
+  return false;
+}
+
 function setCreepLevel(v) { creepLevel = Math.max(0, Math.min(2, +v || 0)); try { localStorage.setItem('playCreep_v1', String(creepLevel)); } catch (e) { /* IGNORE */ } }
 try { const v = localStorage.getItem('playCreep_v1'); if (v != null) creepLevel = Math.max(0, Math.min(2, +v || 0)); } catch (e) { /* IGNORE */ }
 { const el = document.getElementById('creepAmt'); if (el) { el.value = Math.round(creepLevel * 100); el.oninput = e => setCreepLevel(e.target.value / 100); el.onchange = () => { el.blur(); cv.focus(); }; } }
@@ -1260,10 +1322,14 @@ function drawCritters(alpha) {
     const x = c.px + (c.x - c.px) * alpha, y = c.py + (c.y - c.py) * alpha, cw = im.naturalWidth / A.frames, ch = im.naturalHeight;
     const f = K.creep && c.cSt === st ? c.cf % A.frames : A.once ? Math.min(A.frames - 1, Math.floor(c.animT * A.fps)) : Math.floor(c.animT * A.fps) % A.frames, s = SCALE * K.scale * (K.frame / ch), footY = (A.footY ?? K.footY ?? K.frame) * ch / K.frame, ax = A.anchorX ?? K.anchorX;
     const [ssx, ssy] = stompScale(c, K, st);   // HEAVY WALK: SCALED FROM THE FEET (THE ORIGIN), SO THEY STAY PLANTED
-    ctx.save(); ctx.translate(x + (c.jx || 0), y + (c.jy || 0)); ctx.scale(c.dir * s * ssx, s * ssy); ctx.drawImage(im, f * cw, 0, cw, ch, -ax * ch / K.frame, -footY, cw, ch);
+    ctx.save(); ctx.translate(x + (c.jx || 0), y + (c.jy || 0)); ctx.scale(c.dir * s * ssx, s * ssy);
+    if (K.head && c.hA) {   // HEAD TWITCH: BODY WITH THE HEAD CUT OUT, THEN THE HEAD TURNED AROUND THE NECK
+      const L = headLayers(c, K, st, im, f, cw, ch), k = ch / K.frame, ox = -ax * k, [hx, hy] = K.head.pivot;
+      ctx.drawImage(L.body, ox, -footY); ctx.save(); ctx.translate(ox + hx * k, -footY + hy * k); ctx.rotate(c.hA * Math.PI / 180); ctx.drawImage(L.head, -hx * k, -hy * k); ctx.restore();
+    } else ctx.drawImage(im, f * cw, 0, cw, ch, -ax * ch / K.frame, -footY, cw, ch);
     if (K.timeSnail) drawSnailHands(c, f, ax * ch / K.frame, footY);   // CLOCK HANDS ON THE SHELL, IN THE SAME (FLIPPED) ART SPACE
     ctx.restore();
-    if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }
+    if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = c.watched ? '#ff69b4' : c.stalking ? '#00ffff' : '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }   // STALKERS: PINK = WATCHED (FROZEN), CYAN = CREEPING UP
   }
 }
 
@@ -3296,7 +3362,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { CREEP_DEFAULTS, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { CREEP_DEFAULTS, stepHead, headLayers, stepStalk, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
