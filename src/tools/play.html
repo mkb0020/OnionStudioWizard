@@ -31,7 +31,7 @@
 <body>
 <canvas id="game" tabindex="0"></canvas>
 <button id="uiTog" title="Hide / show the UI: header buttons + debug text (H)">&#9673;</button>
-<div id="ui"><span id="uiLbl" hidden>CHARACTER</span><span id="mapLbl" hidden>MAP</span><select id="mapSel" hidden title="The level: the built-in test level, or a map saved from Tile Lab"></select><select id="charSel" hidden title="Where the physics numbers come from: a character sheet (character.json) or the built-in defaults"></select><button id="capeExp" title="Download the live cape tuning as cape_config.json (a template to edit, or a saved version)">&#11015; CAPE</button><button id="capeImp" title="Load a cape config .json (a saved version); missing keys fall back to the built-in numbers">&#11014; CAPE</button><input type="file" id="capeFile" accept=".json,application/json" hidden><span class="aud"><button id="musBtn" title="Music on / off (M)">&#9835; MUSIC</button><input type="range" id="musVol" min="0" max="100" title="Music volume"></span><span class="aud"><span>SFX</span><input type="range" id="sfxVol" min="0" max="100" title="Sound effects volume"><button id="blipBtn" title="Placeholder blips (P): sounds with no file yet play a short beep, each at its own pitch, so you can hear where they fire">BLIPS</button></span></div>
+<div id="ui"><span id="uiLbl" hidden>CHARACTER</span><span id="mapLbl" hidden>MAP</span><select id="mapSel" hidden title="The level: the built-in test level, or a map saved from Tile Lab"></select><select id="charSel" hidden title="Where the physics numbers come from: a character sheet (character.json) or the built-in defaults"></select><button id="capeExp" title="Download the live cape tuning as cape_config.json (a template to edit, or a saved version)">&#11015; CAPE</button><button id="capeImp" title="Load a cape config .json (a saved version); missing keys fall back to the built-in numbers">&#11014; CAPE</button><input type="file" id="capeFile" accept=".json,application/json" hidden><span class="aud"><button id="musBtn" title="Music on / off (M)">&#9835; MUSIC</button><input type="range" id="musVol" min="0" max="100" title="Music volume"></span><span class="aud"><span>SFX</span><input type="range" id="sfxVol" min="0" max="100" title="Sound effects volume"><button id="blipBtn" title="Placeholder blips (P): sounds with no file yet play a short beep, each at its own pitch, so you can hear where they fire">BLIPS</button></span><span class="aud"><span>CREEP</span><input type="range" id="creepAmt" min="0" max="200" title="How uncanny creep critters (the Spindler) move: 0 = normal playback, middle = default, right = unhinged"></span></div>
 
 <script>
 'use strict';
@@ -1103,6 +1103,7 @@ const CRITTER_KINDS = {
     walk: { src: 'spindler_walk_cycle.png', frames: 8, fps: 8 },
     frame: 500, scale: 1, anchorX: 245, stepPx: 34, hitW: 110, hitH: 225, stepUp: 14,   // scale 1 = ~235 PX TALL ON SCREEN (~6 TILES, TALLER THAN NOVA). TUNE TO TASTE
     idleTime: [2, 5], walkTime: [1.5, 3.5], turnChance: 0.5, pauseAfterTurn: [1, 2.2], leash: 350,   // LONG, STILL STARES BETWEEN SHORT CREEPS. leash KEEPS HIM OFF THE x 4000 WALL
+    creep: { amount: 1 },   // UNCANNY STOP-MOTION TIMING, SEE THE CREEP BLOCK BELOW. amount 0 = PLAYS NORMALLY. ANY CREEP_DEFAULTS KEY CAN BE OVERRIDDEN HERE
   },
 };
 const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 2300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
@@ -1142,12 +1143,13 @@ function stepCritter(c, dt) {
     if (K.walk && c.state !== 'smash') c.animT = 0;
   }
   if (c.state === 'smash') stepCritterSmash(c, K);
+  if (K.creep) stepCreep(c, K, dt);
   if (c.state === 'walk' && c.vy === 0 && K.walk.stomp) stepStomp(c, K);
-  if (c.state === 'walk' && c.vy === 0) {
-    const nx = c.x + c.dir * critSpeed(K) * dt * stompLurch(c, K), front = nx + c.dir * K.hitW / 2, g = critGround(front, c.y, K.stepUp);
+  if (c.state === 'walk' && c.vy === 0 && !(K.creep && !c.creepMove)) {   // CREEP: ONLY MOVES ON A FRAME CHANGE
+    const nx = c.x + c.dir * (K.creep ? c.creepMove : critSpeed(K) * dt * stompLurch(c, K)), front = nx + c.dir * K.hitW / 2, g = critGround(front, c.y, K.stepUp);
     if (front < LEVEL_MIN_X + 4 || front > LEVEL_MAX_X - 4 || critBlocked(front, c.y, K) || g - c.y > K.stepUp) {
       c.dir = -c.dir; c.state = 'idle'; c.t = critRand(K.pauseAfterTurn); c.animT = 0;   // TURN AROUND, LOOK AROUND, CARRY ON
-    } else c.x = nx;
+    } else { c.x = nx; if (K.creep) c.px = c.x; }   // CREEP: HARD SNAP, NO SMOOTHING BETWEEN TICKS
   }
   const g = critGround(c.x, c.y, K.stepUp);   // STAY ON THE FLOOR: SMALL STEPS SNAP, ANYTHING ELSE IS A FALL
   if (g <= c.y + K.stepUp && c.vy === 0) c.y = g;
@@ -1201,15 +1203,64 @@ function smashNearest() {   // Y: THE NEAREST CRITTER THAT HAS A SMASH SHEET SMA
   for (const c of critters) { const K = CRITTER_KINDS[c.kind]; if (!K.smash || !IMG['critter_' + c.kind + '_smash'] || c.state === 'smash' || c.vy !== 0) continue; const d = Math.abs(c.x - P.x); if (d < bd) { bd = d; best = c; } }
   if (best) { best.dir = P.x >= best.x ? 1 : -1; startCritterSmash(best); }   // TURNS TO FACE NOVA FIRST
 }
+/* ---------- CREEP (UNCANNY STOP-MOTION MOVEMENT) ----------
+   ANY CRITTER WITH creep: { ... } IN CRITTER_KINDS STOPS PLAYING ITS SHEETS AT A STEADY fps. INSTEAD EVERY FRAME GETS ITS OWN HOLD TIME:
+   MOSTLY AROUND NORMAL, BUT SOME FRAMES FLASH BY (snap) AND SOME HANG FAR TOO LONG (hang). NOW AND THEN IT REPEATS A FRAME, SKIPS ONE,
+   OR RUNS A FRAME OR TWO BACKWARDS (THE RING'S REVERSED-FOOTAGE FEEL). WHILE WALKING HE ONLY MOVES WHEN THE FRAME CHANGES, BY EXACTLY
+   stepPx PER FRAME ADVANCED (BACKWARDS FRAME = A STEP BACK), SO HE SNAPS ALONG LIKE STOP-MOTION AND HIS FEET NEVER SKATE.
+   freeze = SOMETIMES HE LOCKS UP ON ONE FRAME FOR freezeTime SECONDS, VIBRATING BY jitter WORLD PX. startHold = A BEAT OF DEAD STILLNESS
+   EVERY TIME HE STARTS WALKING, STOPS OR TURNS (NO WIND-UP: HE JUST FLIPS, FREEZES, THEN GOES).
+   ALL CHANCES ARE PER FRAME CHANGE AND SCALE WITH creep.amount x THE CREEP SLIDER IN THE HEADER (0 = NORMAL, 1 = DEFAULT, 2 = UNHINGED).
+   TEST HOOKS window.__play.CREEP_DEFAULTS / creepLevel(v). */
+const CREEP_DEFAULTS = {
+  amount: 1,
+  wobble: 0.3,                       // EVERY HOLD = 1 / fps x A RANDOM 1 +- wobble
+  snap: 0.22, snapHold: [0.2, 0.45],   // CHANCE A FRAME FLASHES BY, AND HOW SHORT (x NORMAL HOLD)
+  hang: 0.18, hangHold: [2, 4],        // CHANCE A FRAME HANGS, AND HOW LONG (x NORMAL HOLD)
+  repeat: 0.08,                        // SHOW THE SAME FRAME AGAIN (A STUTTER)
+  skip: 0.12,                          // JUMP 2 FRAMES AHEAD
+  back: 0.07, backRun: [1, 2],         // RUN THIS MANY FRAMES BACKWARDS
+  freeze: 0.04, freezeTime: [0.6, 1.6], jitter: 1.5, jitterEvery: 0.06,
+  startHold: [0.15, 0.55],
+};
+let creepLevel = 1;   // THE HEADER SLIDER (0 - 2), SAVED IN localStorage playCreep_v1
+const creepCfg = K => K._creep || (K._creep = Object.assign({}, CREEP_DEFAULTS, K.creep));
+function creepHold(C, A, a) {   // SECONDS TO SHOW ONE FRAME
+  const base = 1 / (A.fps || 1), r = Math.random();
+  if (r < C.snap * a) return base * critRand(C.snapHold);
+  if (r < (C.snap + C.hang) * a) return base * (1 + (critRand(C.hangHold) - 1) * Math.min(1, a));
+  return base * (1 + (Math.random() * 2 - 1) * C.wobble * Math.min(1, a));
+}
+function stepCreep(c, K, dt) {   // FROM stepCritter: ADVANCES c.cf (THE FRAME drawCritters SHOWS) AND QUEUES c.creepMove (WORLD PX TO WALK THIS TICK)
+  const C = creepCfg(K), a = C.amount * creepLevel, st = c.state === 'come' ? 'walk' : c.state, A = K[st];
+  c.creepMove = 0; if (!A) return;
+  if (c.cSt !== st) { c.cSt = st; c.cf = 0; c.cRev = 0; c.cFrozen = false; c.cHold = a > 0 ? critRand(C.startHold) * Math.min(1, a) : 1 / A.fps; }   // NEW STATE: A BEAT OF STILLNESS FIRST
+  if (c.cFrozen && (c.jt = (c.jt || 0) - dt) <= 0) { c.jt = C.jitterEvery; c.jx = (Math.random() * 2 - 1) * C.jitter * a; c.jy = (Math.random() * 2 - 1) * C.jitter * 0.5 * a; }
+  c.cHold -= dt; if (c.cHold > 0) return;
+  c.cFrozen = false; c.jx = c.jy = 0;
+  let step = 1; const r = Math.random(), n = A.frames;
+  if (c.cRev > 0) { step = -1; c.cRev--; }
+  else if (r < C.back * a) { step = -1; c.cRev = Math.round(critRand(C.backRun)) - 1; }
+  else if (r < (C.back + C.skip) * a) step = 2;
+  else if (r < (C.back + C.skip + C.repeat) * a) step = 0;
+  c.cf = ((c.cf + step) % n + n) % n;
+  if (st === 'walk') c.creepMove = step * K.stepPx * K.scale * SCALE;
+  if (Math.random() < C.freeze * a) { c.cFrozen = true; c.jt = 0; c.cHold = critRand(C.freezeTime); }
+  else c.cHold = creepHold(C, A, a);
+}
+function setCreepLevel(v) { creepLevel = Math.max(0, Math.min(2, +v || 0)); try { localStorage.setItem('playCreep_v1', String(creepLevel)); } catch (e) { /* IGNORE */ } }
+try { const v = localStorage.getItem('playCreep_v1'); if (v != null) creepLevel = Math.max(0, Math.min(2, +v || 0)); } catch (e) { /* IGNORE */ }
+{ const el = document.getElementById('creepAmt'); if (el) { el.value = Math.round(creepLevel * 100); el.oninput = e => setCreepLevel(e.target.value / 100); el.onchange = () => { el.blur(); cv.focus(); }; } }
+
 function stepCritters(dt) { stepWormParts(dt, critterParts); if (crittersOn) for (const c of critters) { stepCritter(c, dt); if (CRITTER_KINDS[c.kind].timeSnail) stepSnailSim(c, CRITTER_KINDS[c.kind], dt); } }
 function drawCritters(alpha) {
   if (!crittersOn) return;
   for (const c of critters) {
     const st = c.state === 'come' ? 'walk' : c.state, K = CRITTER_KINDS[c.kind], A = K[st], im = IMG['critter_' + c.kind + '_' + st]; if (!im) continue;
     const x = c.px + (c.x - c.px) * alpha, y = c.py + (c.y - c.py) * alpha, cw = im.naturalWidth / A.frames, ch = im.naturalHeight;
-    const f = A.once ? Math.min(A.frames - 1, Math.floor(c.animT * A.fps)) : Math.floor(c.animT * A.fps) % A.frames, s = SCALE * K.scale * (K.frame / ch), footY = (A.footY ?? K.footY ?? K.frame) * ch / K.frame, ax = A.anchorX ?? K.anchorX;
+    const f = K.creep && c.cSt === st ? c.cf % A.frames : A.once ? Math.min(A.frames - 1, Math.floor(c.animT * A.fps)) : Math.floor(c.animT * A.fps) % A.frames, s = SCALE * K.scale * (K.frame / ch), footY = (A.footY ?? K.footY ?? K.frame) * ch / K.frame, ax = A.anchorX ?? K.anchorX;
     const [ssx, ssy] = stompScale(c, K, st);   // HEAVY WALK: SCALED FROM THE FEET (THE ORIGIN), SO THEY STAY PLANTED
-    ctx.save(); ctx.translate(x, y); ctx.scale(c.dir * s * ssx, s * ssy); ctx.drawImage(im, f * cw, 0, cw, ch, -ax * ch / K.frame, -footY, cw, ch);
+    ctx.save(); ctx.translate(x + (c.jx || 0), y + (c.jy || 0)); ctx.scale(c.dir * s * ssx, s * ssy); ctx.drawImage(im, f * cw, 0, cw, ch, -ax * ch / K.frame, -footY, cw, ch);
     if (K.timeSnail) drawSnailHands(c, f, ax * ch / K.frame, footY);   // CLOCK HANDS ON THE SHELL, IN THE SAME (FLIPPED) ART SPACE
     ctx.restore();
     if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }
@@ -3245,7 +3296,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { CREEP_DEFAULTS, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
