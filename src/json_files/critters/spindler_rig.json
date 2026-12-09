@@ -1,0 +1,40 @@
+{
+  "meta": {
+    "tool": "Puppet Rig",
+    "about": "Live all-code puppet for the Spindler (js/puppetRig.js). Sheet = 4x4 grid of square cells, each part drawn IN PLACE on the full standing pose, facing right. parts = cell index (0-based, left->right, top->bottom). Pivots are art px in one cell (frame); null = not set yet (Puppet Rig guesses them from the art). Gait / glitch values match the Puppet Rig sliders. Edit here or use Config in the tool.",
+    "frameOrder": "0 tail, 1 neck, 2 near front top, 3 far front top, 4 head, 5 body, 6 near front bottom, 7 far front bottom, 8 near back thigh, 9 near back shin, 10 far back thigh, 11 far back shin, 12 near back foot, 13 near back toe, 14 far back foot, 15 far back toe"
+  },
+  "name": "spindler",
+  "sheet": "assets/images/critters/spindler_puppet.png",
+  "ghost": "assets/images/critters/spindler_full.png",
+  "cols": 4,
+  "rows": 4,
+  "frame": null,
+  "groundY": null,
+  "parts": {
+    "tail": 0, "neck": 1, "nfTop": 2, "ffTop": 3,
+    "head": 4, "body": 5, "nfBot": 6, "ffBot": 7,
+    "nbThigh": 8, "nbShin": 9, "fbThigh": 10, "fbShin": 11,
+    "nbFoot": 12, "nbToe": 13, "fbFoot": 14, "fbToe": 15
+  },
+  "layers": ["ffBot", "ffTop", "fbToe", "fbFoot", "fbShin", "fbThigh", "neck", "head", "body", "nbToe", "nbFoot", "nbShin", "nbThigh", "nfBot", "nfTop", "tail"],
+  "pivots": null,
+  "gait": {
+    "cycleSec": 2.4, "duty": 0.72, "stride": 70, "frontLag": 0.25, "swingPeak": 0.35, "farPhase": 0.5,
+    "bob": 3, "bobPhase": 0.1, "pitch": 1.5, "bodyY": 0, "neckSway": 4, "headNod": 3, "headLag": 0.1, "tailSway": 5, "tailLag": 0.2,
+    "fLift": 55, "fReach": 0, "bLift": 45, "bReach": 0, "footLean": 0.3, "footFold": 45, "toeCurl": 35,
+    "idleSec": 3.2, "breathe": 3, "idleNeck": 4, "idleHead": 3, "idleTail": 4
+  },
+  "glitch": {
+    "amount": 1, "fps": 10, "every": [1.4, 3.8],
+    "kneeFlip": 1, "kneeFlipTime": [0.8, 2.4],
+    "spin": 0.5, "spinTime": [0.7, 1.3], "spinLift": 0.7,
+    "headSpin": 0.25, "headSpinTime": [0.6, 1.1],
+    "headFlip": 0.35, "headFlipAngle": [150, 200], "headFlipTime": [0.8, 2.2],
+    "crouch": 0.5, "crouchDepth": [30, 60], "crouchTime": [1, 3],
+    "shiver": 0.6, "shiverTime": [0.4, 1], "shiverBody": 2.5, "shiverNeck": 6, "shiverTail": 10, "shiverPx": 1.5,
+    "neckCrane": 0.5, "neckCraneAngle": [18, 38], "neckCraneTime": [0.7, 2],
+    "twitch": 1, "twitchEvery": [0.6, 2.4], "twitchAngle": [6, 18], "twitchHold": [0.12, 0.7]
+  },
+  "stop": { "poses": 12, "idlePoses": 8 }
+}

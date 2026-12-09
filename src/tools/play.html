@@ -9,6 +9,7 @@
 <script src="js/capeSim.js"></script>  <!-- THE VERLET CLOTH SIM, THE SAME CODE CAPE LAB RUNS -->
 <script src="js/audio.js"></script>  <!-- SFX (WEB AUDIO). PLAIN FILE, NO DOM: REUSABLE IN THE GAME -->
 <script src="js/musicEngine.js"></script>  <!-- THE LAYERED SECTION MUSIC (SAME ENGINE AS THE DJ BOOTH AND THE GAME) -->
+<script src="js/puppetRig.js"></script>  <!-- LIVE CODE PUPPETS (THE SPINDLER): SAME CORE AS THE PUPPET RIG TOOL -->
 <title>PLAY - Sprite Playground</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#030013}
@@ -625,6 +626,7 @@ async function loadAssets() {
   for (const [kind, K] of Object.entries(CRITTER_KINDS)) {
     for (const st of ['idle', 'walk', 'smash']) if (K[st]) IMG['critter_' + kind + '_' + st] = await loadImg(CRITTER_DIR + K[st].src);   // NO walk SHEET = IDLE-ONLY CRITTER
     if (K.pat) try { const im = await loadImg(CRITTER_DIR + K.pat.src); IMG['critter_' + kind + '_pat'] = im; K.pat.tops = measureHeadTops(im, K.pat); } catch (e) { console.warn('[play] ' + kind + ': no head pat sheet (' + e.message + ')'); }
+    if (K.puppet) try { await loadPuppet(kind, K); } catch (e) { console.warn('[play] ' + kind + ': puppet off, using the sheets (' + e.message + ')'); }   // OPTIONAL
   }
   try { IMG.worm = await loadImg(CRITTER_DIR + WORM.src); IMG.wormRocks = await loadImg(WORM_FX.rockSrc); IMG.wormSmoke = await loadImg(WORM_FX.smokeSrc); } catch (e) { console.warn('[play] worm off: ' + e.message); worm.on = false; }   // OPTIONAL
   try {   // HEAD PAT ARM: OPTIONAL, PLAY RUNS WITHOUT IT
@@ -1129,6 +1131,9 @@ const CRITTER_KINDS = {
     head: { pivot: [325, 80], center: [366, 78], radii: [76, 66], neck: [290, 350] },
     // STALK (SEE STALK BELOW): FREEZES WHILE NOVA FACES HIM, CREEPS UP BEHIND HER WHEN SHE DOESN'T
     stalk: { on: true, sight: 950, range: 850, vRange: 260, minDist: 140, rush: 1.7, watchedTwitch: 0.12, blockedCool: 1.2 },
+    // PUPPET (SEE LIVE PUPPETS BELOW): DRAWN 100% IN CODE FROM spindler_puppet.png'S PARTS INSTEAD OF THE SHEETS ABOVE, ONCE ITS JOINTS ARE SET
+    // (PUPPET RIG TOOL OR THE JSON). UNTIL THEN, OR IF THE RIG FAILS TO LOAD, THE idle / walk SHEETS + head TWITCH ABOVE ARE USED. on: false = SHEETS
+    puppet: { on: true, rig: 'json_files/critters/spindler_rig.json', store: 'puppetRig_spindler_v1' },
   },
 };
 const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 2300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
@@ -1170,7 +1175,8 @@ function stepCritter(c, dt) {
     if (K.walk && c.state !== 'smash') c.animT = 0;
   }
   if (c.state === 'smash') stepCritterSmash(c, K);
-  if (K.creep) { stepCreep(c, K, dt * (c.stalking ? K.stalk.rush : 1)); if (K.head) stepHead(c, K, dt); }
+  if (K.creep) { stepCreep(c, K, dt * (c.stalking ? K.stalk.rush : 1)); if (puppetOn(K)) stepPuppetGlitch(c, K, dt); else if (K.head) stepHead(c, K, dt); }
+  else if (puppetOn(K)) stepPuppetGlitch(c, K, dt);
   if (c.state === 'walk' && c.vy === 0 && K.walk.stomp) stepStomp(c, K);
   if (c.state === 'walk' && c.vy === 0 && !(K.creep && !c.creepMove)) {   // CREEP: ONLY MOVES ON A FRAME CHANGE
     const nx = c.x + c.dir * (K.creep ? c.creepMove : critSpeed(K) * dt * stompLurch(c, K)), front = nx + c.dir * K.hitW / 2, g = critGround(front, c.y, K.stepUp);
@@ -1319,7 +1325,7 @@ function stepStalk(c, K, dt) {   // TRUE = FROZEN THIS TICK (stepCritter STOPS)
   const S = K.stalk; c.stalking = false; c.watched = false; if (!S.on) return false;
   const dx = P.x - c.x, dist = Math.abs(dx), dy = Math.abs(P.y - c.y), face = P.flip ? -1 : 1;
   c.watched = dist < S.sight && dy < S.vRange && Math.sign(c.x - P.x) === face;
-  if (c.watched && c.vy === 0) { c.px = c.x; c.py = c.y; if (K.head && K.creep) stepHead(c, K, dt * S.watchedTwitch); return true; }
+  if (c.watched && c.vy === 0) { c.px = c.x; c.py = c.y; if (puppetOn(K)) stepPuppetGlitch(c, K, dt * S.watchedTwitch, true); else if (K.head && K.creep) stepHead(c, K, dt * S.watchedTwitch); return true; }   // PUPPET: CALM = ONLY TWITCHES (AND FINISHES A GLITCH ALREADY RUNNING, IN SLOW MOTION)
   if (c.stalkCool > 0) { c.stalkCool -= dt; return false; }
   if (dist < S.range && dy < S.vRange && c.state !== 'smash') {
     const d = Math.sign(dx) || c.dir;
@@ -1338,7 +1344,9 @@ function stepCritters(dt) { stepWormParts(dt, critterParts); if (crittersOn) for
 function drawCritters(alpha) {
   if (!crittersOn) return;
   for (const c of critters) {
-    const st = c.state === 'come' ? 'walk' : c.state, K = CRITTER_KINDS[c.kind], A = K[st], im = IMG['critter_' + c.kind + '_' + st]; if (!im) continue;
+    const st = c.state === 'come' ? 'walk' : c.state, K = CRITTER_KINDS[c.kind], A = K[st], im = IMG['critter_' + c.kind + '_' + st];
+    if (puppetOn(K) && (st === 'walk' || st === 'idle')) { drawPuppetCritter(c, K, st, A, alpha); continue; }   // LIVE PUPPET (SEE BELOW)
+    if (!im) continue;
     const x = c.px + (c.x - c.px) * alpha, y = c.py + (c.y - c.py) * alpha, cw = im.naturalWidth / A.frames, ch = im.naturalHeight;
     const f = K.creep && c.cSt === st ? c.cf % A.frames : A.once ? Math.min(A.frames - 1, Math.floor(c.animT * A.fps)) : Math.floor(c.animT * A.fps) % A.frames, s = SCALE * K.scale * (K.frame / ch), footY = (A.footY ?? K.footY ?? K.frame) * ch / K.frame, ax = A.anchorX ?? K.anchorX;
     const [ssx, ssy] = stompScale(c, K, st);   // HEAVY WALK: SCALED FROM THE FEET (THE ORIGIN), SO THEY STAY PLANTED
@@ -1351,6 +1359,39 @@ function drawCritters(alpha) {
     ctx.restore();
     if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = c.watched ? '#ff69b4' : c.stalking ? '#00ffff' : '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }   // STALKERS: PINK = WATCHED (FROZEN), CYAN = CREEPING UP
   }
+}
+
+/* ---------- LIVE PUPPETS (THE SPINDLER) ----------
+   KINDS WITH puppet: { rig, store } ARE DRAWN 100% IN CODE BY js/puppetRig.js (THE SAME CORE THE PUPPET RIG TOOL RUNS): EACH BODY PART FROM THE
+   PUPPET SHEET IS PLACED ON A SKELETON EVERY FRAME, FEET PLANTED BY IK, SO LIMBS CAN DO ANYTHING (WRONG-WAY KNEES, 360 LEG SPINS, HEAD FLIPS...).
+   THE RIG'S WALK / IDLE CYCLES ARE SPLIT INTO stop.poses HELD POSES, AND THOSE STAND IN FOR SHEET FRAMES: K.walk / K.idle frames + fps AND
+   K.stepPx ARE SET FROM THE RIG, SO CREEP (UNEVEN HOLDS, SKIPS, BACKWARDS STEPS, FREEZES) AND STALK WORK UNCHANGED AND THE FEET NEVER SKATE.
+   GLITCHES + HEAD TWITCH RUN PER CRITTER (c.pg), SCALED BY creep.amount x THE CREEP SLIDER. TUNING: THE PUPPET RIG TOOL SAVES TO localStorage
+   (store) AND PLAY PICKS IT UP LIVE; WITH NO SAVED TUNING IT USES THE rig JSON. NO JOINTS SET YET = THE OLD SHEETS ARE USED.
+   TEST HOOKS window.__play.puppet(kind) / puppetOn(kind, on). */
+const puppetOn = K => !!(K._pup && K.puppet && K.puppet.on !== false);
+async function loadPuppet(kind, K) {
+  if (!window.PuppetRig) throw new Error('js/puppetRig.js not loaded');
+  const R = await PuppetRig.load(K.puppet.rig, { storeKey: K.puppet.store });
+  K._sheet = K._sheet || { walk: K.walk && Object.assign({}, K.walk), idle: K.idle && Object.assign({}, K.idle), stepPx: K.stepPx };   // THE SHEET TIMING, FOR SWITCHING BACK
+  const apply = r => { if (r.pivotsSet) usePuppet(K, r); else console.info('[play] ' + kind + ': puppet joints not set yet (Puppet Rig -> Pivots), using the sheets'); };
+  PuppetRig.watch(R, apply); apply(R);
+}
+function usePuppet(K, R) {   // SWITCH A KIND TO ITS PUPPET: POSES STAND IN FOR SHEET FRAMES (CREEP STEPS THROUGH THEM), stepPx = FOOT SLIDE PER POSE IN SHEET PX
+  K._pup = R; K._creep = null;
+  K.walk = Object.assign({}, K._sheet.walk, { frames: R.stop.poses, fps: R.stop.poses / R.G.cycleSec });
+  K.idle = Object.assign({}, K._sheet.idle, { frames: R.stop.idlePoses, fps: R.stop.idlePoses / R.G.idleSec });
+  K.stepPx = PuppetRig.stepPx(R) * K.frame / R.F;
+}
+function useSheets(K) { if (!K._sheet) return; K.walk = Object.assign({}, K._sheet.walk); K.idle = Object.assign({}, K._sheet.idle); K.stepPx = K._sheet.stepPx; K._creep = null; }
+function stepPuppetGlitch(c, K, dt, calm) { PuppetRig.stepGlitch(K._pup, c.pg || (c.pg = PuppetRig.newGlitch()), dt, (K.creep ? creepCfg(K).amount : 1) * creepLevel, { calm: !!calm }); }
+function drawPuppetCritter(c, K, st, A, alpha) {
+  const R = K._pup, x = c.px + (c.x - c.px) * alpha, y = c.py + (c.y - c.py) * alpha, n = A.frames;
+  const f = K.creep && c.cSt === st ? c.cf % n : Math.floor(c.animT * A.fps) % n;   // SAME POSE PICK AS A SHEET FRAME
+  const o = PuppetRig.pose(R, { mode: st, phase: f / n, gl: c.pg && c.pg.out }), s = SCALE * K.scale * (K.frame / R.F);
+  ctx.save(); ctx.translate(x + (c.jx || 0), y + (c.jy || 0)); ctx.scale(c.dir * s, s); ctx.translate(-R.anchorX, -R.groundY);   // FEET (groundY) ON THE FLOOR, anchorX = MIDDLE OF HIS FEET
+  PuppetRig.draw(ctx, R, o); ctx.restore();
+  if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = c.watched ? '#ff69b4' : c.stalking ? '#00ffff' : '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }
 }
 
 /* ---------- TIME SNAIL ----------
@@ -3191,7 +3232,7 @@ function drawHud() {
     'light (L): ' + (lighting.on ? 'on' : 'off') + '   cape (V): ' + CAPE_MODES[cape.mode] + '   ghost tail (G): ' + (CAPE_DISSOLVE.enabled ? 'on' : 'off') + '   arcades (B): ' + (ARCADE.on ? 'on' : 'off') + '   spring ' + cape.spring.a.toFixed(1) + 'deg',
     'sheet cape (F3): ' + (capeProf.data ? (capeProf.on ? 'ON' : 'OFF') + '   ' : '') + capeProf.note,
     'cape config: ' + capeCfgSrc,
-    'critters (N): ' + (crittersOn ? critters.map(c => c.kind + ' ' + c.state + (c.dir > 0 ? ' >' : ' <') + ' x ' + c.x.toFixed(0)).join('   ') || 'none' : 'off') + '   Y = ogre smash',
+    'critters (N): ' + (crittersOn ? critters.map(c => c.kind + ' ' + c.state + (c.pg && c.pg.label ? ' [' + c.pg.label + ']' : '') + (c.dir > 0 ? ' >' : ' <') + ' x ' + c.x.toFixed(0)).join('   ') || 'none' : 'off') + '   Y = ogre smash',
     'worm (K): ' + (worm.on ? worm.state + (worm.state === 'hidden' ? ' ' + Math.max(0, worm.t).toFixed(1) + 's' : (worm.state === 'tunnel' ? '   ridge x ' + worm.tx.toFixed(0) : '') + '   exit x ' + worm.x0.toFixed(0) + (worm.dir > 0 ? ' >' : ' <')) + '   particles ' + wormParts.length : 'off') + '   J = tunnel under Nova, come up in front of her',
     'slash (F): ' + slashHud(),
     'beam (Q): ' + beamHud(),
@@ -3394,7 +3435,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { CREEP_DEFAULTS, stepHead, headLayers, stepStalk, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>

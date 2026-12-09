@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../">  <!-- OSW: resolves assets/, json_files/, js/ from src/ whether run in the app or opened from src/tools/ -->
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="js/oswClient.js"></script>  <!-- OSW: bridge to the shell (exports) -->
+<script src="js/puppetRig.js"></script>  <!-- THE PUPPET CORE: SAME CODE PLAY RUNS -->
+<link rel="stylesheet" href="assets/css/rigStyles.css">
+<title>Puppet Rig</title>
+<style>
+#cv{cursor:default;touch-action:none}
+body.piv #cv{cursor:crosshair}
+.row .v{white-space:nowrap}
+#warn{color:#ff9a9e}
+.glrow{display:grid;grid-template-columns:96px 1fr 38px 46px;gap:6px;align-items:center;margin:5px 0}
+.glrow input[type=range]{width:100%;accent-color:#dc4ce8}
+.glrow .v{text-align:right;color:var(--mint)}
+.glrow .btn{padding:2px 4px;font-size:11px}
+.bigbtn{width:100%;margin-top:6px}
+#glNow{color:#ff69b4;min-height:1.3em}
+.tag{color:#fecd39}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="bar">
+  <span class="title">PUPPET//RIG</span>
+  <button class="btn" id="play" title="Play / pause">⏸</button>
+  <button class="btn" id="stepB" title="Back one pose">◀</button>
+  <button class="btn" id="stepF" title="Forward one pose">▶</button>
+  <input type="range" id="scrub" min="0" max="1000" value="0" title="Scrub the cycle">
+  <select id="speed" title="Playback speed"></select>
+  <select id="mode" title="What he is doing"><option value="walk">Walk</option><option value="idle">Idle</option><option value="rest">Rest pose</option></select>
+  <span class="sep"></span>
+  <button class="btn on" id="tStop" title="Stop-motion: snap between poses (PLAY's creep steps through these same poses)">Stop-mo</button>
+  <button class="btn on" id="tGlitch" title="Random glitches + head twitch">Glitch</button>
+  <span class="sep"></span>
+  <button class="btn on" id="tBones" title="Skeleton lines and joints">Bones</button>
+  <button class="btn" id="tGhost" title="The full drawing (spindler_full.png) behind him">Ghost</button>
+  <button class="btn on" id="tFar" title="Far-side legs">Far legs</button>
+  <button class="btn on" id="tFloor" title="Floor marks that move at walking speed: a planted foot should stay still against them">Floor</button>
+  <button class="btn" id="tPiv" title="Pivot editor: rest pose over the ghost; drag the joint dots onto the art">Pivots</button>
+  <span class="sep"></span>
+  <button class="btn" id="cfgExport" title="Save everything as spindler_rig.json (copy it into json_files/critters/ to make it permanent)">⬇ Config</button>
+  <button class="btn" id="cfgImport" title="Load a spindler_rig.json">⬆ Config</button>
+  <input type="file" id="cfgFile" accept=".json,application/json" hidden>
+  <button class="btn" id="reset" title="Back to the values in json_files/critters/spindler_rig.json">Reset</button>
+</div>
+<div class="dock left" id="dock"></div>
+<div id="hud"></div>
+
+<script>
+/* ======================================================================
+   PUPPET RIG: tuning bench for live code-animated critters (first: the Spindler).
+   All the motion lives in js/puppetRig.js, which PLAY runs too. Everything you change here
+   is saved in this app's local storage (puppetRig_spindler_v1) and PLAY picks it up LIVE
+   (even while it's open). ⬇ Config writes the JSON to keep it for good in json_files/critters/.
+   Pen-only friendly: everything is a click / drag, no keys needed (Space / arrows work too).
+   ====================================================================== */
+const CRITTER = 'spindler', CFG_URL = 'json_files/critters/' + CRITTER + '_rig.json', STORE_KEY = 'puppetRig_' + CRITTER + '_v1', UI_KEY = 'puppetRigUi_v1';
+const PR = window.PuppetRig, { sub, add, len, fr } = PR.util;
+/* Built-in copy of the config, only used when fetch() fails (page opened from file://). Keep in step with the JSON. */
+const CFG_FALLBACK = { name: 'spindler', sheet: 'assets/images/critters/spindler_puppet.png', ghost: 'assets/images/critters/spindler_full.png', cols: 4, rows: 4, frame: null, groundY: null,
+  parts: { tail: 0, neck: 1, nfTop: 2, ffTop: 3, head: 4, body: 5, nfBot: 6, ffBot: 7, nbThigh: 8, nbShin: 9, fbThigh: 10, fbShin: 11, nbFoot: 12, nbToe: 13, fbFoot: 14, fbToe: 15 },
+  layers: PR.DEFAULT_LAYERS, pivots: null, gait: {}, glitch: {}, stop: {} };
+
+/* ---------- sliders: [key, label, min, max, step, tip] ---------- */
+const SLIDERS = {
+  'Gait': [
+    ['cycleSec', 'Cycle (s)', 0.8, 5, 0.05, 'Seconds for one full cycle (all four feet step once)'],
+    ['duty', 'Foot down %', 0.45, 0.9, 0.01, 'Part of the cycle each foot is planted. Higher = slower, more careful, spidery'],
+    ['stride', 'Stride (px)', 10, 200, 1, 'How far a planted foot slides back, in art px'],
+    ['frontLag', 'Front after back', 0, 0.5, 0.01, 'How long after a back foot lands the same-side front foot lands'],
+    ['farPhase', 'Far legs offset', 0, 1, 0.01, 'Far legs run this far behind the near ones (.5 = opposite)'],
+    ['swingPeak', 'Lift peak', 0.15, 0.85, 0.01, 'Where in the swing the foot is highest (lower = snatches up early)']],
+  'Body & head': [
+    ['bob', 'Body bob (px)', 0, 20, 0.5, 'Up/down bounce, twice per cycle'],
+    ['bobPhase', 'Bob timing', 0, 0.5, 0.01, 'Shifts when the body is lowest'],
+    ['pitch', 'Body rock (°)', 0, 10, 0.1, 'Nose-down / nose-up rock once per cycle'],
+    ['bodyY', 'Body height (px)', -60, 80, 1, '+ lowers the body (legs bend more), - raises it'],
+    ['autoSink', 'Auto sink', 0, 1, 0.05, 'Body dips just enough that stretched (straight) legs still reach the floor. 1 = feet always reach, 0 = off (stretched feet float)'],
+    ['neckSway', 'Neck sway (°)', 0, 25, 0.5, 'Neck swings up/down once per cycle'],
+    ['headNod', 'Head nod (°)', 0, 20, 0.5, 'Head nods twice per cycle'],
+    ['headLag', 'Head lag', 0, 0.4, 0.01, 'Neck + head move a little after the body'],
+    ['tailSway', 'Tail sway (°)', 0, 30, 0.5, 'Tail swings once per cycle'],
+    ['tailLag', 'Tail lag', 0, 0.5, 0.01, 'Tail moves after the body']],
+  'Front legs': [
+    ['fLift', 'Lift (px)', 0, 160, 1, 'How high the front feet lift'],
+    ['fReach', 'Foot spot (px)', -100, 100, 1, 'Where the front feet plant (+ = further forward)']],
+  'Back legs': [
+    ['bLift', 'Lift (px)', 0, 160, 1, 'How high the back feet lift'],
+    ['bReach', 'Foot spot (px)', -100, 100, 1, 'Where the back feet plant (+ = further forward)'],
+    ['footLean', 'Foot lean', 0, 1, 0.01, 'Foot (ankle to toe joint) leans with the leg'],
+    ['footFold', 'Foot fold (°)', 0, 140, 1, 'Foot folds back in the swing'],
+    ['toeCurl', 'Toe curl (°)', 0, 120, 1, 'Toe curls down in the swing (flat on the floor while planted)']],
+  'Idle': [
+    ['idleSec', 'Idle cycle (s)', 1, 8, 0.1, 'One slow breath'],
+    ['breathe', 'Breathe (px)', 0, 15, 0.5, 'Body sinks and rises'],
+    ['idleNeck', 'Neck sway (°)', 0, 20, 0.5, ''],
+    ['idleHead', 'Head sway (°)', 0, 20, 0.5, ''],
+    ['idleTail', 'Tail sway (°)', 0, 25, 0.5, '']],
+};
+const GL_SLIDERS = [   // [key, label, max, tip]: chance weights, each with a ▶ to fire it now
+  ['kneeFlip', 'Knee flip', 3, 'Knees snap to bend the wrong way while the feet stay planted'],
+  ['spin', 'Leg spin', 3, 'One leg lifts and its lower part spins a full 360 round the knee'],
+  ['headSpin', 'Head spin', 3, 'Head turns a full 360'],
+  ['headFlip', 'Head flip', 3, 'Head snaps upside down, hangs there, snaps back'],
+  ['crouch', 'Crouch', 3, 'Body drops low and holds (legs fold more)'],
+  ['shiver', 'Shiver', 3, 'Fast tremble of body, neck and tail'],
+  ['neckCrane', 'Neck crane', 3, 'Neck snaps up or down and holds']];
+
+/* ---------- state ---------- */
+let R = null, ready = false, playing = true, phase = 0, speedMul = 1, lastT = 0, mode = 'walk', GLS = PR.newGlitch();
+let show = { bones: true, ghost: false, far: true, floor: true, piv: false, stop: true, glitch: true }, dragPiv = null, selPiv = null, groundOff = 0;
+const $ = id => document.getElementById(id), clone = o => JSON.parse(JSON.stringify(o));
+const cv = $('cv'); let ctx = cv.getContext('2d'), W = 0, H = 0, DPR = 1;
+
+/* ---------- view ---------- */
+function dockW() { const d = $('dock'); return d.classList.contains('collapsed') ? 0 : d.offsetWidth; }
+function resize() { DPR = devicePixelRatio || 1; const L = dockW(); W = innerWidth - L; H = innerHeight - 40;
+  document.documentElement.style.setProperty('--dockL', L + 'px');
+  cv.width = W * DPR; cv.height = H * DPR; cv.style.left = L + 'px'; cv.style.top = '40px'; cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
+let BOX = [0, 0, 500, 500];
+function measureBox() { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const p of Object.values(R.PARTS)) if (p) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + p.c.width); y1 = Math.max(y1, p.y + p.c.height); }
+  if (x1 < 0) { x0 = 0; y0 = 0; x1 = y1 = R.F; }
+  const m = (x1 - x0) * 0.25; BOX = [x0 - m, y0 - 0.18 * (y1 - y0), x1 + m, R.groundY + 0.08 * (y1 - y0)]; }
+function view() { const b = BOX, s = Math.min(W / (b[2] - b[0]), H / (b[3] - b[1])) * 0.95;
+  return { s, ox: (W - (b[2] - b[0]) * s) / 2 - b[0] * s, oy: (H - (b[3] - b[1]) * s) / 2 - b[1] * s }; }
+
+/* ---------- phase + pose ---------- */
+const poses = () => mode === 'idle' ? R.stop.idlePoses : R.stop.poses;
+const cycleSec = () => mode === 'idle' ? R.G.idleSec : R.G.cycleSec;
+const shownPhase = () => show.stop ? Math.floor(fr(phase) * poses() + 1e-6) / poses() : fr(phase);
+function currentPose() { return PR.pose(R, { mode: mode === 'rest' ? 'rest' : mode, phase: shownPhase(), gl: show.glitch && mode !== 'rest' ? GLS.out : null }); }
+
+/* ---------- render ---------- */
+function render() { if (!ready) return; const v = view();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#170032'); g.addColorStop(1, '#0c001f'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.setTransform(DPR * v.s, 0, 0, DPR * v.s, DPR * v.ox, DPR * v.oy);
+  const gy = R.groundY;
+  ctx.lineWidth = 2 / v.s; ctx.strokeStyle = '#830cde'; ctx.beginPath(); ctx.moveTo(BOX[0] - 2000, gy); ctx.lineTo(BOX[2] + 2000, gy); ctx.stroke();
+  if (show.floor && !show.piv && mode === 'walk') { const per = R.G.stride / R.G.duty, sh = -shownPhase() * per, gap = per / 2; ctx.strokeStyle = '#67FEBD66';
+    for (let x = ((sh % gap) + gap) % gap + BOX[0] - gap; x < BOX[2] + gap; x += gap) { ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x - 14, gy + 22); ctx.stroke(); } }
+  if ((show.ghost || show.piv) && R.ghost) { ctx.globalAlpha = show.piv ? 0.35 : 0.28; ctx.drawImage(R.ghost, 0, 0); ctx.globalAlpha = 1; }
+  if (show.piv) { PR.drawRest(ctx, R, 0.8); drawPivots(v); hud(null); return; }
+  const o = currentPose();
+  PR.draw(ctx, R, o, { far: show.far });
+  if (show.bones) drawBones(o, v);
+  hud(o); }
+
+function drawBones(o, v) { const c = ctx, lw = 2.5 / v.s; c.lineWidth = lw; c.lineCap = 'round';
+  for (const L of o.legs) { const far = L.key[0] === 'f'; if (far && !show.far) continue; const col = far ? '#ff69b4' : '#00ffff'; c.strokeStyle = col; c.fillStyle = col; c.globalAlpha = far ? 0.7 : 1;
+    c.beginPath(); L.pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
+    for (const p of L.pts) { c.beginPath(); c.arc(p[0], p[1], 4.5 / v.s, 0, 7); c.fill(); }
+    if (!L.ok) { c.strokeStyle = '#ff4a4a'; c.beginPath(); c.arc(L.target[0], L.target[1], 9 / v.s, 0, 7); c.stroke(); }
+    if (L.planted && o.mode === 'walk') { c.fillStyle = '#fecd39'; c.beginPath(); c.arc(L.target[0], R.groundY + 14 / v.s, 3.5 / v.s, 0, 7); c.fill(); } }
+  c.globalAlpha = 1; c.fillStyle = '#dc4ce8';
+  for (const k of ['body', 'neck', 'head', 'tail']) { const x = o.xf[k]; if (x) { c.beginPath(); c.arc(x.A[0], x.A[1], 5 / v.s, 0, 7); c.fill(); } } }
+
+/* ---------- pivot editor ---------- */
+function drawPivots(v) { const c = ctx, P = R.PIV; c.lineWidth = 2 / v.s; c.strokeStyle = '#ffffffaa';
+  for (const ch of PR.CHAINS) { c.beginPath(); ch.forEach((k, i) => i ? c.lineTo(P[k][0], P[k][1]) : c.moveTo(P[k][0], P[k][1])); c.stroke(); }
+  c.font = (12 / v.s) + 'px Consolas';
+  for (const [k, label] of PR.PIVOTS) { const p = P[k], sel = k === selPiv, far = k[0] === 'f' && k[1] !== 'o';
+    c.fillStyle = sel ? '#fecd39' : ['body', 'neckBase', 'headJoint', 'tailBase'].includes(k) ? '#dc4ce8' : far ? '#ff69b4' : '#00ffff';
+    c.beginPath(); c.arc(p[0], p[1], (sel ? 8 : 6) / v.s, 0, 7); c.fill();
+    if (sel || !show.far || !far) { c.fillStyle = '#fff'; c.fillText(label.replace(/^(Near|Far) (front|back): /, (m, a, b) => a[0] + b[0].toUpperCase() + ' '), p[0] + 9 / v.s, p[1] - 7 / v.s); } }
+  c.strokeStyle = '#fecd39'; c.setLineDash([8 / v.s, 6 / v.s]); c.beginPath(); c.moveTo(BOX[0], R.groundY); c.lineTo(BOX[2], R.groundY); c.stroke(); c.setLineDash([]); }
+function canvasToArt(e) { const r = cv.getBoundingClientRect(), v = view(); return [(e.clientX - r.left - v.ox) / v.s, (e.clientY - r.top - v.oy) / v.s]; }
+cv.addEventListener('pointerdown', e => { if (!show.piv || !ready) return; const a = canvasToArt(e), v = view(); let best = null, bd = 20 / v.s;
+  for (const [k] of PR.PIVOTS) { if (!show.far && k[0] === 'f' && k[1] !== 'o') continue; const d = len(sub(R.PIV[k], a)); if (d < bd) { bd = d; best = k; } }
+  if (best) { dragPiv = best; selPiv = best; cv.setPointerCapture(e.pointerId); buildPivList(); render(); } });
+cv.addEventListener('pointermove', e => { if (!dragPiv) return; const a = canvasToArt(e); R.PIV[dragPiv] = [Math.round(a[0] * 2) / 2, Math.round(a[1] * 2) / 2]; R.pivotsSet = true; PR.derive(R); syncPivRow(dragPiv); });
+addEventListener('pointerup', () => { if (dragPiv) { dragPiv = null; afterPivots(); } });
+function afterPivots() { R.pivotsSet = true; PR.derive(R); R.anchorX = R.cfg.anchorX ?? PR.restAnchorX(R); save(); buildPivList(); }
+
+/* ---------- HUD ---------- */
+function hud(o) {
+  const unset = !R.pivotsSet ? '<span class="tag"> · joints are only a guess: check them in Pivots (PLAY keeps the old sheets until joints are saved)</span>' : '';
+  if (!o) { $('hud').innerHTML = 'PIVOTS: drag a dot onto the art (rest pose shown)' + unset + '<small>A joint sits in the middle of where its two pieces overlap. Yellow dashed line = the floor (Floor y in the Pivots section).</small>'; return; }
+  const n = poses(), f = Math.floor(fr(phase) * n + 1e-6) + 1, bad = o.legs.filter(L => !L.ok && (show.far || L.key[0] !== 'f')).map(L => PR.LEG_NAME[L.key]);
+  $('hud').innerHTML = mode + ' · pose ' + f + '/' + n + (GLS.label && show.glitch ? ' · <span style="color:#ff69b4">' + GLS.label + '</span>' : '') + (bad.length ? ' · <span id="warn">can\'t reach: ' + bad.join(', ') + '</span>' : '') + unset +
+    '<small>cyan = near legs, pink = far legs, yellow dot = foot planted, red ring = foot out of reach (raise Auto sink, lower Stride, or lower the body). ' +
+    'Walk speed ' + PR.groundSpeed(R).toFixed(0) + ' art px/s · ' + PR.stepPx(R).toFixed(1) + ' px per pose</small>'; }
+
+/* ---------- loop ---------- */
+function tick(now) { const dt = Math.min(0.1, (now - (lastT || now)) / 1000); lastT = now;
+  if (ready && playing && !show.piv) {
+    if (mode !== 'rest') { phase = fr(phase + dt * speedMul / cycleSec()); $('scrub').value = Math.round(phase * 1000); }
+    if (show.glitch && mode !== 'rest') PR.stepGlitch(R, GLS, dt * speedMul, 1); else { GLS = PR.newGlitch(); }
+  }
+  render(); requestAnimationFrame(tick); }
+
+/* ---------- dock UI ---------- */
+function sec(title, open) { const s = document.createElement('div'); s.className = 'sec' + (open ? ' open' : '');
+  const h = document.createElement('button'); h.className = 'sec-h'; h.textContent = title; h.onclick = () => s.classList.toggle('open');
+  const b = document.createElement('div'); b.className = 'sec-b'; s.append(h, b); $('dock').append(s); return b; }
+const fmt = (v, st) => st >= 1 ? String(Math.round(v)) : v.toFixed(st >= 0.1 ? 1 : 2);
+function slider(b, obj, baseObj, k, label, mn, mx, st, tip, onChange) {
+  const r = document.createElement('div'); r.className = 'row'; r.title = tip || '';
+  r.innerHTML = '<label>' + label + '</label><input type="range" min="' + mn + '" max="' + mx + '" step="' + st + '"><span class="v"></span>';
+  const inp = r.querySelector('input'), v = r.querySelector('.v'); inp.value = obj[k]; v.textContent = fmt(obj[k], st);
+  inp.oninput = () => { obj[k] = +inp.value; v.textContent = fmt(obj[k], st); if (onChange) onChange(); save(); };
+  inp.ondblclick = () => { if (baseObj[k] === undefined) return; obj[k] = baseObj[k]; inp.value = obj[k]; v.textContent = fmt(obj[k], st); if (onChange) onChange(); save(); };
+  b.append(r); return r; }
+function buildDock() { const dk = $('dock'); dk.innerHTML = ''; let first = true;
+  const gBase = Object.assign({}, PR.GAIT_DEFAULTS, R.cfg.gait), glBase = Object.assign(clone(PR.GLITCH_DEFAULTS), clone(R.cfg.glitch || {})), stBase = Object.assign({}, PR.STOP_DEFAULTS, R.cfg.stop);
+  for (const [name, rows] of Object.entries(SLIDERS)) { const b = sec(name, first); first = false;
+    for (const [k, label, mn, mx, st, tip] of rows) slider(b, R.G, gBase, k, label, mn, mx, st, tip);
+    if (name === 'Gait') { const n = document.createElement('div'); n.className = 'note'; n.textContent = 'Double-click a slider to put it back to the JSON value.'; b.append(n); } }
+  const sm = sec('Stop-motion', false);
+  slider(sm, R.stop, stBase, 'poses', 'Poses / walk cycle', 4, 32, 1, 'How many held poses make one walk cycle. Fewer = choppier. PLAY\'s creep (and its CREEP slider) adds the uneven holds, skips and backwards steps on top');
+  slider(sm, R.stop, stBase, 'idlePoses', 'Poses / idle cycle', 2, 24, 1, '');
+  const n0 = document.createElement('div'); n0.className = 'note'; n0.textContent = 'Turn Stop-mo off in the top bar to see the smooth motion underneath.'; sm.append(n0);
+  const gl = sec('Glitches', false);
+  slider(gl, R.GL, glBase, 'amount', 'Amount', 0, 3, 0.05, 'Scales how often glitches + twitches happen. PLAY multiplies this by its CREEP slider');
+  slider(gl, R.GL, glBase, 'fps', 'Glitch fps', 3, 30, 1, 'How often glitch motion updates. Low = hard stop-motion snaps, high = smoother');
+  slider(gl, R.GL.every, glBase.every, 0, 'Gap min (s)', 0.2, 6, 0.1, 'Shortest wait between glitches');
+  slider(gl, R.GL.every, glBase.every, 1, 'Gap max (s)', 0.3, 10, 0.1, 'Longest wait between glitches');
+  slider(gl, R.GL, glBase, 'twitch', 'Head twitch', 0, 3, 0.05, 'How often the head twitches (0 = never)');
+  const hd = document.createElement('div'); hd.className = 'head'; hd.textContent = 'WHICH GLITCH (relative chance) · ▶ = do it now'; gl.append(hd);
+  for (const [k, label, mx, tip] of GL_SLIDERS) {
+    const r = document.createElement('div'); r.className = 'glrow'; r.title = tip;
+    r.innerHTML = '<label>' + label + '</label><input type="range" min="0" max="' + mx + '" step="0.05"><span class="v"></span><button class="btn">▶</button>';
+    const inp = r.querySelector('input'), v = r.querySelector('.v'); inp.value = R.GL[k]; v.textContent = (+R.GL[k]).toFixed(2);
+    inp.oninput = () => { R.GL[k] = +inp.value; v.textContent = R.GL[k].toFixed(2); save(); };
+    inp.ondblclick = () => { R.GL[k] = glBase[k]; inp.value = R.GL[k]; v.textContent = R.GL[k].toFixed(2); save(); };
+    r.querySelector('button').onclick = e => { fire(k); e.target.blur(); }; gl.append(r); }
+  const n1 = document.createElement('div'); n1.className = 'note'; n1.textContent = 'Ranges (how long, how far) live in the JSON glitch block, e.g. headFlipAngle: [150, 200].'; gl.append(n1);
+  const pv = sec('Pivots', false); pv.id = 'pivSec'; buildPivList();
+  const sh = sec('Sheet', false); sh.id = 'sheetSec'; buildSheet(); }
+function fire(k) { if (mode === 'rest') setMode('walk'); if (!show.glitch) toggle('glitch'); PR.startGlitch(R, GLS, k); GLS.acc = 1 / Math.max(1, R.GL.fps); PR.stepGlitch(R, GLS, 0, 1); }   // one glitch tick: shows it right away without skipping into it
+
+function buildPivList() { const b = $('pivSec'); if (!b) return;
+  b.innerHTML = '<div class="note" style="margin-top:0">Turn on <b>Pivots</b> in the top bar to drag these on the art. A joint sits in the middle of where its two pieces overlap. <b>Guess joints</b> reads them from the art (needs the parts drawn in place).</div>';
+  const btns = document.createElement('div'); btns.className = 'pvbtns';
+  const mk = (t, tip, f) => { const x = document.createElement('button'); x.className = 'btn'; x.textContent = t; x.title = tip; x.onclick = e => { f(); e.target.blur(); }; btns.append(x); };
+  mk('Guess joints', 'Read every joint from where the pieces overlap. Replaces the current joints', () => { R.PIV = PR.guessPivots(R); PR.fillMissingPivots(R); afterPivots(); render(); });
+  if (!R.pivotsSet) mk('✓ Keep these', 'Use the joints as they are (PLAY switches to the puppet)', () => afterPivots());
+  mk('Reset pivots', 'Back to the JSON joints (or a fresh guess if the JSON has none)', () => { if (R.cfg.pivots) { R.PIV = clone(R.cfg.pivots); R.pivotsSet = true; } else { R.PIV = PR.guessPivots(R); R.pivotsSet = false; } PR.fillMissingPivots(R); PR.derive(R); R.anchorX = R.cfg.anchorX ?? PR.restAnchorX(R); save(); buildPivList(); });
+  b.append(btns);
+  const gr = document.createElement('div'); gr.className = 'row'; gr.title = 'Where the feet touch the floor (art px). Planted feet sit at their drawn height, so this mostly moves the floor line you see';
+  gr.innerHTML = '<label>Floor y</label><input type="number" step="1"><span></span>'; const gi = gr.querySelector('input'); gi.value = Math.round(R.groundY);
+  gi.oninput = () => { R.groundY = +gi.value || R.groundY; measureBox(); save(); }; b.append(gr);
+  const hd = document.createElement('div'); hd.className = 'pvrow hd'; hd.innerHTML = '<span>joint</span><span>x</span><span>y</span>'; b.append(hd);
+  for (const [k, label] of PR.PIVOTS) { const r = document.createElement('div'); r.className = 'pvrow' + (k === selPiv ? ' sel' : ''); r.dataset.k = k;
+    r.innerHTML = '<span class="rl">' + label + '</span><input type="number" step=".5"><input type="number" step=".5">';
+    const [ix, iy] = r.querySelectorAll('input');
+    r.querySelector('.rl').onclick = () => { selPiv = k; buildPivList(); };
+    const upd = () => { R.PIV[k] = [+ix.value, +iy.value]; afterPivots(); }; ix.onchange = upd; iy.onchange = upd; b.append(r); syncPivRow(k, r); } }
+function syncPivRow(k, r) { r = r || document.querySelector('.pvrow[data-k="' + k + '"]'); if (!r) return; const [ix, iy] = r.querySelectorAll('input'); ix.value = R.PIV[k][0]; iy.value = R.PIV[k][1];
+  const m = R.cfg.pivots && JSON.stringify(R.PIV[k]) !== JSON.stringify(R.cfg.pivots[k]); r.querySelectorAll('input').forEach(i => i.classList.toggle('mod', !!m)); }
+function buildSheet() { const b = $('sheetSec'); if (!b) return; const s = R.sheetInfo || {};
+  const missing = Object.entries(R.PARTS).filter(([, p]) => !p).map(([n]) => n);
+  b.innerHTML = '<div class="note" style="margin-top:0">' + R.cfg.sheet.split('/').pop() + ': ' + s.w + '×' + s.h + ', ' + s.cols + '×' + s.rows + ' cells of ' + Math.round(s.cell) + ' px. Ghost: ' + (R.ghost ? R.cfg.ghost.split('/').pop() : 'none') + '.</div>' +
+    (missing.length ? '<div class="note" style="color:#ff9a9e">Empty cells: ' + missing.join(', ') + '</div>' : '') +
+    '<div class="note">Draw order (bottom → top): ' + R.layers.join(', ') + '. Change it in the JSON layers list.</div>';
+  const x = document.createElement('button'); x.className = 'btn bigbtn'; x.textContent = '⟳ Reload art'; x.title = 'Re-read the sheet + ghost from disk (after you export a new sheet). Keeps your joints and sliders';
+  x.onclick = async e => { e.target.blur(); x.disabled = true; try { R._px = null; await PR.loadArt(R, ''); measureBox(); buildSheet(); } catch (err) { alert(err.message); } x.disabled = false; }; b.append(x); }
+
+/* ---------- save / load ---------- */
+function save() { PR.save(R, STORE_KEY); }
+async function saveFile(name, blob) {
+  if (window.OSWClient && OSWClient.hosted) { try { const r = await OSWClient.exports.save({ name, blob }); return r && r.path ? r.path.replace(/[\\/][^\\/]*$/, '') : ''; } catch (e) { if (!/NOT_DESKTOP/.test(e.message)) throw e; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); return ''; }
+$('cfgExport').onclick = async e => { const b = new Blob([JSON.stringify(PR.configOut(R), null, 2)], { type: 'application/json' }); const where = await saveFile(CRITTER + '_rig.json', b);
+  e.target.textContent = 'Saved ✓'; e.target.title = 'Saved ' + CRITTER + '_rig.json' + (where ? ' to ' + where : '') + '. Copy it into src/json_files/critters/ to make it the default'; setTimeout(() => e.target.textContent = '⬇ Config', 1600); };
+$('cfgImport').onclick = () => $('cfgFile').click();
+$('cfgFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const o = JSON.parse(await f.text());
+    if (o.gait) Object.assign(R.G, o.gait); if (o.glitch) Object.assign(R.GL, o.glitch); if (o.stop) Object.assign(R.stop, o.stop);
+    if (o.pivots) { const k = o.frame && o.frame !== R.F ? R.F / o.frame : 1; R.PIV = {}; for (const key in o.pivots) R.PIV[key] = [o.pivots[key][0] * k, o.pivots[key][1] * k]; PR.fillMissingPivots(R); R.pivotsSet = true; }
+    if (o.groundY != null) R.groundY = o.groundY;
+    PR.derive(R); R.anchorX = R.cfg.anchorX ?? PR.restAnchorX(R); save(); buildDock(); measureBox(); } catch (err) { alert('Not a rig config: ' + err.message); } e.target.value = ''; };
+$('reset').onclick = e => { e.target.blur(); const c = R.cfg;
+  R.G = Object.assign({}, PR.GAIT_DEFAULTS, c.gait); R.GL = Object.assign(clone(PR.GLITCH_DEFAULTS), clone(c.glitch || {})); R.stop = Object.assign({}, PR.STOP_DEFAULTS, c.stop);
+  if (c.pivots) { R.PIV = clone(c.pivots); R.pivotsSet = true; } else { R.PIV = PR.guessPivots(R); R.pivotsSet = false; }
+  R.groundY = c.groundY ?? PR.autoGround(R); PR.fillMissingPivots(R); PR.derive(R); R.anchorX = c.anchorX ?? PR.restAnchorX(R);
+  try { localStorage.removeItem(STORE_KEY); } catch (_) {} buildDock(); measureBox(); };
+
+/* ---------- top bar ---------- */
+for (const s of [0.25, 0.5, 1, 1.5, 2]) { const o = document.createElement('option'); o.value = s; o.textContent = s + '×'; if (s === 1) o.selected = true; $('speed').append(o); }
+$('speed').onchange = e => { speedMul = +e.target.value; e.target.blur(); };
+const setPlay = p => { playing = p; $('play').textContent = p ? '⏸' : '▶'; };
+function setMode(m) { mode = m; $('mode').value = m; phase = 0; GLS = PR.newGlitch(); try { localStorage.setItem(UI_KEY, JSON.stringify(Object.assign({}, show, { mode }))); } catch (_) {} }
+$('mode').onchange = e => { setMode(e.target.value); e.target.blur(); };
+$('play').onclick = e => { setPlay(!playing); e.target.blur(); };
+$('scrub').oninput = e => { setPlay(false); phase = +e.target.value / 1000; };
+const stepPose = d => { setPlay(false); const n = poses(); phase = fr((Math.round(fr(phase) * n) + d) / n); $('scrub').value = Math.round(phase * 1000); };
+$('stepB').onclick = e => { stepPose(-1); e.target.blur(); }; $('stepF').onclick = e => { stepPose(1); e.target.blur(); };
+const toggles = { tBones: 'bones', tGhost: 'ghost', tFar: 'far', tFloor: 'floor', tPiv: 'piv', tStop: 'stop', tGlitch: 'glitch' };
+function toggle(k) { show[k] = !show[k]; const id = Object.keys(toggles).find(i => toggles[i] === k); $(id).classList.toggle('on', show[k]); document.body.classList.toggle('piv', show.piv);
+  if (k === 'piv' && show.piv) { const s = $('pivSec'); if (s) s.parentNode.classList.add('open'); }
+  try { localStorage.setItem(UI_KEY, JSON.stringify(Object.assign({}, show, { piv: false, mode }))); } catch (_) {} }
+for (const [id, k] of Object.entries(toggles)) $(id).onclick = e => { toggle(k); e.target.blur(); };
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.code === 'Space') { e.preventDefault(); setPlay(!playing); } else if (e.key === 'ArrowLeft') stepPose(-1); else if (e.key === 'ArrowRight') stepPose(1); });
+addEventListener('resize', resize);
+
+/* ---------- boot ---------- */
+(async function boot() {
+  try { const ui = JSON.parse(localStorage.getItem(UI_KEY) || 'null'); if (ui) { if (ui.mode) mode = ui.mode; Object.assign(show, ui, { piv: false }); } } catch (e) {}
+  for (const [id, k] of Object.entries(toggles)) $(id).classList.toggle('on', !!show[k]); $('mode').value = mode;
+  resize();
+  try { R = await PR.load(CFG_URL, { storeKey: STORE_KEY, fallback: CFG_FALLBACK }); }
+  catch (e) { $('hud').textContent = 'Could not load the Spindler rig: ' + e.message + ' (open the tool in the Wizard or over http)'; return; }
+  measureBox(); buildDock(); ready = true; requestAnimationFrame(tick);
+})();
+window.__puppet = { get R() { return R; }, get GLS() { return GLS; }, currentPose, fire, setMode, setPhase: p => { setPlay(false); phase = p; }, toggle, get ready() { return ready; } };   // test hook
+</script>
+</body>
+</html>
