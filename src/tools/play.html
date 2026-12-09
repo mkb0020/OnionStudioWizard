@@ -336,12 +336,13 @@ const PLATFORM_V2 = {
   },
   minW: 4, oneColMax: 5,
   /* NEW COLUMNS (map/columns.png, 400 x 400 = 4 x 4 CELLS OF 100 PX, 1 CELL = 1 TILE). WHEN on (AND THE SHEET LOADS) THEY REPLACE THE v2 COLUMNS ABOVE:
-     NO BEAM / LINTEL / CAP SLAB ANY MORE, THE COLUMN GOES STRAIGHT FROM UNDER THE v2 SLAB TO THE FLOOR. COLUMNS ARE 1 TILE WIDE.
+     NO BEAM / LINTEL / CAP SLAB ANY MORE, THE COLUMN GOES STRAIGHT FROM UNDER THE v2 SLAB TO THE FLOOR. scale = TILES PER SHEET CELL (2 = EVERY PIECE IS 2 x 2 TILES, LIKE THE OLD 2-WIDE COLUMNS).
+     THE LAST SHAFT PIECE IS CUT OFF BY THE BASE WHEN THE HEIGHT ISN'T A WHOLE NUMBER OF PIECES.
      TOP -> BOTTOM: CAP (1 TILE), RANDOM SHAFT PIECES (ANY OF THE 12 CELLS IN SHEET COLUMNS 0-2, NEVER THE SAME ONE TWICE IN A ROW), BASE (1 TILE) ON THE FLOOR.
      ONE CAP + ONE BASE IS PICKED PER PLATFORM, SO EVERY COLUMN UNDER THE SAME SLAB MATCHES. A PLATFORM CAN PIN THEM WITH cap: 0 | 1, base: 0 | 1 IN PLATS.
-     SHORTER THAN 3 TILES: 2 = CAP + BASE, 1 = CAP ONLY. SAME PLACEMENT AS v2 (CENTRES AT w / 2, OR 1 AND w - 1, OR pcols). O CYCLES new -> v2 -> v1 -> bricks. */
+     SHORTER THAN CAP + BASE (2 x scale TILES): MORE THAN scale = CAP OVER THE BOTTOM OF THE BASE, ELSE CAP ONLY. SAME PLACEMENT AS v2 (CENTRES AT w / 2, OR 1 AND w - 1, OR pcols). O CYCLES new -> v2 -> v1 -> bricks. */
   columns: {
-    on: true, src: 'assets/images/map/columns.png', cell: 100,
+    on: true, src: 'assets/images/map/columns.png', cell: 100, scale: 2,
     shafts: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 0], [1, 1], [1, 2], [1, 3], [2, 0], [2, 1], [2, 2], [2, 3]],
     caps: [[3, 0], [3, 1]],    // FLARED CAP, RINGED CAP
     bases: [[3, 2], [3, 3]],   // RINGED BASE, WIDE FOOT
@@ -428,7 +429,7 @@ function buildPlatforms() {   // SLABS (ONE-WAY) + THEIR COLUMNS (ART). LOWEST F
       for (const c of at) { const cx = ox + c * C, top = y + C, floor = surfaceBelow(cx, top); if (isFinite(floor) && floor > top) v2.cols.push({ cx, top, floor }); }
       v2.capCell = NC.caps[pickI(NC.caps.length, pd.cap)]; v2.baseCell = NC.bases[pickI(NC.bases.length, pd.base)];   // NEW COLUMNS: ONE CAP + BASE FOR THE WHOLE PLATFORM
       for (const c of v2.cols) {   // NEW COLUMNS: SHAFT PIECES, TOP -> BOTTOM, NO PIECE TWICE IN A ROW
-        const n = Math.max(0, Math.round((c.floor - c.top) / C) - 2); c.shafts = [];
+        const z = NC.scale || 1, n = Math.max(0, Math.ceil((Math.round((c.floor - c.top) / C) - 2 * z) / z)); c.shafts = [];
         for (let i = 0, last = -1; i < n; i++) { let k = Math.floor(crand() * NC.shafts.length); if (k === last && NC.shafts.length > 1) k = (k + 1 + Math.floor(crand() * (NC.shafts.length - 1))) % NC.shafts.length; c.shafts.push(NC.shafts[k]); last = k; }
       }
       v2.cols.forEach((c, i) => {
@@ -3107,11 +3108,11 @@ function bakePlatformV2(o) {   // ONE PLATFORM AT THE SHEET'S OWN 100 PX SCALE: 
   const pair = (p, x, y) => { cell(g, p[0], x, y); cell(g, p[1], x + U, y); };
   const NC = V.columns, nim = IMG.platformColumns;
   if (NC.on && nim) for (const c of v.cols) {   // NEW COLUMNS: 1 TILE WIDE, CAP RIGHT UNDER THE SLAB, NO BEAMS
-    const N = NC.cell, x = sx(c.cx) - U / 2, top = sy(c.top), floor = sy(c.floor), n = Math.max(1, Math.round((floor - top) / U));
-    const put = (cc, yy) => g.drawImage(nim, cc[0] * N, cc[1] * N, N, N, x, yy, U, U);
-    g.save(); g.beginPath(); g.rect(x, top, U, floor - top); g.clip();
-    (c.shafts || []).forEach((s, i) => put(s, top + (i + 1) * U));
-    if (n >= 2) put(v.baseCell, floor - U);
+    const N = NC.cell, P = (NC.scale || 1) * U, x = sx(c.cx) - P / 2, top = sy(c.top), floor = sy(c.floor), n = Math.max(1, Math.round((floor - top) / U));
+    const put = (cc, yy) => g.drawImage(nim, cc[0] * N, cc[1] * N, N, N, x, yy, P, P);
+    g.save(); g.beginPath(); g.rect(x, top, P, floor - top); g.clip();
+    (c.shafts || []).forEach((s, i) => put(s, top + (i + 1) * P));   // BASE THEN CAP GO ON TOP, SO A SHAFT THAT RUNS PAST THE BASE'S TOP IS HIDDEN
+    if (n * U > P) put(v.baseCell, floor - P);
     put(v.capCell, top);
     g.restore();
   }
