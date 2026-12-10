@@ -860,13 +860,13 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
       <h2>Texture</h2>
       <div class="onion-row">
         <span class="lbl">TYPE</span>
-        <select id="txType" style="flex:1;min-width:0"><option value="stone">Stone (blotch + speckle)</option><option value="blotch">Blotch</option><option value="speckle">Speckle</option><option value="crack">Crack</option></select>
+        <select id="txType" style="flex:1;min-width:0"><option value="stone">Stone (blotch + speckle)</option><option value="blotch">Blotch</option><option value="speckle">Speckle</option><option value="crack">Crack</option><option value="edge">Worn edge</option></select>
       </div>
       <div class="onion-row">
         <span class="lbl">POWER</span>
         <input type="range" id="txPow" min="1" max="100" value="60"><output id="txPowOut">60%</output>
       </div>
-      <div class="onion-row" data-for="stone blotch">
+      <div class="onion-row" data-for="stone blotch edge">
         <span class="lbl">SCALE</span>
         <input type="range" id="txScale" min="10" max="200" value="60"><output id="txScaleOut">60px</output>
       </div>
@@ -886,7 +886,15 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
         <span class="lbl">BRANCH</span>
         <input type="range" id="txBranch" min="0" max="100" value="40"><output id="txBranchOut">40%</output>
       </div>
-      <div class="onion-row" data-for="crack">
+      <div class="onion-row" data-for="edge">
+        <span class="lbl">WEAR</span>
+        <input type="range" id="txWear" min="0" max="100" value="50"><output id="txWearOut">50%</output>
+      </div>
+      <div class="onion-row" data-for="edge">
+        <span class="lbl">BEVEL</span>
+        <input type="range" id="txBev" min="1" max="20" value="5"><output id="txBevOut">5px</output>
+      </div>
+      <div class="onion-row" data-for="crack edge">
         <span class="lbl">LIGHT</span>
         <input type="range" id="txAng" min="0" max="359" value="225"><output id="txAngOut">225&deg;</output>
       </div>
@@ -2600,6 +2608,144 @@ const Engine = (() => {
     }
   }
 
+  /* WORN EDGE (texture type 'edge'). Paint along the edge of a shape (where its paint meets transparency) and the edge
+     gets chipped and beveled, like the rim of a cut stone block:
+     1. Chips: the area is split into Voronoi cells (SCALE = chip size). Each cell either stays whole or loses a slanted
+        flat slice off the edge (WEAR = how many cells and how deep). The bites follow the cell borders and the slant,
+        so they are angular facets, not round nibbles. Pixels are removed (alpha), like an eraser.
+     2. Bevel: a band BEVEL px wide inside the NEW edge is shaded by which way the edge faces: edges facing the LIGHT
+        angle are bright, the far side darker. Smaller cells give each facet its own tone, freshly chipped spots are a
+        little paler, a thin bright rim sits right on the edge and a faint crease marks where the bevel meets the face.
+     Everything is worked out from the "before" pixels and the brush coverage, so live preview, overlap and undo are
+     exact (same as the other texture brushes). Distances are exact Euclidean (Felzenszwalb), computed in a region
+     around the dab with enough margin that pixels outside it never matter.
+     o: {size, power, scale, wear 0-100, bevel px, angle deg (light), shadow, light, seed} */
+  let edF = null, edV = null, edZ = null, edT = null;
+  function edt1d(f, n) {                       // squared distance transform of one row/column (in place in f)
+    if (!edV || edV.length < n + 1) { edV = new Int32Array(n + 1); edZ = new Float64Array(n + 2); edT = new Float64Array(n + 1); }
+    const v = edV, z = edZ, d = edT; let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+    for (let q = 1; q < n; q++) {
+      let s;
+      while (true) { const p = v[k]; s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p); if (s <= z[k] && k > 0) k--; else break; }
+      if (s <= z[k]) { k = 0; v[0] = q; z[0] = -Infinity; z[1] = Infinity; continue; }
+      k++; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+    }
+    k = 0;
+    for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; const p = v[k]; d[q] = (q - p) * (q - p) + f[p]; }
+    for (let q = 0; q < n; q++) f[q] = d[q];
+  }
+  // Distance (px) from each inside pixel to the nearest outside pixel; 0 outside. inside: Uint8Array w*h.
+  function edtInside(inside, w, h, out) {
+    const BIG = 1e12, col = new Float64Array(h), row = new Float64Array(w);
+    for (let i = 0; i < w * h; i++) out[i] = inside[i] ? BIG : 0;
+    for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) col[y] = out[y * w + x]; edt1d(col, h); for (let y = 0; y < h; y++) out[y * w + x] = col[y]; }
+    for (let y = 0; y < h; y++) { const o = y * w; for (let x = 0; x < w; x++) row[x] = out[o + x]; edt1d(row, w); for (let x = 0; x < w; x++) out[o + x] = Math.sqrt(row[x]); }
+  }
+  class EdgeDrawer extends TextureDrawer {
+    constructor(project, layer, edit, o) {
+      super(project, layer, edit, o);
+      this.cell = Math.max(4, o.scale * 0.4);                              // chip size px
+      this.wear = (o.wear ?? 50) / 100;
+      this.dep = 1 + this.wear * this.cell * 0.75;                          // deepest chip facet px (how far it reaches into the face)
+      this.cut = 0.4;                                                       // part of that depth also bitten out of the outline
+      this.bev = Math.max(1, o.bevel ?? 5);
+      this.M = Math.ceil(this.dep + this.bev * 1.4 + 5);
+      const la = (o.angle ?? 225) * Math.PI / 180; this.Lx = Math.cos(la); this.Ly = Math.sin(la);   // TextureDrawer passes angle 0 to its base
+    }
+    // Nearest Voronoi site (jittered grid, cell size c) -> {id, fx, fy}
+    _site(x, y, c, salt) {
+      const gx = Math.floor(x / c), gy = Math.floor(y / c), seed = this.seed + salt;
+      let best = 1e18, id = 0, fx = 0, fy = 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const cx = gx + i, cy = gy + j;
+        const px = (cx + 0.15 + 0.7 * hash2(cx, cy, seed)) * c, py = (cy + 0.15 + 0.7 * hash2(cx, cy, seed + 1)) * c;
+        const dd = (x - px) * (x - px) + (y - py) * (y - py);
+        if (dd < best) { best = dd; id = cx * 73856093 ^ cy * 19349663; fx = px; fy = py; }
+      }
+      return { id, fx, fy };
+    }
+    // Chip at this pixel: {d = depth px (0 = no chip), id}. (tx, ty) = the edge's direction here: the facet slants ALONG
+    // the edge only, so depth never changes going inward and a bite always reaches the edge (no slivers left standing).
+    _chip(x, y, tx, ty) {
+      const s = this._site(x, y, this.cell, 401), p = 0.25 + 0.65 * this.wear;
+      if (hash2(s.id, 1, this.seed) >= p) return { d: 0, id: s.id };
+      const base = this.dep * (0.3 + 0.7 * hash2(s.id, 2, this.seed));
+      const slope = (hash2(s.id, 3, this.seed) - 0.5) * 1.1;
+      return { d: Math.max(0, base + slope * ((x - s.fx) * tx + (y - s.fy) * ty)), id: s.id };
+    }
+    _shade(bx) {
+      const W = this.w, H = this.h, M = this.M;
+      const wx0 = Math.max(0, bx.x0 - M), wy0 = Math.max(0, bx.y0 - M), wx1 = Math.min(W, bx.x1 + M), wy1 = Math.min(H, bx.y1 + M);   // write
+      const rx0 = Math.max(0, wx0 - M), ry0 = Math.max(0, wy0 - M), rx1 = Math.min(W, wx1 + M), ry1 = Math.min(H, wy1 + M);         // read
+      const rw = rx1 - rx0, rh = ry1 - ry0, ww = wx1 - wx0, wh = wy1 - wy0;
+      if (rw <= 0 || rh <= 0 || ww <= 0 || wh <= 0) return;
+      const src = scratch.getContext('2d').getImageData(rx0, ry0, rw, rh).data, n = rw * rh;
+      if (!edF || edF.length < n) edF = new Float64Array(n);
+      const ins = new Uint8Array(n), d0 = new Float32Array(n), a1 = new Float32Array(n), chip = new Float32Array(n), cid = new Int32Array(n), m = new Float32Array(n);
+      for (let i = 0; i < n; i++) ins[i] = src[i * 4 + 3] >= 128 ? 1 : 0;
+      edtInside(ins, rw, rh, edF);
+      for (let i = 0; i < n; i++) d0[i] = edF[i];
+      const reach = this.dep + this.bev * 1.4 + 3;
+      // 1. chips: depth per pixel, and the outline bitten by part of it
+      for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) {
+        const k = j * rw + i, a = src[k * 4 + 3] / 255, hv = wrH[(ry0 + j) * W + rx0 + i];
+        a1[k] = a;
+        if (hv <= 0) continue;
+        const cov = smooth01(0, 0.55, hv); m[k] = cov;
+        if (!ins[k] || d0[k] > reach) continue;
+        const gx = d0[j * rw + Math.min(rw - 1, i + 1)] - d0[j * rw + Math.max(0, i - 1)], gy = d0[Math.min(rh - 1, j + 1) * rw + i] - d0[Math.max(0, j - 1) * rw + i];
+        const gl = Math.hypot(gx, gy) || 1;
+        const c = this._chip(rx0 + i + 0.5, ry0 + j + 0.5, -gy / gl, gx / gl);
+        chip[k] = c.d * cov; cid[k] = c.id;
+        a1[k] = a * Math.min(1, Math.max(0, d0[k] - chip[k] * this.cut));
+      }
+      // 2. distance to the NEW edge, and its outward direction (from a lightly blurred distance field)
+      for (let i = 0; i < n; i++) ins[i] = a1[i] >= 0.5 ? 1 : 0;
+      edtInside(ins, rw, rh, edF);
+      const d1 = new Float32Array(n), bl = new Float32Array(n), tmp = new Float32Array(n), cap = reach + 4;
+      for (let i = 0; i < n; i++) d1[i] = Math.min(cap, edF[i]);
+      const R = 2;                                                         // box blur radius, two passes (x then y)
+      for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) { let s = 0, c = 0; for (let t = -R; t <= R; t++) { const x = i + t; if (x >= 0 && x < rw) { s += d1[j * rw + x]; c++; } } tmp[j * rw + i] = s / c; }
+      for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) { let s = 0, c = 0; for (let t = -R; t <= R; t++) { const y = j + t; if (y >= 0 && y < rh) { s += tmp[y * rw + i]; c++; } } bl[j * rw + i] = s / c; }
+      // 3. shade the write box: the bevel is a strip of flat facets, each tilted its own way, so some catch the light
+      const out = new ImageData(ww, wh), o = out.data, P = this.P, sm = this.shMul, li = this.li, bev = this.bev, Lx = this.Lx, Ly = this.Ly;
+      const fcell = Math.max(3, this.cell * 0.55), cut = this.cut;
+      for (let j = 0; j < wh; j++) for (let i = 0; i < ww; i++) {
+        const ri = i + wx0 - rx0, rj = j + wy0 - ry0, k = rj * rw + ri, q = k * 4, p = (j * ww + i) * 4;
+        let r = src[q], g = src[q + 1], b = src[q + 2], A = src[q + 3];
+        const cov = m[k];
+        if (cov > 0 && A > 0) {
+          A = Math.round(255 * a1[k]);
+          const e = d1[k] - 0.5, ch = chip[k] * (1 - cut);                 // px from the new edge; chip facet still to go
+          const bw = bev + ch;                                              // chipped spots: the facet reaches further into the face
+          if (A > 0 && e < bw * 1.4 + 1) {
+            const gx = (bl[rj * rw + Math.min(rw - 1, ri + 1)] - bl[rj * rw + Math.max(0, ri - 1)]) / 2;
+            const gy = (bl[Math.min(rh - 1, rj + 1) * rw + ri] - bl[Math.max(0, rj - 1) * rw + ri]) / 2;
+            const gl = Math.hypot(gx, gy);
+            let nx = gl > 1e-4 ? -gx / gl : 0, ny = gl > 1e-4 ? -gy / gl : 0;   // outward normal of the edge
+            const chipped = ch > 0.6;
+            const fid = chipped ? cid[k] : this._site(wx0 + i + 0.5, wy0 + j + 0.5, fcell, 409).id;
+            const tilt = (hash2(fid, 6, this.seed) - 0.5) * (chipped ? 1.6 : 0.7);   // each facet turned its own way
+            const cs = Math.cos(tilt), sn = Math.sin(tilt), tnx = nx * cs - ny * sn, tny = nx * sn + ny * cs;
+            const f = gl > 1e-4 ? tnx * Lx + tny * Ly : 0;                 // >0 = this facet faces the light
+            const tone = (hash2(fid, 5, this.seed) - 0.5) * 0.25;
+            const band = 1 - smooth01(bw * 0.8, bw, e);                     // crisp inner edge of the facet strip
+            let hi = band * (0.2 + 0.85 * Math.max(0, f) + tone + (chipped ? 0.12 : 0));
+            hi += (1 - smooth01(0.3, 1.3, e)) * (0.2 + 0.4 * Math.max(0, f));            // thin rim right on the edge
+            let sh = band * Math.max(0, -f) * 0.7;
+            sh += (smooth01(bw * 0.8, bw, e) - smooth01(bw, bw + 1.5, e)) * 0.45;          // crease where the facet meets the face
+            hi = Math.max(0, Math.min(1, hi)) * Math.min(1, P * 1.25) * cov; sh = Math.min(1, sh) * P * cov;
+            if (hi > 0) { r += (li[0] - r) * hi * 0.72; g += (li[1] - g) * hi * 0.72; b += (li[2] - b) * hi * 0.72; }   // < 1 so the stone texture still shows on the facets
+            if (sh > 0) { r += (r * sm[0] - r) * sh; g += (g * sm[1] - g) * sh; b += (b * sm[2] - b) * sh; }
+          }
+        }
+        o[p] = r; o[p + 1] = g; o[p + 2] = b; o[p + 3] = A;
+      }
+      this.ctx.putImageData(out, wx0, wy0);
+      this.edit.touch(wx0, wy0, 0); this.edit.touch(wx1, wy1, 0);
+    }
+  }
+
   /* CRACK BRUSH. Drag a rough line; the crack is generated from it: the line is resampled, each point is knocked sideways
      by random jitter (JAGGED), the width pinches toward both ends, and short branches sprout from it (BRANCHES), with a few
      sub-branches. All randomness comes from a per-stroke seed and the position along the line, so the crack grows steadily as
@@ -3237,7 +3383,7 @@ const Engine = (() => {
     };
   }
 
-  return { MAX_HOLD, Layer, Frame, readZip, Project, PixelEdit, LayerShift, LayerAdjust, adjustBrightness, drawFitted, StrokeDrawer, BlurDrawer, WrinkleDrawer, TextureDrawer, CrackDrawer, StoneCrackDrawer, drawDot, drawSegment, drawShape, tidyStroke, composite, setLayerView, floodMask, dilateMask, bucketFill, renderThumb, renderLayerThumb, renderOnion, exportFrame, exportSheet, sheetLayout, makeZip };
+  return { MAX_HOLD, Layer, Frame, readZip, Project, PixelEdit, LayerShift, LayerAdjust, adjustBrightness, drawFitted, StrokeDrawer, BlurDrawer, WrinkleDrawer, TextureDrawer, EdgeDrawer, CrackDrawer, StoneCrackDrawer, drawDot, drawSegment, drawShape, tidyStroke, composite, setLayerView, floodMask, dilateMask, bucketFill, renderThumb, renderLayerThumb, renderOnion, exportFrame, exportSheet, sheetLayout, makeZip };
 })();
 
 
@@ -3864,7 +4010,7 @@ const Pose = (() => {
   const cursorEl = $('#cursor');
   const chainBar = $('#chainBar');
 
-  const state = { tool: 'brush', crisp: false, stab: 0, tidy: false, merge: 4, brushId: 'pen', sizes: { pen: 2, brush: 20, eraser: 10, blur: 20, wrinkle: 28, tx_stone: 60, tx_blotch: 60, tx_speckle: 60, tx_crack: 3 }, size: 2, color: '#000000', filled: false, radius: 0, paperColor: '#ffffff', fillTol: 30, fillExpand: 1, fillSrc: 'active', blurStr: 30, tx: { type: 'stone', power: 60, scale: 60, grain: 50, jag: 55, branch: 40, angle: 225, shadow: '#37025a', light: '#C4C3D0', seed: 1337, crStyle: 'stone' }, wr: { intensity: 60, angle: 225, dir: 40, taper: 60, tone: 0, shadow: '#170032', light: '#DBE2E9' }, zoom: 1, panX: 0, panY: 0, space: false };
+  const state = { tool: 'brush', crisp: false, stab: 0, tidy: false, merge: 4, brushId: 'pen', sizes: { pen: 2, brush: 20, eraser: 10, blur: 20, wrinkle: 28, tx_stone: 60, tx_blotch: 60, tx_speckle: 60, tx_crack: 3, tx_edge: 40 }, size: 2, color: '#000000', filled: false, radius: 0, paperColor: '#ffffff', fillTol: 30, fillExpand: 1, fillSrc: 'active', blurStr: 30, tx: { type: 'stone', power: 60, scale: 60, grain: 50, jag: 55, branch: 40, angle: 225, shadow: '#37025a', light: '#C4C3D0', seed: 1337, crStyle: 'stone', wear: 50, bevel: 5 }, wr: { intensity: 60, angle: 225, dir: 40, taper: 60, tone: 0, shadow: '#170032', light: '#DBE2E9' }, zoom: 1, panX: 0, panY: 0, space: false };
 
   /* ---------- onion skin ---------- */
   // One previous frame only (cheaper and plenty for tracing). The engine still understands next / prevCount
@@ -6070,7 +6216,7 @@ const Pose = (() => {
         : state.tool === 'texture'
           ? (state.tx.type === 'crack'
               ? new (state.tx.crStyle === 'soft' ? Engine.CrackDrawer : Engine.StoneCrackDrawer)(project, layer, edit, Object.assign({ size: state.size }, state.tx))
-              : new Engine.TextureDrawer(project, layer, edit, Object.assign({ size: state.size }, state.tx)))
+              : new (state.tx.type === 'edge' ? Engine.EdgeDrawer : Engine.TextureDrawer)(project, layer, edit, Object.assign({ size: state.size }, state.tx)))
           : new Engine.StrokeDrawer(layer.ctx, style(), edit);
     drawer.start(p);
     stroke = { id: e.pointerId, drawer, edit, t0: performance.now(), timer: 0, ending: null, touch: e.pointerType === 'touch', lazy: { x: p.x, y: p.y, tx: p.x, ty: p.y } };
@@ -6112,7 +6258,7 @@ const Pose = (() => {
     stroke.drawer.end();
     // Auto-tidy: smooth the stroke and fuse it with any older pass it runs alongside (one undo step, same as the stroke)
     if (state.tidy && state.tool === 'brush' && stroke.drawer.pts) Engine.tidyStroke(stroke.edit, stroke.drawer.pts, style(), state.merge);
-    stroke.edit.commit(state.tool === 'eraser' ? 'Erase' : state.tool === 'blur' ? 'Blur' : state.tool === 'wrinkle' ? 'Wrinkle' : state.tool === 'texture' ? (state.tx.type === 'crack' ? 'Crack' : 'Texture') : 'Brush stroke');
+    stroke.edit.commit(state.tool === 'eraser' ? 'Erase' : state.tool === 'blur' ? 'Blur' : state.tool === 'wrinkle' ? 'Wrinkle' : state.tool === 'texture' ? (state.tx.type === 'crack' ? 'Crack' : state.tx.type === 'edge' ? 'Worn edge' : 'Texture') : 'Brush stroke');
     stroke = null; requestRender(); updateStatus();
   }
 
@@ -6760,6 +6906,7 @@ const Pose = (() => {
     stone: 'Soft blotchy patches plus fine speckle, in one stroke. Only touches existing paint. Painting over the same spot again keeps the same pattern.',
     blotch: 'Soft cloud-like patches of lighter and darker stone. SCALE sets how big the patches are.',
     speckle: 'Tiny soft flecks, clumped unevenly. GRAIN sets how many.',
+    edge: 'Paint along the edge of a shape (where its paint meets transparency): the edge gets chipped and beveled like worn stone. SCALE = chip size, WEAR = how much is chipped away, BEVEL = rim width, LIGHT = which edges catch the light. Removes pixels like an eraser.',
     crack: 'Drag a rough line; the crack is generated from it. STONE = hard fracture with sharp corners and chips, SOFT = smooth organic crack. JAGGED = how zig-zag it is, BRANCH = how many offshoots. LIGHT sets which lip catches the light. Size is the crack width.'
   };
   function txSave() { try { localStorage.setItem(TX_KEY, JSON.stringify(state.tx)); } catch (err) { /* optional */ } }
@@ -6771,6 +6918,8 @@ const Pose = (() => {
     $('#txGrain').value = t.grain; $('#txGrainOut').textContent = t.grain + '%';
     $('#txJag').value = t.jag; $('#txJagOut').textContent = t.jag + '%';
     $('#txBranch').value = t.branch; $('#txBranchOut').textContent = t.branch ? t.branch + '%' : 'NONE';
+    $('#txWear').value = t.wear; $('#txWearOut').textContent = t.wear + '%';
+    $('#txBev').value = t.bevel; $('#txBevOut').textContent = t.bevel + 'px';
     $('#txAng').value = t.angle; $('#txAngOut').innerHTML = t.angle + '&deg;';
     $('#txShadow').value = t.shadow; $('#txLight').value = t.light;
     $$('#txCrStyle [data-cr]').forEach(b => b.classList.toggle('on', b.dataset.cr === t.crStyle));
@@ -6781,15 +6930,15 @@ const Pose = (() => {
     const sv = JSON.parse(localStorage.getItem(TX_KEY) || 'null');
     if (sv && typeof sv === 'object') {
       const t = state.tx, num = (k, a, b) => { if (Number.isFinite(sv[k])) t[k] = clamp(Math.round(sv[k]), a, b); };
-      num('power', 1, 100); num('scale', 10, 200); num('grain', 0, 100); num('jag', 0, 100); num('branch', 0, 100); num('angle', 0, 359); num('seed', 0, 2147483646);
-      if (['stone', 'blotch', 'speckle', 'crack'].includes(sv.type)) t.type = sv.type;
+      num('power', 1, 100); num('scale', 10, 200); num('grain', 0, 100); num('jag', 0, 100); num('branch', 0, 100); num('angle', 0, 359); num('wear', 0, 100); num('bevel', 1, 20); num('seed', 0, 2147483646);
+      if (['stone', 'blotch', 'speckle', 'crack', 'edge'].includes(sv.type)) t.type = sv.type;
       if (sv.crStyle === 'soft' || sv.crStyle === 'stone') t.crStyle = sv.crStyle;
       if ($('#txShadow').querySelector('option[value="' + sv.shadow + '"]')) t.shadow = sv.shadow;
       if ($('#txLight').querySelector('option[value="' + sv.light + '"]')) t.light = sv.light;
     }
   } catch (err) { /* optional */ }
   txSync();
-  [['#txPow', 'power'], ['#txScale', 'scale'], ['#txGrain', 'grain'], ['#txJag', 'jag'], ['#txBranch', 'branch'], ['#txAng', 'angle']].forEach(([id, k]) =>
+  [['#txPow', 'power'], ['#txScale', 'scale'], ['#txGrain', 'grain'], ['#txJag', 'jag'], ['#txBranch', 'branch'], ['#txAng', 'angle'], ['#txWear', 'wear'], ['#txBev', 'bevel']].forEach(([id, k]) =>
     $(id).addEventListener('input', e => { state.tx[k] = +e.target.value; txSync(); txSave(); }));
   $$('#txCrStyle [data-cr]').forEach(b => b.addEventListener('click', () => { state.tx.crStyle = b.dataset.cr; txSync(); txSave(); }));
   $('#txType').addEventListener('change', e => { state.tx.type = e.target.value; txSync(); syncSize(); txSave(); e.target.blur(); });
@@ -7067,7 +7216,7 @@ const Pose = (() => {
     brush: { name: 'Thick brush', min: 10, max: 100, def: 20 }
   };
   const TOOL_SIZES = { eraser: { min: 1, max: 100, def: 10 }, blur: { min: 1, max: 100, def: 20 }, wrinkle: { min: 6, max: 120, def: 28 },
-    tx_stone: { min: 8, max: 200, def: 60 }, tx_blotch: { min: 8, max: 200, def: 60 }, tx_speckle: { min: 8, max: 200, def: 60 }, tx_crack: { min: 1, max: 24, def: 3 } };
+    tx_stone: { min: 8, max: 200, def: 60 }, tx_blotch: { min: 8, max: 200, def: 60 }, tx_speckle: { min: 8, max: 200, def: 60 }, tx_crack: { min: 1, max: 24, def: 3 }, tx_edge: { min: 8, max: 200, def: 40 } };
   const sizeIn = $('#size');
   const sizeKey = () => state.tool === 'eraser' ? 'eraser' : state.tool === 'blur' ? 'blur' : state.tool === 'wrinkle' ? 'wrinkle' : state.tool === 'texture' ? 'tx_' + state.tx.type : state.brushId;
   const sizeRange = k => BRUSHES[k] || TOOL_SIZES[k];
