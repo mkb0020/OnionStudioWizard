@@ -111,7 +111,7 @@ header .tb.hb svg{width:16px;height:16px}
 #world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 #world>*{position:absolute;left:0;top:0;width:1000px;height:1000px}
 #paper{background:#fff;box-shadow:0 0 0 1px var(--acc2),0 0 40px #830cde44,0 0 90px #00ffff22}
-#view,#overlay,#onion,#ruler,#guide,#bendPrev,#posePrev,#sqPrev,#jtPrev,#swPrev{pointer-events:none}
+#view,#overlay,#onion,#ruler,#guide,#bendPrev,#posePrev,#sqPrev,#jtPrev,#swPrev,#ltPrev{pointer-events:none}
 #ruler[hidden]{display:none}
 /* tile mode grid: plain DOM over the canvases (no pixels, never exported) */
 #tileGrid{pointer-events:none;overflow:hidden;--cs:250px;
@@ -408,6 +408,7 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
       <button class="tb" data-tool="squash" title="Squash &amp; stretch (S): squash or stretch a layer, keeping its volume; ANIMATE sets it per frame"><svg viewBox="0 0 24 24"><ellipse cx="7" cy="17" rx="5" ry="3"/><ellipse cx="17" cy="10" rx="3" ry="7"/><path d="M7 4v6M5 8l2 2 2-2" opacity=".7"/></svg></button>
       <button class="tb" data-tool="joint" title="Joint (Z): link 2-3 layers of this frame at joints (thigh + calf at the knee), then turn, bend or move them together right on the canvas"><svg viewBox="0 0 24 24"><path d="M4 4l6 9"/><path d="M10 13l9 4"/><circle cx="10" cy="13" r="2.4"/><circle cx="4" cy="4" r="1.6"/><circle cx="19" cy="17" r="1.6"/></svg></button>
       <button class="tb" data-tool="sway" title="Sway: organic fur / shag motion on every frame. Roots from the body layer (or a drawn line), looping waves across each strand, follow-through from the body's motion"><svg viewBox="0 0 24 24"><path d="M4 4h16"/><path d="M7 4c0 5-3 7-1 12"/><path d="M12 4c0 6 3 8 1 15"/><path d="M17 4c0 4-3 6-1 10"/></svg></button>
+      <button class="tb" data-tool="light" title="Light: place the sun once for the whole project; APPLY casts the layer's shadow onto the layer below and lights its edges (this frame or all frames)"><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.5"/><path d="M9 2v1.5M9 14.5V16M2 9h1.5M14.5 9H16M4 4l1 1M13 13l1 1M14 4l-1 1M4 14l1-1"/><path d="M12 21l9-9v6l-3 3Z" fill="currentColor" opacity=".55" stroke="none"/></svg></button>
       <button class="tb" id="rulerBtn"><svg viewBox="0 0 24 24"><path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></svg></button>
       <button class="tb" id="tileBtn" title="Tile mode: split the canvas into a grid; every stroke, fill, move and transform stays inside one cell"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M7.5 3v18M12 3v18M16.5 3v18M3 7.5h18M3 12h18M3 16.5h18" opacity=".7"/><rect x="12" y="7.5" width="4.5" height="4.5" fill="currentColor" stroke="none"/></svg></button>
       <button class="tb" id="popBtn"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/><path d="M10 13l4-4M11 9h3v3"/></svg></button>
@@ -787,6 +788,27 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
       <p class="note" id="jtNote"></p>
     </div>
 
+    <div class="sec" id="lightSec" hidden>
+      <h2>Light <span class="sub">drag on the canvas to place the sun</span></h2>
+      <div class="onion-row"><span class="lbl">ANGLE</span><input type="range" id="ltAngle" min="0" max="359" value="225"><output id="ltAngleOut">225&deg;</output></div>
+      <div class="onion-row"><span class="lbl">LENGTH</span><input type="range" id="ltLen" min="0" max="200" value="40" title="How far the shadow reaches (higher = object stands taller / light is lower)"><output id="ltLenOut">40px</output></div>
+      <div class="onion-row"><span class="lbl">SOFT</span><input type="range" id="ltSoft" min="0" max="30" value="6" title="Shadow blur"><output id="ltSoftOut">6px</output></div>
+      <div class="onion-row"><span class="lbl">SHADOW</span><input type="range" id="ltShadow" min="0" max="100" value="45" title="Shadow strength (0 = no shadow)"><output id="ltShadowOut">45%</output></div>
+      <div class="onion-row"><span class="lbl">DARK</span><select id="ltDark" style="flex:1;min-width:0"><option value="#37025a">Violet</option><option value="#170032" selected>Void</option><option value="#2a2f45">Slate</option><option value="#730132">Plum</option><option value="#000000">Ink</option></select></div>
+      <div class="onion-row"><span class="lbl">RIM</span><input type="range" id="ltRim" min="1" max="30" value="8" title="Width of the lit (and shaded) edge band"><output id="ltRimOut">8px</output></div>
+      <div class="onion-row"><span class="lbl">GLOW</span><input type="range" id="ltGlow" min="0" max="100" value="55" title="Highlight on edges facing the light"><output id="ltGlowOut">55%</output></div>
+      <div class="onion-row"><span class="lbl">SHADE</span><input type="range" id="ltShade" min="0" max="100" value="30" title="Darker band on the edges facing away"><output id="ltShadeOut">30%</output></div>
+      <div class="onion-row"><span class="lbl">LIGHT</span><select id="ltLight" style="flex:1;min-width:0"><option value="#C4C3D0">Lavender</option><option value="#DBE2E9">Cool white</option><option value="#9090C0">Periwinkle</option><option value="#FFC7FF">Blush</option><option value="#ffffff">White</option></select></div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <button class="tgl on" id="ltPreview" style="width:auto;flex:1" title="Show the result live on the selected layer while this tool is open">PREVIEW</button>
+        <button class="tgl on" id="ltLink" style="width:auto;flex:1" title="Keep the crack, worn edge and wrinkle brushes lit from the same angle">LINK BRUSHES</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button class="btn sm" id="ltApply" style="flex:1" title="Make / update the shadow and light layers for the selected layer on this frame (one undo)">APPLY</button>
+        <button class="btn sm" id="ltApplyAll" style="flex:1" title="Same, on every frame that has a layer with this name (one undo)">ALL FRAMES</button>
+      </div>
+      <p class="note">Writes "&lt;layer&gt; shadow" under the layer (clipped to the layer below it) and "&lt;layer&gt; light" over it (clipped to the layer). Apply again any time to update them. Shift snaps the sun to 15&deg;.</p>
+    </div>
     <div class="sec" id="swaySec" hidden>
       <h2>Sway <span class="sub">fur / shag, all frames</span></h2>
       <div class="onion-row">
@@ -927,6 +949,7 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
       <canvas id="sqPrev" width="1000" height="1000"></canvas>
       <canvas id="jtPrev" width="1000" height="1000"></canvas>
       <canvas id="swPrev" width="1000" height="1000"></canvas>
+      <canvas id="ltPrev" width="1000" height="1000"></canvas>
       <canvas id="overlay" width="1000" height="1000"></canvas>
       <div id="tileGrid" hidden><div id="tileSel" hidden></div></div>
     </div>
@@ -5030,7 +5053,8 @@ const Pose = (() => {
     const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); sqDraw(x, l.canvas, a, A);
     sqPrevCache.set(l, { key, cv }); return cv;
   }
-  Engine.setLayerView((l, f) => (jtReady && jtView(l, f)) || (swReady && swView(l, f)) || sqView(l, f));   // JOINT drag preview, then SWAY, then squash
+  Engine.setLayerView((l, f) => (jtReady && jtView(l, f)) || (swReady && swView(l, f)) || (ltReady && ltView(l, f)) || sqView(l, f));   // JOINT drag preview, SWAY, LIGHT, then squash
+  let ltReady = false;   // JOINT drag preview, then SWAY, then squash
 
   const sqD0 = () => 150 / state.zoom;                          // arrow length at 0% (canvas px, steady on screen)
   function sqGeo() {
@@ -5896,6 +5920,181 @@ const Pose = (() => {
   syncSwUI();
   window.__sw = { state: sw, frame: i => swFrame(i), apply: () => swApplyAll(), load: m => loadSw(m), manifest: () => swManifest() };
 
+  /* ---------- LIGHT tool ----------
+     One light for the whole project, so shading stays consistent from frame to frame and layer to layer.
+     Drag on the canvas to place the sun (its direction from the canvas center); the angle uses the same convention as
+     the texture brushes' LIGHT (225 = from the upper left), and LINK BRUSHES keeps crack / worn edge / wrinkle in step.
+     APPLY builds two layers for the active layer (matched by name on every frame with ALL FRAMES), one undo:
+       "<name> shadow": the layer swept LENGTH px away from the light (a cast shadow that stays attached, like a block
+         resting on the ground), blurred by SOFT, in the DARK color at SHADOW opacity, cut out under the layer itself.
+         It sits just under the layer as a clipping mask, so it only lands on the paint below it.
+       "<name> light": a RIM-wide band of LIGHT color on edges facing the light (GLOW), and a darker band on the far
+         edges (SHADE), clipped to the layer.
+     Re-applying replaces both. While the tool is open (PREVIEW) the result is shown live on screen only (setLayerView),
+     with the old shadow / light layers hidden so nothing doubles up. Settings: project.json `light`, localStorage dtLight. */
+  const LT_DEF = { angle: 225, length: 40, soft: 6, shadow: 45, dark: '#170032', rim: 8, glow: 55, shade: 30, light: '#DBE2E9', preview: true, link: true };
+  const lt = Object.assign({}, LT_DEF);
+  const ltEl = $('#ltPrev'), ltctx = ltEl.getContext('2d');
+  let ltdrag = null, ltRaf = 0, ltCache = null;
+  const ltOn = () => state.tool === 'light';
+  const ltNames = n => ({ shadow: n + ' shadow', light: n + ' light' });
+  const isLtLayer = n => / (shadow|light)$/.test(n);
+  const ltCv = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+  // Nearest unclipped layer under src that is not its own shadow (what a clipped shadow layer would land on).
+  function ltBase(f, src) {
+    const N = ltNames(src.name);
+    for (let j = f.layers.indexOf(src) - 1; j >= 0; j--) { const l = f.layers[j]; if (l.name === N.shadow) continue; if (!l.clip) return l; }
+    return null;
+  }
+  function ltBuild(src, w, h) {
+    const a = lt.angle * Math.PI / 180, Lx = Math.cos(a), Ly = Math.sin(a);
+    let sh = null, li = null;
+    if (lt.shadow > 0 && lt.length > 0) {
+      const s = ltCv(w, h), x = s.getContext('2d');
+      const n = Math.min(160, Math.max(1, Math.ceil(lt.length)));
+      for (let k = 1; k <= n; k++) { const d = lt.length * k / n; x.drawImage(src, -Lx * d, -Ly * d); }   // sweep away from the light
+      x.globalCompositeOperation = 'source-in'; x.fillStyle = lt.dark; x.fillRect(0, 0, w, h);
+      sh = ltCv(w, h); const y = sh.getContext('2d');
+      if (lt.soft > 0) y.filter = 'blur(' + lt.soft + 'px)';
+      y.globalAlpha = lt.shadow / 100; y.drawImage(s, 0, 0);
+      y.filter = 'none'; y.globalAlpha = 1; y.globalCompositeOperation = 'destination-out'; y.drawImage(src, 0, 0);   // not under the layer itself
+    }
+    if (lt.rim > 0 && (lt.glow > 0 || lt.shade > 0)) {
+      li = ltCv(w, h); const x = li.getContext('2d'), acc = ltCv(w, h), ac = acc.getContext('2d'), t = ltCv(w, h), tc = t.getContext('2d');
+      // ox, oy = toward the side that must be EMPTY for a pixel to count as edge; graded over the RIM width
+      const band = (ox, oy, color, alpha) => {
+        if (alpha <= 0) return;
+        const n = Math.min(8, Math.max(1, Math.ceil(lt.rim)));
+        ac.globalCompositeOperation = 'source-over'; ac.globalAlpha = 1; ac.filter = 'none'; ac.clearRect(0, 0, w, h);
+        for (let i = 1; i <= n; i++) {
+          const d = lt.rim * i / n;
+          tc.globalCompositeOperation = 'copy'; tc.drawImage(src, 0, 0);
+          tc.globalCompositeOperation = 'destination-out'; tc.drawImage(src, -ox * d, -oy * d);
+          ac.globalCompositeOperation = 'lighter'; ac.globalAlpha = 1 / n; ac.drawImage(t, 0, 0);
+        }
+        ac.globalAlpha = 1; ac.globalCompositeOperation = 'source-in'; ac.fillStyle = color; ac.fillRect(0, 0, w, h);
+        x.save(); x.globalAlpha = alpha; x.filter = 'blur(' + Math.max(0.5, lt.rim * 0.3) + 'px)'; x.drawImage(acc, 0, 0); x.restore();
+      };
+      band(-Lx, -Ly, lt.dark, lt.shade / 100);                        // far side: empty on the side away from the light
+      band(Lx, Ly, lt.light, lt.glow / 100);                          // lit side: empty toward the light
+      x.globalCompositeOperation = 'destination-in'; x.drawImage(src, 0, 0);    // only on the layer's own pixels
+    }
+    return { sh, li };
+  }
+  // On-screen preview: the active layer is shown with its shadow (cut to the base below) and light baked around it.
+  function ltView(l, f) {
+    if (!ltOn() || !lt.preview || playing || f !== project.frame) return null;
+    const act = project.layer; if (!act || isLtLayer(act.name)) return null;
+    const N = ltNames(act.name);
+    if (l.name === N.shadow || l.name === N.light) { if (!ltView.blank) ltView.blank = ltCv(1, 1); return ltView.blank; }
+    if (l !== act) return null;
+    const base = ltBase(f, act), w = act.canvas.width, h = act.canvas.height;
+    const key = [act.id, act.ver, base ? base.id + ':' + base.ver : '-', JSON.stringify(lt)].join('|');
+    if (ltCache && ltCache.key === key) return ltCache.cv;
+    const b = ltBuild(act.canvas, w, h), cv = ltCache && ltCache.cv.width === w ? ltCache.cv : ltCv(w, h), x = cv.getContext('2d');
+    x.clearRect(0, 0, w, h);
+    if (b.sh && base) { const t = ltCv(w, h), tc = t.getContext('2d'); tc.drawImage(b.sh, 0, 0); tc.globalCompositeOperation = 'destination-in'; tc.drawImage(base.canvas, 0, 0); x.globalAlpha = 1 / Math.max(0.01, act.opacity); x.drawImage(t, 0, 0); x.globalAlpha = 1; }
+    x.drawImage(act.canvas, 0, 0);
+    if (b.li) x.drawImage(b.li, 0, 0);
+    ltCache = { key, cv }; return cv;
+  }
+  function drawLt() {
+    ltctx.clearRect(0, 0, ltEl.width, ltEl.height);
+    if (!ltOn() || playing) return;
+    const z = state.zoom, c = FRAME / 2, a = lt.angle * Math.PI / 180, R = FRAME * 0.44, sx = c + Math.cos(a) * R, sy = c + Math.sin(a) * R;
+    ltctx.save();
+    ltctx.strokeStyle = '#fecd39'; ltctx.fillStyle = '#fecd39'; ltctx.lineWidth = 2 / z;
+    ltctx.setLineDash([8 / z, 6 / z]); ltctx.globalAlpha = 0.7;
+    ltctx.beginPath(); ltctx.moveTo(c, c); ltctx.lineTo(sx, sy); ltctx.stroke();
+    ltctx.setLineDash([]); ltctx.globalAlpha = 1;
+    const r = 14 / z;
+    ltctx.beginPath(); ltctx.arc(sx, sy, r, 0, Math.PI * 2); ltctx.fill();
+    for (let i = 0; i < 8; i++) { const t = i * Math.PI / 4; ltctx.beginPath(); ltctx.moveTo(sx + Math.cos(t) * r * 1.5, sy + Math.sin(t) * r * 1.5); ltctx.lineTo(sx + Math.cos(t) * r * 2.3, sy + Math.sin(t) * r * 2.3); ltctx.stroke(); }
+    ltctx.beginPath(); ltctx.arc(c, c, 4 / z, 0, Math.PI * 2); ltctx.fill();
+    ltctx.restore();
+  }
+  function requestLt() { if (ltRaf) return; ltRaf = requestAnimationFrame(() => { ltRaf = 0; drawLt(); }); }
+  function ltSave() { try { localStorage.setItem('dtLight', JSON.stringify(lt)); } catch (err) { /* optional */ } }
+  function ltRefresh(save = true) {
+    if (lt.link) { state.tx.angle = lt.angle; state.wr.angle = lt.angle; try { txSync(); txSave(); } catch (err) { /* texture panel not ready yet */ } try { wrSync(); wrSave(); } catch (err) { /* optional */ } }
+    syncLtUI(); requestRender(); requestOnion(); requestLt();
+    if (save) { ltSave(); project.dirty = true; }
+  }
+  function ltAngleAt(p, snap) {
+    let d = Math.atan2(p.y - FRAME / 2, p.x - FRAME / 2) * 180 / Math.PI;
+    if (snap) d = Math.round(d / 15) * 15;
+    return Math.round((d % 360 + 360) % 360);
+  }
+  function ltDown(e, p) { ltdrag = { id: e.pointerId }; lt.angle = ltAngleAt(p, e.shiftKey); ltRefresh(false); }
+  function ltMove(p, e) { lt.angle = ltAngleAt(p, e && e.shiftKey); ltRefresh(false); }
+  function ltUp() { ltdrag = null; ltRefresh(); }
+  function cancelLtDrag() { ltdrag = null; }
+  function ltApply(all) {
+    if (!frameGuard()) return;
+    const name = project.layer.name, N = ltNames(name), w = project.width, h = project.height;
+    if (isLtLayer(name)) { flash('Select the drawing layer, not its shadow / light layer'); return; }
+    const jobs = []; let noBase = 0;
+    (all ? project.frames : [project.frame]).forEach(f => {
+      const src = f.layers.find(l => l.name === name); if (!src) return;
+      const b = ltBuild(src.canvas, w, h), base = ltBase(f, src);
+      if (b.sh && !base) noBase++;
+      for (const [kind, cv] of [['shadow', base ? b.sh : null], ['light', b.li]]) {
+        if (!cv) continue;
+        let out = f.layers.find(l => l.name === N[kind]), made = false, before = null;
+        if (out) before = out.ctx.getImageData(0, 0, w, h); else { out = new Engine.Layer(w, h, N[kind]); out.clip = true; out.onion = false; made = true; }
+        const tc = ltCv(w, h).getContext('2d'); tc.drawImage(cv, 0, 0);
+        jobs.push({ f, src, kind, out, made, before, after: tc.getImageData(0, 0, w, h), clipWas: out.clip });
+      }
+    });
+    if (!jobs.length) { flash(noBase ? 'Nothing below this layer for the shadow to fall on' : 'Nothing to light: turn up GLOW / SHADE or SHADOW'); return; }
+    const keepActive = (f, fn) => { const act = f.layers[f.activeLayer]; fn(); const i = f.layers.indexOf(act); if (i >= 0) f.activeLayer = i; };
+    const put = () => jobs.forEach(j => keepActive(j.f, () => {
+      if (j.made) { if (!j.f.layers.includes(j.out)) { const i = j.f.layers.indexOf(j.src); j.f.layers.splice(j.kind === 'shadow' ? i : i + 1, 0, j.out); } }
+      j.out.clip = true; j.out.ctx.putImageData(j.after, 0, 0); j.out.ver++;
+    }));
+    const take = () => jobs.slice().reverse().forEach(j => keepActive(j.f, () => {
+      if (j.made) { const k = j.f.layers.indexOf(j.out); if (k >= 0) j.f.layers.splice(k, 1); }
+      else { j.out.ctx.putImageData(j.before, 0, 0); j.out.clip = j.clipWas; j.out.ver++; }
+    }));
+    put(); project.dirty = true;
+    history.push({ label: all ? 'Apply light (all frames)' : 'Apply light', bytes: jobs.length * w * h * 8, thumbsAll: true,
+      undo: () => { take(); refreshLayers(); requestRender(); }, redo: () => { put(); refreshLayers(); requestRender(); } });
+    project.frames.forEach((_, i) => drawThumb(i)); refreshLayers(); requestRender();
+    const fr = new Set(jobs.map(j => j.f)).size;
+    flash('Light applied to "' + name + '"' + (all ? ' on ' + fr + ' frame' + (fr > 1 ? 's' : '') : '') + (noBase ? ' (no layer below for the shadow on ' + noBase + ')' : ''));
+  }
+  const LT_SLIDERS = [['#ltAngle', 'angle', v => v + '°'], ['#ltLen', 'length', v => v + 'px'], ['#ltSoft', 'soft', v => v + 'px'], ['#ltShadow', 'shadow', v => v + '%'],
+    ['#ltRim', 'rim', v => v + 'px'], ['#ltGlow', 'glow', v => v + '%'], ['#ltShade', 'shade', v => v + '%']];
+  function syncLtUI() {
+    LT_SLIDERS.forEach(([id, k, show]) => { const el = $(id); if (+el.value !== lt[k]) el.value = lt[k]; $(id + 'Out').textContent = show(lt[k]); });
+    $('#ltDark').value = lt.dark; $('#ltLight').value = lt.light;
+    $('#ltPreview').classList.toggle('on', lt.preview); $('#ltLink').classList.toggle('on', lt.link);
+  }
+  LT_SLIDERS.forEach(([id, k]) => $(id).addEventListener('input', e => { lt[k] = +e.target.value; ltRefresh(); }));
+  $('#ltDark').addEventListener('change', e => { lt.dark = e.target.value; ltRefresh(); e.target.blur(); });
+  $('#ltLight').addEventListener('change', e => { lt.light = e.target.value; ltRefresh(); e.target.blur(); });
+  $('#ltPreview').addEventListener('click', () => { lt.preview = !lt.preview; ltRefresh(); });
+  $('#ltLink').addEventListener('click', () => { lt.link = !lt.link; ltRefresh(); });
+  $('#ltApply').addEventListener('click', e => { ltApply(false); e.currentTarget.blur(); });
+  $('#ltApplyAll').addEventListener('click', e => { ltApply(true); e.currentTarget.blur(); });
+  function loadLt(m) {
+    let src = m;
+    if (!src || typeof src !== 'object') { try { src = JSON.parse(localStorage.getItem('dtLight') || 'null'); } catch (err) { src = null; } }
+    Object.assign(lt, LT_DEF);
+    if (src && typeof src === 'object') {
+      const num = (k, a, b) => { if (Number.isFinite(src[k])) lt[k] = clamp(Math.round(src[k]), a, b); };
+      num('angle', 0, 359); num('length', 0, 200); num('soft', 0, 30); num('shadow', 0, 100); num('rim', 1, 30); num('glow', 0, 100); num('shade', 0, 100);
+      if (/^#[0-9a-f]{6}$/i.test(src.dark || '') && $('#ltDark').querySelector('option[value="' + src.dark + '"]')) lt.dark = src.dark;
+      if (/^#[0-9a-f]{6}$/i.test(src.light || '') && $('#ltLight').querySelector('option[value="' + src.light + '"]')) lt.light = src.light;
+      if (typeof src.preview === 'boolean') lt.preview = src.preview;
+      if (typeof src.link === 'boolean') lt.link = src.link;
+    }
+    ltCache = null; syncLtUI(); requestRender(); requestLt();
+  }
+  const ltManifest = () => Object.assign({}, lt);
+  ltReady = true; loadLt(null);
+  window.__light = { state: lt, apply: all => ltApply(all), build: (c, w, h) => ltBuild(c, w, h), load: m => loadLt(m) };   // test hook
+
   /* ---------- full-canvas modal: a floating neon panel that mirrors the whole canvas live (drag the title bar, resize from the corner) ---------- */
   const popEl = $('#popModal'), popCv = $('#popCanvas'), popCtx = popCv.getContext('2d'), popTitle = $('#popTitle');
   let popBg = '', popPix = '', popLbl = '', popPlaced = false;
@@ -6084,6 +6283,9 @@ const Pose = (() => {
     if (t !== 'joint') cancelJtDrag();
     if (jtReady) { syncJtUI(); requestJt(); }
     $('#swaySec').hidden = t !== 'sway';
+    $('#lightSec').hidden = t !== 'light';
+    if (t !== 'light') cancelLtDrag();
+    if (ltReady) { ltCache = null; requestRender(); requestOnion(); requestLt(); }
     if (t !== 'sway') cancelSwDrag();
     if (swReady) { swRefresh(); }
     if (t !== 'wave') cancelWaveDrag();
@@ -6101,7 +6303,7 @@ const Pose = (() => {
     cursorEl.style.width = cursorEl.style.height = d + 'px';
   }
   function moveCursor(e) {
-    if (e.pointerType === 'touch' || state.tool === 'hand' || state.tool === 'move' || state.tool === 'fill' || state.tool === 'picker' || state.tool === 'wave' || state.tool === 'bend' || state.tool === 'pose' || state.tool === 'squash' || state.tool === 'joint' || state.space) { cursorEl.style.display = 'none'; return; }
+    if (e.pointerType === 'touch' || state.tool === 'hand' || state.tool === 'move' || state.tool === 'fill' || state.tool === 'picker' || state.tool === 'wave' || state.tool === 'bend' || state.tool === 'pose' || state.tool === 'squash' || state.tool === 'joint' || state.tool === 'light' || state.space) { cursorEl.style.display = 'none'; return; }
     const s = stagePt(e);
     cursorEl.style.display = 'block';
     cursorEl.style.left = s.x + 'px'; cursorEl.style.top = s.y + 'px';
@@ -6468,6 +6670,9 @@ const Pose = (() => {
     } else if (state.tool === 'sway') {
       if (chain) finishChain();
       swDown(e, p);
+    } else if (state.tool === 'light') {
+      if (chain) finishChain();
+      ltDown(e, p);
     }
   });
 
@@ -6490,6 +6695,7 @@ const Pose = (() => {
     if (sqdrag && sqdrag.id === e.pointerId) { sqMove(p); return; }
     if (jtdrag && jtdrag.id === e.pointerId) { jtMove(p); return; }
     if (swdrag && swdrag.id === e.pointerId) { swMove(p); return; }
+    if (ltdrag && ltdrag.id === e.pointerId) { ltMove(p, e); return; }
     if (drag && drag.id === e.pointerId) {
       const dx = Math.round(p.x - drag.start.x), dy = Math.round(p.y - drag.start.y);
       if (drag.shift.set(dx, dy)) { flash('Move ' + drag.shift.dx + ', ' + drag.shift.dy); requestRender(); }
@@ -6515,6 +6721,7 @@ const Pose = (() => {
     if (jtdrag && jtdrag.id === e.pointerId) { jtUp(e.type === 'pointerup'); return; }
     if (jtTap && jtTap.id === e.pointerId) { jtTapUp(e, e.type === 'pointerup'); return; }
     if (swdrag && swdrag.id === e.pointerId) { swUp(e.type === 'pointerup'); return; }
+    if (ltdrag && ltdrag.id === e.pointerId) { ltUp(); return; }
     if (stroke && stroke.id === e.pointerId) {
       if (touchAssist && stroke.touch && e.pointerType === 'touch') holdStroke(e); else endStroke();
       return;
@@ -7658,6 +7865,7 @@ const Pose = (() => {
       joints: jtManifest(),
       sway: swManifest(),
       tile: tileManifest(),
+      light: ltManifest(),
       export: { name: $('#exName').value, size: exSize(), mode: $('#exMode').value, layout: $('#exLayout').value, cols: +$('#exCols').value || 4, timingJson: exJson },
       frames: snap.map(s => ({
         hold: s.frame.hold, activeLayer: Math.min(s.frame.activeLayer, s.layers.length - 1),
@@ -7759,6 +7967,7 @@ const Pose = (() => {
     loadJt(m.joints, frames);
     loadSw(m.sway);
     loadTile(m.tile);
+    loadLt(m.light);
     savedRev = history.rev;
     rebuildStrip(); refreshLayers(); requestRender(); requestOnion(); updateStatus();
   }
