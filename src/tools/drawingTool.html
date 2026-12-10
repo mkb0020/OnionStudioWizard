@@ -182,6 +182,10 @@ select,.btn{font-family:var(--ui);font-size:11px;font-weight:600;color:var(--txt
 .seg button+button{border-left:1px solid var(--acc)}
 .seg button:hover{color:#fff}
 .seg button.on{background:#00ffff14;color:var(--cy);box-shadow:inset 0 0 10px #00ffff22}
+/* tile grid sizes: 6 choices don't fit one row in the side panel, so 2 rows of 3 */
+#tileN{display:grid;grid-template-columns:repeat(3,1fr)}
+#tileN button:nth-child(3n+1){border-left:0}
+#tileN button:nth-child(n+4){border-top:1px solid var(--acc)}
 
 .onion-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .onion-row input[type=range]{flex:1;min-width:0}
@@ -409,7 +413,7 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
 
     <div class="sec" id="tileSec" hidden>
       <h2>Tiles <span class="sub">each cell is its own space</span></h2>
-      <div class="seg" id="tileN"><button data-n="2">2&times;2</button><button data-n="4" class="on">4&times;4</button><button data-n="5">5&times;5</button><button data-n="8">8&times;8</button></div>
+      <div class="seg" id="tileN"><button data-n="2">2&times;2</button><button data-n="4" class="on">4&times;4</button><button data-n="5">5&times;5</button><button data-n="8">8&times;8</button><button data-n="16">16&times;16</button><button data-n="32">32&times;32</button></div>
       <div class="onion-row" style="margin-top:8px"><span class="lbl">CELL</span><output id="tileCellOut" style="flex:1;font-family:var(--mono);font-size:11px;color:var(--cy)">TAP A CELL</output></div>
       <div class="onion-row">
         <button class="btn sm" id="tileClear" style="flex:1" title="Clear the selected cell on this layer (ALL FRAMES in the layer menu: every frame)">CLEAR</button>
@@ -3699,7 +3703,7 @@ const Pose = (() => {
     let src = m;
     if (!src || typeof src !== 'object') { try { src = JSON.parse(localStorage.getItem('dtTile') || 'null'); } catch (err) { src = null; } }
     src = src || {};
-    t.n = [2, 4, 5, 8].includes(+src.n) ? +src.n : 4;
+    t.n = [2, 4, 5, 8, 16, 32].includes(+src.n) ? +src.n : 4;
     t.on = !!src.on;
     t.sel = Number.isInteger(src.sel) && src.sel >= 0 && src.sel < t.n * t.n ? src.sel : -1;
     syncTileUI();
