@@ -478,7 +478,7 @@
       else if (e.type === 'shiver') { const r = () => Math.random() * 2 - 1; o.bodyRot += r() * C.shiverBody; o.neck += r() * C.shiverNeck; o.tail += r() * C.shiverTail; o.jx += r() * C.shiverPx; }
       else if (e.type === 'neckCrane') o.neck += e.angle;
     }
-    g.out = o; g.label = names.join(' + '); return o;
+    g.out = o; g.ver = (g.ver || 0) + 1; g.label = names.join(' + '); return o;   // ver: changes whenever the glitch output does (ghost layers cache on it)
   }
 
   const groundSpeed = R => R.G.stride / R.G.duty / R.G.cycleSec;

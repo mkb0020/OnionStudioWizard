@@ -9,7 +9,8 @@
 <script src="js/capeSim.js"></script>  <!-- THE VERLET CLOTH SIM, THE SAME CODE CAPE LAB RUNS -->
 <script src="js/audio.js"></script>  <!-- SFX (WEB AUDIO). PLAIN FILE, NO DOM: REUSABLE IN THE GAME -->
 <script src="js/musicEngine.js"></script>  <!-- THE LAYERED SECTION MUSIC (SAME ENGINE AS THE DJ BOOTH AND THE GAME) -->
-<script src="js/puppetRig.js"></script>  <!-- LIVE CODE PUPPETS (THE SPINDLER): SAME CORE AS THE PUPPET RIG TOOL -->
+<script src="js/puppetRig.js"></script>  <!-- LIVE CODE PUPPETS (THE SPINDLER, SWARM): SAME CORE AS THE PUPPET RIG TOOL -->
+<script src="js/flySwarm.js"></script>  <!-- SWARM'S FLIES + DISSOLVING GHOST: SAME CODE AS SWARM LAB -->
 <title>PLAY - Sprite Playground</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#030013}
@@ -624,7 +625,8 @@ async function loadAssets() {
   try { IMG.arcade = await loadImg(ARCADE.src); buildArcade(); } catch (e) { console.warn('[play] no arcade backdrop (' + e.message + ')'); }      // OPTIONAL: PLAY RUNS WITHOUT THEM
   try { IMG.bgBottom = await loadImg(BG_BOTTOM.src); } catch (e) { console.warn('[play] no floor strip (' + e.message + ')'); }
   for (const [kind, K] of Object.entries(CRITTER_KINDS)) {
-    for (const st of ['idle', 'walk', 'smash']) if (K[st]) IMG['critter_' + kind + '_' + st] = await loadImg(CRITTER_DIR + K[st].src);   // NO walk SHEET = IDLE-ONLY CRITTER
+    for (const st of ['idle', 'walk', 'smash']) if (K[st] && K[st].src) IMG['critter_' + kind + '_' + st] = await loadImg(CRITTER_DIR + K[st].src);   // NO walk SHEET = IDLE-ONLY CRITTER. NO src = DRAWN IN CODE (SWARM)
+    if (K.swarm) try { IMG['critter_' + kind + '_flies'] = await loadImg(CRITTER_DIR + K.swarm.src); } catch (e) { console.warn('[play] ' + kind + ': no fly sprites (' + e.message + ')'); }
     if (K.pat) try { const im = await loadImg(CRITTER_DIR + K.pat.src); IMG['critter_' + kind + '_pat'] = im; K.pat.tops = measureHeadTops(im, K.pat); } catch (e) { console.warn('[play] ' + kind + ': no head pat sheet (' + e.message + ')'); }
     if (K.puppet) try { await loadPuppet(kind, K); } catch (e) { console.warn('[play] ' + kind + ': puppet off, using the sheets (' + e.message + ')'); }   // OPTIONAL
   }
@@ -1135,8 +1137,30 @@ const CRITTER_KINDS = {
     // (PUPPET RIG TOOL OR THE JSON). UNTIL THEN, OR IF THE RIG FAILS TO LOAD, THE idle / walk SHEETS + head TWITCH ABOVE ARE USED. on: false = SHEETS
     puppet: { on: true, rig: 'json_files/critters/spindler_rig.json', store: 'puppetRig_spindler_v1' },
   },
+  swarm: {   // "WE ARE SWARM": A DEMON MADE OF FLIES. NO SHEETS: A LIVE PUPPET SKELETON (swarm_rig.json) THAT THE FLIES SETTLE ONTO. SEE SWARM BELOW
+    // idle / walk = PLACEHOLDERS: ON LOAD THE RIG'S HELD POSES REPLACE THEM (frames, fps, stepPx), SAME AS THE SPINDLER'S PUPPET
+    idle: { frames: 8, fps: 2.7 }, walk: { frames: 12, fps: 5.5 },
+    frame: 500, scale: 1.3, anchorX: 250, stepPx: 8, hitW: 250, hitH: 185, stepUp: 14,   // scale 1.3 = ~180 PX TALL, ~290 LONG (CROUCHED, BIGGER THAN NOVA)
+    idleTime: [2, 4.5], walkTime: [1.5, 3.5], turnChance: 0.5, pauseAfterTurn: [1, 2], leash: 600,
+    creep: { amount: 0.7 },   // STOP-MOTION WALK + THE RIG'S GLITCHES (KNEE FLIPS, LIMB SPINS, HEAD FLIPS...), x THE CREEP SLIDER
+    stalk: { on: true, sight: 950, range: 900, vRange: 260, minDist: 170, rush: 1.5, watchedTwitch: 0.15, blockedCool: 1.2 },
+    puppet: { on: true, rig: 'json_files/critters/swarm_rig.json', store: 'puppetRig_swarm_v1', noSheets: true },   // noSheets: USE THE RIG EVEN WITH GUESSED JOINTS
+    swarm: {
+      src: 'flies.png',   // 2 x 2 CELLS: FRONT VIEW TOP ROW, SIDE VIEW BOTTOM ROW, 2 WING FRAMES EACH. ALL KEYS BELOW = SWARM LAB'S SLIDERS
+      flies: { count: 240, specks: 220, size: 13, depth: 0.5, buzzFps: 30, sideFlip: false, speed: 320, steer: 5, radius: 110, spin: 1.2,
+        dart: 240, dartEvery: 0.2, sep: 500, sepR: 8, drag: 2.2, formJitter: 5, formSpeed: 1, farFlies: 0.6 },
+      formRange: 750,    // NOVA CLOSER THAN THIS (WORLD PX): THE FLIES SETTLE ONTO HIS BONES. FURTHER: A LOOSE CLOUD DRIFTING ROUND HIM
+      show: 0.55,        // HOW MUCH OF THE SKELETON SHOWS WHILE HE PROWLS (0 = NEVER, 1 = ALL OF IT): GLIMPSES, NEVER A GOOD LOOK
+      watched: 0.15,     //   ... WHILE NOVA LOOKS AT HIM: HE SINKS BACK INTO THE CLOUD
+      close: 1,          //   ... WHEN HE LOOMS WITHIN closeDist: THE ONE CLEAR LOOK
+      closeDist: 260,
+      fade: 2.5,         // HOW FAST THE SKELETON FADES TOWARD THOSE (PER SECOND)
+      ghost: 0.9, glitch: 0.6, sharpness: 0.6,   // GHOST LOOK: MAX OPACITY, COLOUR SPLIT / SLICE TEARS, LAYER RESOLUTION (LOWER = CHEAPER)
+      hit: { scatter: 1, reform: 2.2, cool: 0.4, reach: 150 },   // NOVA'S ATTACK (WITHIN reach IN FRONT OF HER) OR BEAM: FLIES BURST, BONES GONE, RE-FORMS AFTER reform S
+    },
+  },
 };
-const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 2300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
+const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 2300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }, { kind: 'swarm', x: 5400 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }, { kind: 'swarm', cells: 32 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
 const critters = [];
 let crittersOn = true;
 const critRand = ([a, b]) => a + Math.random() * (b - a);
@@ -1340,11 +1364,12 @@ function setCreepLevel(v) { creepLevel = Math.max(0, Math.min(2, +v || 0)); try 
 try { const v = localStorage.getItem('playCreep_v1'); if (v != null) creepLevel = Math.max(0, Math.min(2, +v || 0)); } catch (e) { /* IGNORE */ }
 { const el = document.getElementById('creepAmt'); if (el) { el.value = Math.round(creepLevel * 100); el.oninput = e => setCreepLevel(e.target.value / 100); el.onchange = () => { el.blur(); cv.focus(); }; } }
 
-function stepCritters(dt) { stepWormParts(dt, critterParts); if (crittersOn) for (const c of critters) { stepCritter(c, dt); if (CRITTER_KINDS[c.kind].timeSnail) stepSnailSim(c, CRITTER_KINDS[c.kind], dt); } }
+function stepCritters(dt) { stepWormParts(dt, critterParts); if (crittersOn) for (const c of critters) { stepCritter(c, dt); const K = CRITTER_KINDS[c.kind]; if (K.timeSnail) stepSnailSim(c, K, dt); if (K.swarm) stepSwarmCritter(c, K, dt); } }
 function drawCritters(alpha) {
   if (!crittersOn) return;
   for (const c of critters) {
     const st = c.state === 'come' ? 'walk' : c.state, K = CRITTER_KINDS[c.kind], A = K[st], im = IMG['critter_' + c.kind + '_' + st];
+    if (K.swarm) { drawSwarmCritter(c, K); continue; }   // SWARM: FLIES + A GLIMPSE OF THE SKELETON (SEE SWARM BELOW)
     if (puppetOn(K) && (st === 'walk' || st === 'idle')) { drawPuppetCritter(c, K, st, A, alpha); continue; }   // LIVE PUPPET (SEE BELOW)
     if (!im) continue;
     const x = c.px + (c.x - c.px) * alpha, y = c.py + (c.y - c.py) * alpha, cw = im.naturalWidth / A.frames, ch = im.naturalHeight;
@@ -1374,7 +1399,7 @@ async function loadPuppet(kind, K) {
   if (!window.PuppetRig) throw new Error('js/puppetRig.js not loaded');
   const R = await PuppetRig.load(K.puppet.rig, { storeKey: K.puppet.store });
   K._sheet = K._sheet || { walk: K.walk && Object.assign({}, K.walk), idle: K.idle && Object.assign({}, K.idle), stepPx: K.stepPx };   // THE SHEET TIMING, FOR SWITCHING BACK
-  const apply = r => { if (r.pivotsSet) usePuppet(K, r); else console.info('[play] ' + kind + ': puppet joints not set yet (Puppet Rig -> Pivots), using the sheets'); };
+  const apply = r => { K._rigVer = (K._rigVer || 0) + 1; if (r.pivotsSet || K.puppet.noSheets) usePuppet(K, r); else console.info('[play] ' + kind + ': puppet joints not set yet (Puppet Rig -> Pivots), using the sheets'); };   // _rigVer: SWARMS RE-PICK THEIR BONE SPOTS
   PuppetRig.watch(R, apply); apply(R);
 }
 function usePuppet(K, R) {   // SWITCH A KIND TO ITS PUPPET: POSES STAND IN FOR SHEET FRAMES (CREEP STEPS THROUGH THEM), stepPx = FOOT SLIDE PER POSE IN SHEET PX
@@ -1392,6 +1417,44 @@ function drawPuppetCritter(c, K, st, A, alpha) {
   ctx.save(); ctx.translate(x + (c.jx || 0), y + (c.jy || 0)); ctx.scale(c.dir * s, s); ctx.translate(-R.anchorX, -R.groundY);   // FEET (groundY) ON THE FLOOR, anchorX = MIDDLE OF HIS FEET
   PuppetRig.draw(ctx, R, o); ctx.restore();
   if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = c.watched ? '#ff69b4' : c.stalking ? '#00ffff' : '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }
+}
+
+/* ---------- SWARM ("WE ARE SWARM") ----------
+   A DEMON MADE OF FLIES. HIS BODY IS A LIVE PUPPET SKELETON (swarm_rig.json, TUNED IN PUPPET RIG) THAT WALKS / CREEPS / STALKS / GLITCHES LIKE THE
+   SPINDLER'S, BUT IT IS NEVER DRAWN SOLID: THE FLIES (js/flySwarm.js, THE SAME CODE AS SWARM LAB) RIDE POINTS ON HIS BONES, AND THE BONES ONLY
+   SHOW AS A DISSOLVING GHOST, AND ONLY AS MUCH AS swarm.show / watched / close ALLOW: YOU GET GLIMPSES, NEVER A GOOD LOOK, EXCEPT WHEN HE LOOMS RIGHT NEXT TO NOVA.
+   FAR FROM NOVA (> formRange) THE FLIES ARE JUST A LOOSE CLOUD DRIFTING ROUND HIM ("NICE DETAIL, SOME BUGS"). NOVA'S ATTACKS / BEAM SCATTER THEM:
+   THE BONES VANISH AND HE RE-FORMS AFTER hit.reform SECONDS. PER CRITTER: c.fs (FLIES), c.gh (GHOST), c.vis (HOW MUCH SKELETON SHOWS, 0..1).
+   F1 DEBUG SHOWS vis. TEST HOOKS window.__play.stepSwarmCritter / novaHits. */
+function novaHits(c, K) {   // NOVA'S ATTACK (reach PX IN FRONT OF HER) OR HER BEAM OVERLAPS HIS BOX
+  const L = c.x - K.hitW / 2, Rx = c.x + K.hitW / 2, T = c.y - K.hitH, B = c.y;
+  if (beamFiring()) { const r = beamRay(), x0 = Math.min(r.x0, r.x1), x1 = Math.max(r.x0, r.x1); if (x1 > L && x0 < Rx && r.y + r.h / 2 > T && r.y - r.h / 2 < B) return true; }
+  if (!isAttacking) return false;
+  const face = P.flip ? -1 : 1, reach = K.swarm.hit.reach, a0 = face > 0 ? P.x : P.x - reach, a1 = face > 0 ? P.x + reach : P.x;
+  return a1 > L && a0 < Rx && P.y > T && P.y - HIT_H < B;
+}
+function stepSwarmCritter(c, K, dt) {
+  const S = K.swarm, R = K._pup, img = IMG['critter_' + c.kind + '_flies']; if (!R || !img || !window.FlySwarm) return;
+  if (!c.fs) { c.fs = new FlySwarm.Swarm(Object.assign({}, S.flies), { max: S.flies.count, maxSpecks: S.flies.specks }); c.fs.cloud(c.x, c.y - K.hitH * 0.55); c.fs.setArt(img); c.fs.setCounts(); c.gh = new FlySwarm.Ghost(); c.vis = 0; c.reform = 0; c.hitCool = 0; }
+  if (c.fs.rigVer !== K._rigVer) { c.fs.setRig(R); c.fs.rigVer = K._rigVer; }
+  const st = c.state === 'walk' || c.state === 'come' ? 'walk' : 'idle', A = K[st], n = A.frames, f = K.creep && c.cSt === st ? c.cf % n : Math.floor(c.animT * A.fps) % n;   // SAME POSE PICK AS drawPuppetCritter
+  c.pose = PuppetRig.pose(R, { mode: st, phase: f / n, gl: c.pg && c.pg.out }); c.poseKey = st + f + ':' + (c.pg ? c.pg.ver : 0) + ':' + K._rigVer;   // GHOST REBUILDS ONLY WHEN THIS CHANGES
+  c.place = { x: c.x + (c.jx || 0), y: c.y + (c.jy || 0), dir: c.dir, s: SCALE * K.scale * (K.frame / R.F) };
+  if (c.hitCool > 0) c.hitCool -= dt;
+  if (c.hitCool <= 0 && novaHits(c, K)) { c.fs.scatter(c.x, c.y - K.hitH * 0.5, S.hit.scatter, S.hit.reform * 0.5); c.reform = S.hit.reform; c.hitCool = S.hit.cool; c.vis = 0; }
+  if (c.reform > 0) c.reform -= dt;
+  const dist = Math.hypot(P.x - c.x, (P.y - c.y) * 1.5), near = dist < S.formRange && c.reform <= 0;
+  if (near) c.fs.bones(c.pose, c.place); else c.fs.cloud(c.x, c.y - K.hitH * 0.55, { rMul: 1.5 });
+  c.fs.floorY = c.y; c.fs.step(dt);
+  const target = !near ? 0 : c.watched ? S.watched : dist < S.closeDist ? S.close : S.show;
+  c.vis += (Math.min(target, c.fs.cov * 1.25) - c.vis) * Math.min(1, dt * S.fade);
+  c.gh.step(dt, S.glitch);
+}
+function drawSwarmCritter(c, K) {
+  if (!c.fs) return; const S = K.swarm, m = ctx.getTransform();
+  if (c.vis > 0.01 && c.pose) c.gh.draw(ctx, K._pup, c.pose, c.place, c.vis, { ghost: S.ghost, glitch: S.glitch, sharpness: S.sharpness, dpr: Math.hypot(m.a, m.b), key: c.poseKey });   // dpr = WORLD -> SCREEN PX, SO THE GHOST LAYER MATCHES THE SCREEN
+  c.fs.draw(ctx);
+  if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = c.reform > 0 ? '#ff6200' : c.watched ? '#ff69b4' : c.stalking ? '#00ffff' : '#fecd39'; ctx.strokeRect(c.x - K.hitW / 2 + .5, c.y - K.hitH + .5, K.hitW, K.hitH); }   // ORANGE = SCATTERED
 }
 
 /* ---------- TIME SNAIL ----------
@@ -3226,13 +3289,13 @@ function drawHud() {
     'grounded: ' + P.grounded + '   anim: ' + currentAnim + '   sheet: ' + P.sheet + ' frame ' + P.frame,
     'vel.y: ' + P.vy.toFixed(1) + '   pos: ' + P.x.toFixed(0) + ', ' + P.y.toFixed(1) + '   isAttacking: ' + isAttacking,
     'wall: ' + (touching ? touching.dir : '-') + '   wallJumpLock: ' + wallJumpLock.toFixed(2) + '   air jump: ' + (airJumpReady ? 'ready' : 'used') + '   air kick: ' + (airKick.t > 0 ? airKick.t.toFixed(2) + 's' : airKickReady ? 'ready' : 'used') + '   dash: ' + (dashTimer > 0 ? 'ON' : dashCooldown > 0 ? 'cooldown' : 'ready'),
-    'physics: ' + physSource,
+    'fps ' + fpsAvg.toFixed(0) + '   physics: ' + physSource,
     'move ' + PHYS.move + '  jump ' + PHYS.jump + '  gravity ' + PHYS.gravity + '  maxFall ' + PHYS.maxFall + '  wallSlide ' + PHYS.wallSlide + '  wallJump ' + PHYS.wallJump + '  airCtl ' + PHYS.airControl + '  coyote ' + Math.round(PHYS.coyote * 1000) + 'ms',
     'fx: ' + (FX.on ? 'ON' : 'OFF') + '   dissolve ' + dissolveAmount.toFixed(2) + '   squash ' + squash.x.toFixed(2) + ' x ' + squash.y.toFixed(2) + '   particles ' + particles.length + '   ghosts ' + ghosts.length + '   F2 toggles',
     'light (L): ' + (lighting.on ? 'on' : 'off') + '   cape (V): ' + CAPE_MODES[cape.mode] + '   ghost tail (G): ' + (CAPE_DISSOLVE.enabled ? 'on' : 'off') + '   arcades (B): ' + (ARCADE.on ? 'on' : 'off') + '   spring ' + cape.spring.a.toFixed(1) + 'deg',
     'sheet cape (F3): ' + (capeProf.data ? (capeProf.on ? 'ON' : 'OFF') + '   ' : '') + capeProf.note,
     'cape config: ' + capeCfgSrc,
-    'critters (N): ' + (crittersOn ? critters.map(c => c.kind + ' ' + c.state + (c.pg && c.pg.label ? ' [' + c.pg.label + ']' : '') + (c.dir > 0 ? ' >' : ' <') + ' x ' + c.x.toFixed(0)).join('   ') || 'none' : 'off') + '   Y = ogre smash',
+    'critters (N): ' + (crittersOn ? critters.map(c => c.kind + ' ' + c.state + (c.pg && c.pg.label ? ' [' + c.pg.label + ']' : '') + (c.fs ? ' vis ' + Math.round(c.vis * 100) + '%' + (c.reform > 0 ? ' scattered' : '') : '') + (c.dir > 0 ? ' >' : ' <') + ' x ' + c.x.toFixed(0)).join('   ') || 'none' : 'off') + '   Y = ogre smash',
     'worm (K): ' + (worm.on ? worm.state + (worm.state === 'hidden' ? ' ' + Math.max(0, worm.t).toFixed(1) + 's' : (worm.state === 'tunnel' ? '   ridge x ' + worm.tx.toFixed(0) : '') + '   exit x ' + worm.x0.toFixed(0) + (worm.dir > 0 ? ' >' : ' <')) + '   particles ' + wormParts.length : 'off') + '   J = tunnel under Nova, come up in front of her',
     'slash (F): ' + slashHud(),
     'beam (Q): ' + beamHud(),
@@ -3286,8 +3349,9 @@ function render(alpha) {
 
 /* ---------- LOOP ---------- */
 let last = 0, acc = 0, paused = false;
+let fpsAvg = 60;   // F1 DEBUG: SMOOTHED FRAMES PER SECOND
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now; if (dt > 0) fpsAvg += (1 / dt - fpsAvg) * 0.05;
   clockT = now / 1000;
   const frozen = hitStopT > 0; if (frozen) { hitStopT -= dt; acc = 0; }   // HIT-STOP: THE SIMULATION AND THE CAMERA FOLLOW STAND STILL, THE SHAKE KEEPS GOING
   if (!paused && !frozen) {
@@ -3435,7 +3499,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, stepSwarmCritter, drawSwarmCritter, novaHits, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
