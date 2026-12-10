@@ -1,21 +1,27 @@
 /* ======================================================================
-   PUPPET RIG CORE: live, all-code puppet animation (first critter: the Spindler)
+   PUPPET RIG CORE v2: live, all-code puppet animation for critters (the Spindler, Swarm, ...)
    Plain script, no DOM needed except canvases. Exposes window.PuppetRig.
-   Used by tools/puppetRig.html (tuning bench) AND tools/play.html (live in the level),
+   Used by tools/puppetRig.html (tuning bench), tools/play.html (live in the level) and tools/swarmLab.html,
    so what you tune is exactly what plays.
 
-   BODY PLAN ("puppet quad"): body, neck, head, tail, two front legs of 2 pieces
-   (top, bottom) and two back legs of 4 pieces (thigh, shin, foot, toe). Near and far
-   legs are separate art (the far ones drawn darker by hand), each with its own joints.
+   ART: one sheet, a grid of cols x rows square cells, each part drawn IN PLACE on the full standing pose
+   (stacked together = the full critter), facing right. Parts are named in the rig JSON (parts: { name: cell index },
+   index read left->right, top->bottom from 0). Art space = px of one cell (F), x right, y down. groundY = floor.
 
-   ART: one sheet, a grid of cols x rows square cells, each part drawn IN PLACE on the
-   full standing pose (so the parts stacked together = the full critter). Parts are named
-   in the rig JSON (parts: { name: cell index }, index read left->right, top->bottom from 0).
-   Art space = px of one cell (F), x right, y down, facing right. groundY = where feet touch.
+   SKELETON (rig JSON "skeleton"): a list of BONES, each drawing one part and turning round its joint:
+     { id, part, parent, joint: 'pivotKey', end: 'pivotKey' (only where a length is needed), role: neck|head|tail, label }
+     copies:  { id, copyOf: 'boneId', rot: deg, scale, z }   same art again, turned round the same joint (fingers, toes)
+     chain:   { id, chain: { part, end, tip, tipJoint, tipEnd }, parent, joint, role: 'tail' }
+              the drawn bone, then copies laid end to end, each tailTaper x the last, bending toward the drawn tip piece
+   LEGS: { id, label, group: front|back, ik: [upper, lower], foot (optional), digits: [...] (optional), far: true }
+     2-bone IK from the parent to the lower bone's end (no foot) or to the ankle (foot angle chosen first, then IK),
+     digits (toes / claws) ride the end: flat on the floor while planted, curl in the swing.
+   FAR LIMBS: legs drawn by hand (the Spindler) OR  "far": { from: [legIds] } = copies of the near limbs, darker,
+     shifted by farDx / farDy, half a cycle apart (Swarm).
+   PIVOTS: every joint / end is a named point in art px (JSON "pivots"); null = guessed from where the parts overlap.
 
-   ANGLES: radians in code, degrees in the JSON / sliders. Canvas convention: + = clockwise
-   on screen. A part is drawn by mapping its rest pivot onto the live joint and turning it,
-   so lengths never change and the art never stretches.
+   ANGLES: radians in code, degrees in the JSON / sliders. Canvas convention: + = clockwise on screen.
+   A bone's pose is an affine matrix W (rest space -> world); its art is drawn with W x R0 (R0 = where a copy sits).
    ====================================================================== */
 (function () {
   'use strict';
@@ -28,17 +34,36 @@
   const rand = ([a, b]) => a + Math.random() * (b - a), pick = arr => arr[Math.floor(Math.random() * arr.length)];
   const wrapPI = t => { while (t > Math.PI) t -= TAU; while (t < -Math.PI) t += TAU; return t; };
   const clone = o => JSON.parse(JSON.stringify(o));
+  /* affine matrices like canvas: [a, b, c, d, e, f] -> x' = a x + c y + e, y' = b x + d y + f */
+  const M_I = [1, 0, 0, 1, 0, 0];
+  const mm = (A, B) => [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1], A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3], A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]];
+  const mT = (x, y) => [1, 0, 0, 1, x, y], mR = t => { const c = Math.cos(t), s = Math.sin(t); return [c, s, -s, c, 0, 0]; };
+  const mApply = (M, p) => [M[0] * p[0] + M[2] * p[1] + M[4], M[1] * p[0] + M[3] * p[1] + M[5]];
+  const rotAbout = (J, t) => t ? mm(mT(J[0], J[1]), mm(mR(t), mT(-J[0], -J[1]))) : M_I;
+  const place = (A, t, J) => mm(mT(A[0], A[1]), mm(mR(t), mT(-J[0], -J[1])));            // rest point J lands on A, turned t
+  const placeS = (A, t, s, J) => mm(mT(A[0], A[1]), mm(mR(t), mm([s, 0, 0, s, 0, 0], mT(-J[0], -J[1]))));
 
-  /* ---------- the skeleton (fixed for this body plan) ---------- */
-  const FRONT = ['nf', 'ff'], BACK = ['nb', 'fb'], LEGS = ['nb', 'nf', 'fb', 'ff'];
-  const LEG_NAME = { nf: 'near front', ff: 'far front', nb: 'near back', fb: 'far back' };
-  const PIVOTS = [   // [key, label]: the joint list the pivot editor shows, in this order
-    ['body', 'Body turn point'], ['neckBase', 'Neck base (neck turns here)'], ['headJoint', 'Head joint (head turns here)'], ['tailBase', 'Tail base'],
-    ['nfShoulder', 'Near front: shoulder'], ['nfKnee', 'Near front: knee'], ['nfTip', 'Near front: foot tip'],
-    ['ffShoulder', 'Far front: shoulder'], ['ffKnee', 'Far front: knee'], ['ffTip', 'Far front: foot tip'],
-    ['nbHip', 'Near back: hip'], ['nbKnee', 'Near back: knee'], ['nbAnkle', 'Near back: ankle'], ['nbBall', 'Near back: toe joint'],
-    ['fbHip', 'Far back: hip'], ['fbKnee', 'Far back: knee'], ['fbAnkle', 'Far back: ankle'], ['fbBall', 'Far back: toe joint']];
-  const CHAINS = [['neckBase', 'headJoint'], ['nfShoulder', 'nfKnee', 'nfTip'], ['ffShoulder', 'ffKnee', 'ffTip'], ['nbHip', 'nbKnee', 'nbAnkle', 'nbBall'], ['fbHip', 'fbKnee', 'fbAnkle', 'fbBall']];
+  /* ---------- the Spindler's skeleton (also the fallback when a config has no skeleton block) ---------- */
+  const SPINDLER_SKELETON = {
+    bones: [
+      { id: 'body', part: 'body', joint: 'body', label: 'Body turn point' },
+      { id: 'neck', part: 'neck', parent: 'body', joint: 'neckBase', role: 'neck', label: 'Neck base (neck turns here)' },
+      { id: 'head', part: 'head', parent: 'neck', joint: 'headJoint', role: 'head', label: 'Head joint (head turns here)' },
+      { id: 'tail', part: 'tail', parent: 'body', joint: 'tailBase', role: 'tail', label: 'Tail base' },
+      { id: 'nfTop', part: 'nfTop', parent: 'body', joint: 'nfShoulder', label: 'Near front: shoulder' }, { id: 'nfBot', part: 'nfBot', parent: 'nfTop', joint: 'nfKnee', end: 'nfTip', label: 'Near front: knee', endLabel: 'Near front: foot tip' },
+      { id: 'ffTop', part: 'ffTop', parent: 'body', joint: 'ffShoulder', label: 'Far front: shoulder' }, { id: 'ffBot', part: 'ffBot', parent: 'ffTop', joint: 'ffKnee', end: 'ffTip', label: 'Far front: knee', endLabel: 'Far front: foot tip' },
+      { id: 'nbThigh', part: 'nbThigh', parent: 'body', joint: 'nbHip', label: 'Near back: hip' }, { id: 'nbShin', part: 'nbShin', parent: 'nbThigh', joint: 'nbKnee', label: 'Near back: knee' },
+      { id: 'nbFoot', part: 'nbFoot', parent: 'nbShin', joint: 'nbAnkle', label: 'Near back: ankle' }, { id: 'nbToe', part: 'nbToe', parent: 'nbFoot', joint: 'nbBall', label: 'Near back: toe joint' },
+      { id: 'fbThigh', part: 'fbThigh', parent: 'body', joint: 'fbHip', label: 'Far back: hip' }, { id: 'fbShin', part: 'fbShin', parent: 'fbThigh', joint: 'fbKnee', label: 'Far back: knee' },
+      { id: 'fbFoot', part: 'fbFoot', parent: 'fbShin', joint: 'fbAnkle', label: 'Far back: ankle' }, { id: 'fbToe', part: 'fbToe', parent: 'fbFoot', joint: 'fbBall', label: 'Far back: toe joint' },
+    ],
+    legs: [
+      { id: 'nb', label: 'near back', group: 'back', ik: ['nbThigh', 'nbShin'], foot: 'nbFoot', digits: ['nbToe'] },
+      { id: 'nf', label: 'near front', group: 'front', ik: ['nfTop', 'nfBot'] },
+      { id: 'fb', label: 'far back', group: 'back', ik: ['fbThigh', 'fbShin'], foot: 'fbFoot', digits: ['fbToe'], far: true },
+      { id: 'ff', label: 'far front', group: 'front', ik: ['ffTop', 'ffBot'], far: true },
+    ],
+  };
   const DEFAULT_LAYERS = ['ffBot', 'ffTop', 'fbToe', 'fbFoot', 'fbShin', 'fbThigh', 'neck', 'head', 'body', 'nbToe', 'nbFoot', 'nbShin', 'nbThigh', 'nfBot', 'nfTop', 'tail'];
 
   const GAIT_DEFAULTS = {
@@ -46,37 +71,49 @@
     bob: 3, bobPhase: 0.1, pitch: 1.5, bodyY: 0, neckSway: 4, headNod: 3, headLag: 0.1, tailSway: 5, tailLag: 0.2,
     fLift: 55, fReach: 0, bLift: 45, bReach: 0, footLean: 0.3, footFold: 45, toeCurl: 35,
     idleSec: 3.2, breathe: 3, idleNeck: 4, idleHead: 3, idleTail: 4,
+    // v2: only used by rigs that have the matching bits
+    fDrop: 0, bDrop: 0, fCurl: 30,                     // drop = planted feet / claws sit this much lower than drawn; fCurl = claw curl in the swing (legs with no foot)
+    tailTaper: 0.85, tailWave: 0.08, tailWaveAmp: 0.7, // tail chain: each bone x taper; wave = lag per bone; amp = sway per bone after the first (x tailSway)
+    farDx: -14, farDy: -6, farDark: 0.45, spread: 1,   // copied far limbs: shift + darkness; spread x the fingers' / toes' angles
   };
-  /* GLITCHES: the weird stuff. chances are relative weights (which one fires); every = seconds between glitches
-     (divided by amount); fps = how often glitch motion updates (low = stop-motion snaps, no easing). */
   const GLITCH_DEFAULTS = {
     amount: 1, fps: 10, every: [1.4, 3.8],
-    kneeFlip: 1, kneeFlipTime: [0.8, 2.4],                 // knees snap to bend the wrong way (feet stay planted)
-    spin: 0.5, spinTime: [0.7, 1.3], spinLift: 0.7,        // one leg lifts and its lower part spins a full 360 round the knee
-    headSpin: 0.25, headSpinTime: [0.6, 1.1],              // head spins a full 360
-    headFlip: 0.35, headFlipAngle: [150, 200], headFlipTime: [0.8, 2.2],   // head snaps upside down, hangs there, snaps back
-    crouch: 0.5, crouchDepth: [30, 60], crouchTime: [1, 3], // body drops low and stays there (legs fold up more)
-    shiver: 0.6, shiverTime: [0.4, 1], shiverBody: 2.5, shiverNeck: 6, shiverTail: 10, shiverPx: 1.5,
-    neckCrane: 0.5, neckCraneAngle: [18, 38], neckCraneTime: [0.7, 2],     // neck snaps up or down and holds
-    twitch: 1, twitchEvery: [0.6, 2.4], twitchAngle: [6, 18], twitchHold: [0.12, 0.7],   // head twitches (separate from the glitches above)
+    kneeFlip: 1, kneeFlipTime: [0.8, 2.4], spin: 0.5, spinTime: [0.7, 1.3], spinLift: 0.7,
+    headSpin: 0.25, headSpinTime: [0.6, 1.1], headFlip: 0.35, headFlipAngle: [150, 200], headFlipTime: [0.8, 2.2],
+    crouch: 0.5, crouchDepth: [30, 60], crouchTime: [1, 3], shiver: 0.6, shiverTime: [0.4, 1], shiverBody: 2.5, shiverNeck: 6, shiverTail: 10, shiverPx: 1.5,
+    neckCrane: 0.5, neckCraneAngle: [18, 38], neckCraneTime: [0.7, 2],
+    twitch: 1, twitchEvery: [0.6, 2.4], twitchAngle: [6, 18], twitchHold: [0.12, 0.7],
   };
   const GLITCH_TYPES = ['kneeFlip', 'spin', 'headSpin', 'headFlip', 'crouch', 'shiver', 'neckCrane'];
-  const STOP_DEFAULTS = { poses: 12, idlePoses: 8 };   // stop-motion: poses per walk cycle / per idle cycle (PLAY's creep steps through these)
+  const STOP_DEFAULTS = { poses: 12, idlePoses: 8 };
 
-  /* ---------- loading ---------- */
+  /* ---------- config -> rig ---------- */
   function loadImg(src) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('could not load ' + src)); im.src = src; }); }
-
-  /* make a rig from a parsed JSON config (+ optional stored tuning) */
   function fromConfig(cfg, stored) {
     const R = {
-      cfg, name: cfg.name || 'critter',
-      G: Object.assign({}, GAIT_DEFAULTS, cfg.gait), GL: Object.assign(clone(GLITCH_DEFAULTS), clone(cfg.glitch || {})), stop: Object.assign({}, STOP_DEFAULTS, cfg.stop),   // cloned: the range arrays get edited by sliders
+      cfg, name: cfg.name || 'critter', SK: cfg.skeleton || SPINDLER_SKELETON,
+      G: Object.assign({}, GAIT_DEFAULTS, cfg.gait), GL: Object.assign(clone(GLITCH_DEFAULTS), clone(cfg.glitch || {})), stop: Object.assign({}, STOP_DEFAULTS, cfg.stop),
       PIV: cfg.pivots ? clone(cfg.pivots) : null, pivFrame: cfg.frame || null, pivotsSet: !!cfg.pivots,
-      layers: cfg.layers || DEFAULT_LAYERS.slice(), PARTS: {}, ghost: null, F: cfg.frame || 500, groundY: cfg.groundY ?? null, anchorX: cfg.anchorX ?? null, REST: null,
+      layers: cfg.layers || (cfg.skeleton ? null : DEFAULT_LAYERS.slice()), PARTS: {}, ghost: null, F: cfg.frame || 500, groundY: cfg.groundY ?? null, anchorX: cfg.anchorX ?? null,
     };
+    buildKeys(R);
     R.base = baseOf(R);
     if (stored && JSON.stringify(stored.base) === JSON.stringify(R.base)) applyStored(R, stored);
     return R;
+  }
+  /* the editable points (PIVOTS: [key, label]) and the lines the pivot editor draws between them */
+  function buildKeys(R) {
+    const SK = R.SK, P = [], seen = new Set(), lines = [], partOf = {}, B = {};
+    const addKey = (k, label, part) => { if (!k || seen.has(k)) return; seen.add(k); P.push([k, label || k]); if (part) partOf[k] = part; };
+    for (const b of SK.bones) { B[b.id] = b; if (b.copyOf) continue;
+      const nm = b.label || b.id;
+      if (b.chain) { addKey(b.joint, nm + ': base', b.chain.part); addKey(b.chain.end, nm + ': first bone end', b.chain.part); addKey(b.chain.tipJoint, nm + ': tip joint', b.chain.tip); addKey(b.chain.tipEnd, nm + ': tip end', b.chain.tip); lines.push([b.joint, b.chain.end], [b.chain.end, b.chain.tipJoint], [b.chain.tipJoint, b.chain.tipEnd]); }
+      else { addKey(b.joint, b.label || (b.id + ': joint'), b.part); if (b.end) addKey(b.end, b.endLabel || (b.id + ': end'), b.part); if (b.end) lines.push([b.joint, b.end]); }
+      if (b.parent && B[b.parent] && !b.chain) { const pb = B[b.parent], pk = pb.copyOf ? B[pb.copyOf].joint : pb.joint; if (pk !== b.joint) lines.push([pk, b.joint]); }
+      else if (b.chain && b.parent && B[b.parent]) lines.push([B[b.parent].joint, b.joint]);
+    }
+    if (SK.labels) for (const row of P) if (SK.labels[row[0]]) row[1] = SK.labels[row[0]];
+    R.PIVOTS = P; R.LINES = lines; R.keyPart = partOf;
   }
   function baseOf(R) { const c = R.cfg; return clone({ gait: c.gait || {}, glitch: c.glitch || {}, stop: c.stop || {}, pivots: c.pivots || null, frame: c.frame || null, groundY: c.groundY ?? null }); }
   function applyStored(R, s) {
@@ -86,15 +123,13 @@
   }
   function readStore(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
   function storeOut(R) { return { base: R.base, gait: R.G, glitch: R.GL, stop: R.stop, pivots: R.pivotsSet ? R.PIV : null, frame: R.F, groundY: R.groundY, saved: Date.now() }; }
-  function save(R, key) { try { localStorage.setItem(key, JSON.stringify(storeOut(R))); } catch (e) { /* storage full / blocked: tuning just isn't remembered */ } }
-  /* the JSON to write back to json_files/critters/<name>_rig.json */
+  function save(R, key) { try { localStorage.setItem(key || R.storeKey, JSON.stringify(storeOut(R))); } catch (e) { /* storage full / blocked */ } }
   function configOut(R) {
     const o = clone(R.cfg); o.gait = clone(R.G); o.glitch = clone(R.GL); o.stop = clone(R.stop); o.pivots = R.pivotsSet ? roundPiv(R.PIV) : null; o.frame = R.F; o.groundY = R.groundY;
     o.meta = Object.assign({}, o.meta || {}, { exported: new Date().toISOString() }); return o;
   }
   const roundPiv = P => { const o = {}; for (const k in P) o[k] = [Math.round(P[k][0] * 2) / 2, Math.round(P[k][1] * 2) / 2]; return o; };
 
-  /* fetch the JSON, the sheet and the ghost. opts: { storeKey, base (url prefix for assets, default ''), fallback (config used if fetch fails) } */
   async function load(url, opts = {}) {
     let cfg;
     try { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); cfg = await r.json(); }
@@ -106,21 +141,20 @@
   }
   async function loadArt(R, base) {
     const c = R.cfg, im = await loadImg(base + c.sheet + '?v=' + Date.now());
-    const cols = c.cols || 4, rows = c.rows || Math.ceil(Object.keys(c.parts).length / cols), cell = im.naturalWidth / cols;
+    const cols = c.cols || 4, cell = im.naturalWidth / cols, rows = c.rows || Math.round(im.naturalHeight / cell);
     R.sheetInfo = { w: im.naturalWidth, h: im.naturalHeight, cols, rows, cell };
     R.F = Math.round(cell);
-    if (R.PIV && R.pivFrame && R.pivFrame !== R.F) { const k = R.F / R.pivFrame; for (const key in R.PIV) R.PIV[key] = mul(R.PIV[key], k); if (R.groundY != null) R.groundY *= k; }   // pivots saved at another cell size
-    R.pivFrame = R.F;
+    if (R.PIV && R.pivFrame && R.pivFrame !== R.F) { const k = R.F / R.pivFrame; for (const key in R.PIV) R.PIV[key] = mul(R.PIV[key], k); if (R.groundY != null) R.groundY *= k; }
+    R.pivFrame = R.F; R._px = null;
     cutParts(R, im, cols, cell);
     if (c.ghost) try { const g = await loadImg(base + c.ghost + '?v=' + Date.now()); const v = document.createElement('canvas'); v.width = v.height = R.F; v.getContext('2d').drawImage(g, 0, 0, R.F, R.F); R.ghost = v; } catch (e) { R.ghost = null; }
     if (R.groundY == null) R.groundY = autoGround(R);
     if (!R.PIV) { R.PIV = guessPivots(R); R.pivotsSet = false; }
     fillMissingPivots(R);
     derive(R);
-    if (R.anchorX == null) R.anchorX = restAnchorX(R);
+    if (R.cfg.anchorX == null) R.anchorX = restAnchorX(R);
     return R;
   }
-  /* each part cropped to its bounding box once: PARTS[name] = { c: canvas, x, y } in art px. Anything under alpha 8 counts as empty */
   function cutParts(R, im, cols, cell) {
     R.PARTS = {}; R.tint = {}; const F = R.F;
     for (const [name, idx] of Object.entries(R.cfg.parts)) {
@@ -135,75 +169,148 @@
       R.PARTS[name] = { c: o, x: x0, y: y0 };
     }
   }
-  function partPixels(R, name, minA = 60) {   // -> [[x,y], ...] opaque pixels of a part in art px (cached)
+  function partPixels(R, name, minA = 60) {
     R._px = R._px || {}; if (R._px[name]) return R._px[name];
     const p = R.PARTS[name]; if (!p) return (R._px[name] = []);
     const d = p.c.getContext('2d').getImageData(0, 0, p.c.width, p.c.height).data, out = [];
     for (let y = 0; y < p.c.height; y++) for (let x = 0; x < p.c.width; x++) if (d[(y * p.c.width + x) * 4 + 3] > minA) out.push([p.x + x, p.y + y]);
     return (R._px[name] = out);
   }
-  function autoGround(R) {   // lowest opaque row of any leg part = the floor
-    let g = 0; for (const [n, p] of Object.entries(R.PARTS)) if (p && /Bot$|Toe$|Foot$/.test(n)) g = Math.max(g, p.y + p.c.height - 3);
+  /* lowest opaque row of any leg-end part = the floor */
+  function autoGround(R) {
+    const ends = new Set(); for (const L of R.SK.legs) { const B = boneDefs(R); const last = L.digits && L.digits.length ? L.digits : [L.foot || L.ik[1]];
+      for (const id of last) { const b = B[id]; if (b) ends.add(b.copyOf ? B[b.copyOf].part : b.part); } }
+    let g = 0; for (const n of ends) { const p = R.PARTS[n]; if (p) g = Math.max(g, p.y + p.c.height - 3); }
     return g || R.F - 1;
   }
+  const boneDefs = R => R._defs || (R._defs = Object.fromEntries(R.SK.bones.map(b => [b.id, b])));
 
-  /* ---------- GUESS JOINTS from the art ----------
-     joint between two pieces = middle of where they overlap (or of their closest points if they only touch).
-     shoulder / hip = the far end of the top piece (away from the knee), nudged a little inside it.
-     foot tip = the far end of the front bottom piece. Body turn point = middle of the body. */
+  /* ---------- GUESS JOINTS from the art ---------- */
   function centroid(pts) { if (!pts.length) return null; let x = 0, y = 0; for (const p of pts) { x += p[0]; y += p[1]; } return [x / pts.length, y / pts.length]; }
   function jointOf(R, a, b) {
-    const A = partPixels(R, a), B = partPixels(R, b); if (!A.length || !B.length) return null;
-    const set = new Set(B.map(p => p[0] + ',' + p[1])), both = A.filter(p => set.has(p[0] + ',' + p[1]));
+    const A = partPixels(R, a), Bp = partPixels(R, b); if (!A.length || !Bp.length) return null;
+    const set = new Set(Bp.map(p => p[0] + ',' + p[1])), both = A.filter(p => set.has(p[0] + ',' + p[1]));
     if (both.length > 8) return centroid(both);
-    const sa = A.filter((_, i) => i % Math.max(1, Math.floor(A.length / 500)) === 0), sb = B.filter((_, i) => i % Math.max(1, Math.floor(B.length / 500)) === 0);
+    const sa = A.filter((_, i) => i % Math.max(1, Math.floor(A.length / 500)) === 0), sb = Bp.filter((_, i) => i % Math.max(1, Math.floor(Bp.length / 500)) === 0);
     let best = Infinity, m = null; for (const p of sa) for (const q of sb) { const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2; if (d < best) { best = d; m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; } }
     return m;
   }
-  function farEnd(R, name, from, frac = 0.06, inset = 0.05) {   // centroid of the pixels farthest from `from`, nudged back toward it
+  function farEnd(R, name, from, frac = 0.06, inset = 0.05) {
     const P = partPixels(R, name); if (!P.length || !from) return null;
     const ds = P.map(p => (p[0] - from[0]) ** 2 + (p[1] - from[1]) ** 2), sorted = ds.slice().sort((a, b) => b - a), cut = sorted[Math.max(0, Math.floor(P.length * frac) - 1)];
     const e = centroid(P.filter((_, i) => ds[i] >= cut)); return e ? add(e, mul(sub(from, e), inset)) : null;
   }
+  function nearEnd(R, name, to, frac = 0.06) {   // centroid of the pixels closest to `to`
+    const P = partPixels(R, name); if (!P.length || !to) return null;
+    const ds = P.map(p => (p[0] - to[0]) ** 2 + (p[1] - to[1]) ** 2), sorted = ds.slice().sort((a, b) => a - b), cut = sorted[Math.max(0, Math.floor(P.length * frac) - 1)];
+    return centroid(P.filter((_, i) => ds[i] <= cut));
+  }
   function guessPivots(R) {
-    const P = {}, j = (a, b) => jointOf(R, a, b);
-    P.body = centroid(partPixels(R, 'body')) || [R.F / 2, R.F / 3];
-    P.neckBase = j('neck', 'body'); P.headJoint = j('head', 'neck'); P.tailBase = j('tail', 'body');
-    for (const s of FRONT) { P[s + 'Knee'] = j(s + 'Top', s + 'Bot'); P[s + 'Shoulder'] = farEnd(R, s + 'Top', P[s + 'Knee']); P[s + 'Tip'] = farEnd(R, s + 'Bot', P[s + 'Knee'], 0.04, 0.02); }
-    for (const s of BACK) { P[s + 'Knee'] = j(s + 'Thigh', s + 'Shin'); P[s + 'Ankle'] = j(s + 'Shin', s + 'Foot'); P[s + 'Ball'] = j(s + 'Foot', s + 'Toe'); P[s + 'Hip'] = farEnd(R, s + 'Thigh', P[s + 'Knee']); }
-    for (const k in P) if (!P[k]) delete P[k]; else P[k] = [Math.round(P[k][0] * 2) / 2, Math.round(P[k][1] * 2) / 2];
+    const P = {}, B = boneDefs(R), SK = R.SK, partOf = id => { const b = B[id]; return b ? (b.copyOf ? B[b.copyOf].part : b.chain ? b.chain.part : b.part) : null; };
+    const set = (k, v) => { if (k && v && P[k] == null) P[k] = v; };
+    const legOf = {}; for (const L of SK.legs) if (!L.copyOf) { for (const id of L.ik) legOf[id] = L; if (L.foot) legOf[L.foot] = L; for (const d of L.digits || []) legOf[d] = L; }
+    for (const L of SK.legs) {
+      const b1 = B[L.ik[0]], b2 = B[L.ik[1]]; if (!b1 || !b2) continue;
+      const knee = jointOf(R, b1.part, b2.part); set(b2.joint, knee); set(b1.joint, farEnd(R, b1.part, knee));
+      const digits = (L.digits || []).map(id => B[id]).filter(d => d && !d.copyOf);
+      if (L.foot) { const f = B[L.foot], ankle = jointOf(R, b2.part, f.part); set(f.joint, ankle);
+        if (digits.length) for (const d of digits) set(d.joint, jointOf(R, f.part, d.part)); else set(f.end, farEnd(R, f.part, ankle, 0.04, 0.02)); }
+      else if (digits.length) for (const d of digits) set(d.joint, jointOf(R, b2.part, d.part));
+      else set(b2.end, farEnd(R, b2.part, knee, 0.04, 0.02));
+    }
+    for (const b of SK.bones) {
+      if (b.copyOf || legOf[b.id]) continue;
+      if (!b.parent) { set(b.joint, centroid(partPixels(R, b.part))); continue; }
+      const pp = partOf(b.parent);
+      if (b.chain) { const c = b.chain, j = nearEnd(R, c.part, jointOf(R, c.part, pp), 0.03); set(b.joint, j);   // on the bone itself, so copies laid end to end don't leave gaps
+        const e = farEnd(R, c.part, j); set(c.end, e); const tj = nearEnd(R, c.tip, e); set(c.tipJoint, tj); set(c.tipEnd, farEnd(R, c.tip, tj, 0.06, 0)); }
+      else { set(b.joint, jointOf(R, b.part, pp)); if (b.end) set(b.end, farEnd(R, b.part, P[b.joint])); }
+    }
+    if (!P.body && R.PIVOTS.some(r => r[0] === 'body')) P.body = [R.F / 2, R.F / 3];
+    for (const k in P) P[k] = [Math.round(P[k][0] * 2) / 2, Math.round(P[k][1] * 2) / 2];
     return P;
   }
-  function fillMissingPivots(R) {   // any joint the guess couldn't place: drop it somewhere sane so nothing is NaN
-    const F = R.F, P = R.PIV, gy = R.groundY ?? F - 1, def = {
-      body: [F * .45, F * .3], neckBase: [F * .58, F * .2], headJoint: [F * .66, F * .15], tailBase: [F * .25, F * .38],
-      nfShoulder: [F * .56, F * .38], nfKnee: [F * .62, F * .62], nfTip: [F * .7, gy], ffShoulder: [F * .52, F * .38], ffKnee: [F * .56, F * .62], ffTip: [F * .62, gy],
-      nbHip: [F * .3, F * .4], nbKnee: [F * .36, F * .58], nbAnkle: [F * .3, F * .8], nbBall: [F * .34, gy - 4], fbHip: [F * .26, F * .4], fbKnee: [F * .32, F * .58], fbAnkle: [F * .26, F * .8], fbBall: [F * .3, gy - 4] };
-    for (const [k] of PIVOTS) if (!P[k] || !isFinite(P[k][0]) || !isFinite(P[k][1])) P[k] = def[k];
+  function fillMissingPivots(R) {   // any joint the guess couldn't place: the middle of its part, so nothing is NaN
+    const P = R.PIV, F = R.F;
+    for (const [k] of R.PIVOTS) if (!P[k] || !isFinite(P[k][0]) || !isFinite(P[k][1])) { const part = R.keyPart[k], p = part && R.PARTS[part]; P[k] = p ? [p.x + p.c.width / 2, p.y + p.c.height / 2] : [F / 2, F / 2]; }
   }
 
-  /* ---------- rest-pose numbers from the pivots ---------- */
+  /* ---------- DERIVE: expand the skeleton for the current pivots + sliders ----------
+     R.bones: [{ id, part, parent, J (rest joint), R0 (art -> rest placement), z, dark, far, role, chainK, leg }], parents first
+     R.legs:  [{ id, label, group, far, ik, foot, digits, L (lengths), P0 (rest plant point), E0 }] */
   function derive(R) {
-    const P = R.PIV, L = {};
-    for (const s of FRONT) L[s] = { up: len(sub(P[s + 'Knee'], P[s + 'Shoulder'])), lo: len(sub(P[s + 'Tip'], P[s + 'Knee'])),
-      bend: Math.sign(cross(sub(P[s + 'Tip'], P[s + 'Shoulder']), sub(P[s + 'Knee'], P[s + 'Shoulder']))) || 1 };
-    for (const s of BACK) L[s] = { th: len(sub(P[s + 'Knee'], P[s + 'Hip'])), sh: len(sub(P[s + 'Ankle'], P[s + 'Knee'])), ft: len(sub(P[s + 'Ball'], P[s + 'Ankle'])),
-      aFoot: ang(P[s + 'Ankle'], P[s + 'Ball']), bend: Math.sign(cross(sub(P[s + 'Ankle'], P[s + 'Hip']), sub(P[s + 'Knee'], P[s + 'Hip']))) || 1 };
-    R.REST = L;
+    const SK = R.SK, P = R.PIV, G = R.G, defs = boneDefs(R), bones = [], byId = {};
+    const z0 = {}; (R.layers || []).forEach((id, i) => z0[id] = i * 10);
+    const zOf = (id, i) => z0[id] ?? (R.layers ? 1000 + i : i * 10);
+    const add = b => { bones.push(b); byId[b.id] = b; return b; };
+    SK.bones.forEach((d, i) => {
+      if (d.copyOf) { const s = byId[d.copyOf]; if (!s) return; const rr = (d.rot || 0) * D2R * G.spread, sc = d.scale || 1;
+        add({ id: d.id, part: s.part, parent: d.parent || s.parent, J: s.J, R0: mm(placeS(s.J, rr, sc, s.J), s.R0), z: (d.z != null ? s.z + d.z : s.z + 0.001), role: s.role, copyOf: s.id, dark: 0 }); return; }
+      if (d.chain) { chainBones(R, d, zOf(d.id, i)).forEach(add); return; }
+      add({ id: d.id, part: d.part, parent: d.parent || null, J: P[d.joint], R0: M_I, z: zOf(d.id, i), role: d.role || null, dark: 0, endKey: d.end || null });
+    });
+    // legs
+    const legs = [];
+    for (const Ld of SK.legs) legs.push(makeLeg(R, Ld, byId, defs));
+    // auto far limbs: copies of near limbs, shifted + darker, drawn behind everything
+    if (SK.far && SK.far.from) {
+      const off = [G.farDx, G.farDy], T = mT(off[0], off[1]), mapId = id => 'f' + id.slice(1);
+      for (const nid of SK.far.from) { const Ln = legs.find(l => l.id === nid); if (!Ln) continue;
+        const ids = [...Ln.ik, ...(Ln.foot ? [Ln.foot] : []), ...Ln.digits], inLeg = new Set(ids);
+        for (const id of ids) { const b = byId[id]; add({ id: mapId(id), part: b.part, parent: inLeg.has(b.parent) ? mapId(b.parent) : b.parent, J: add2(b.J, off), R0: mm(T, b.R0), z: b.z - 100000, role: null, dark: G.farDark, far: true, copyOf: b.copyOf ? mapId(b.copyOf) : null }); }
+        const Lf = { id: mapId(Ln.id), label: (Ln.label || Ln.id).replace(/^near/, 'far'), group: Ln.group, far: true, ik: Ln.ik.map(mapId), foot: Ln.foot ? mapId(Ln.foot) : null, digits: Ln.digits.map(mapId),
+          L: Ln.L, P0: add2(Ln.P0, off), E0: add2(Ln.E0, off), auto: true };
+        legs.push(Lf);
+      }
+    }
+    for (const b of bones) if (b.parent && !byId[b.parent]) b.parent = null;
+    R.bones = topo(bones); R.B = byId; R.legs = legs;
+    R.legOf = {}; for (const L of legs) { for (const id of L.ik) R.legOf[id] = L; if (L.foot) R.legOf[L.foot] = L; for (const id of L.digits) R.legOf[id] = L; }
+    R.drawOrder = bones.slice().sort((a, b) => a.z - b.z);
+    R.root = bones.find(b => !b.parent) || bones[0];
+    R.roles = { neck: bones.filter(b => b.role === 'neck'), head: bones.filter(b => b.role === 'head'), tail: bones.filter(b => b.role === 'tail' && !b.isTip || b.role === 'tail') };
+    R.tailChain = bones.filter(b => b.role === 'tail');
+    R.REST = true;
   }
-  function restAnchorX(R) { const P = R.PIV; return (P.nfTip[0] + P.ffTip[0] + P.nbBall[0] + P.fbBall[0]) / 4; }   // the middle of his feet = his x in the level
+  const add2 = (a, b) => [a[0] + b[0], a[1] + b[1]];
+  function topo(bones) { const by = Object.fromEntries(bones.map(b => [b.id, b])), out = [], seen = new Set();
+    const visit = b => { if (seen.has(b.id)) return; seen.add(b.id); if (b.parent && by[b.parent]) visit(by[b.parent]); out.push(b); };
+    bones.forEach(visit); return out; }
+  /* tail chain: the drawn bone, then copies end to end (each tailTaper x the last) bending toward the tip piece, then the tip */
+  function chainBones(R, d, z) {
+    const P = R.PIV, c = d.chain, G = R.G, J0 = P[d.joint], E0 = P[c.end], tipJ = P[c.tipJoint], tipE = P[c.tipEnd];
+    const L0 = Math.max(1, len(sub(E0, J0))), axis0 = ang(J0, E0), out = [];
+    out.push({ id: d.id, part: c.part, parent: d.parent, J: J0, R0: M_I, z, role: d.role || 'tail', chainK: 0, dark: 0 });
+    let pos = E0, dirPrev = axis0, prev = d.id, k = 1;
+    for (; k < 30; k++) {
+      const Lk = L0 * Math.pow(G.tailTaper, k), toT = sub(tipJ, pos), dT = len(toT); if (dT < Lk * 0.6 || Lk < 1.5) break;
+      const want = Math.atan2(toT[1], toT[0]), dk = dirPrev + wrapPI(want - dirPrev) * 0.5, id = d.id + k;
+      out.push({ id, part: c.part, parent: prev, J: pos, R0: placeS(pos, dk - axis0, Math.pow(G.tailTaper, k), J0), z: z + k * 0.01, role: d.role || 'tail', chainK: k, dark: 0 });
+      pos = add(pos, mul(dir(dk), Lk)); dirPrev = dk; prev = id;
+    }
+    const tipAxis = ang(tipJ, tipE);
+    out.push({ id: d.id + 'Tip', part: c.tip, parent: prev, J: pos, R0: place(pos, wrapPI(dirPrev - tipAxis), tipJ), z: z + k * 0.01, role: d.role || 'tail', chainK: k, isTip: true, dark: 0 });
+    return out;
+  }
+  function makeLeg(R, Ld, byId) {
+    const P = R.PIV, b1 = byId[Ld.ik[0]], b2 = byId[Ld.ik[1]], digits = (Ld.digits || []).filter(id => byId[id]), foot = Ld.foot && byId[Ld.foot] ? Ld.foot : null;
+    const S0 = b1.J, K0 = b2.J; let E0, P0, L;
+    if (foot) { const A0 = byId[foot].J; P0 = digits.length ? byId[digits[0]].J : P[boneDefs(R)[foot].end]; E0 = A0;
+      L = { up: len(sub(K0, S0)), lo: len(sub(A0, K0)), ft: len(sub(P0, A0)), aFoot: ang(A0, P0), bend: Math.sign(cross(sub(A0, S0), sub(K0, S0))) || 1 }; }
+    else { E0 = digits.length ? byId[digits[0]].J : P[b2.endKey]; P0 = E0;
+      L = { up: len(sub(K0, S0)), lo: len(sub(E0, K0)), bend: Math.sign(cross(sub(E0, S0), sub(K0, S0))) || 1 }; }
+    return { id: Ld.id, label: Ld.label || Ld.id, group: Ld.group || 'back', far: !!Ld.far, ik: Ld.ik.slice(), foot, digits, L, P0, E0 };
+  }
+  function restAnchorX(R) { let s = 0; for (const L of R.legs) s += L.P0[0]; return R.legs.length ? s / R.legs.length : R.F / 2; }
 
   /* 2-bone IK: from A, bones L1 then L2, reach for T. bend = +1 / -1 side the middle joint goes. -> { j, e, ok } */
   function ik2(A, T, L1, L2, bend) {
     const v = sub(T, A); let d = len(v); const d0 = d, lo = Math.abs(L1 - L2) + 1e-3, hi = L1 + L2 - 1e-3;
     if (d > hi) d = hi; if (d < lo) d = lo;
-    const ok = Math.abs(d - d0) < 0.75;   // misses under 3/4 px don't count (invisible)
+    const ok = Math.abs(d - d0) < 0.75;
     const base = Math.atan2(v[1], v[0]), a = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
     return { j: add(A, mul(dir(base + bend * a), L1)), e: add(A, mul(dir(base), d)), ok };
   }
-
-  /* foot path over one cycle (p 0..1): planted + sliding back for duty, then lifts and arcs forward.
-     swing = fold / curl amount (peaks early, flat again by 80% so the foot reaches out before it lands) */
   function footPath(G, p, lift, reach) {
     const du = G.duty, s = G.stride;
     if (p < du) return { x: reach + s * (0.5 - p / du), y: 0, swing: 0, planted: true };
@@ -212,52 +319,55 @@
   }
 
   /* ---------- THE POSE ----------
-     opts: { mode: 'walk' | 'idle' | 'rest', phase: 0..1 (of a walk cycle or an idle cycle), gl: glitch.out, headExtra: degrees }
-     -> { xf: { part: { A0, A, th } }, joints for the bones view, legs: [{ key, ok, planted, target }] } */
+     opts: { mode: 'walk' | 'idle' | 'rest', phase: 0..1, gl: glitch.out, headExtra: degrees }
+     -> { xf: { boneId: { W, M } }, legs: [{ key, ok, planted, target, pts }], dots: [[x,y]...], sink, ... } */
   function pose(R, opts = {}) {
-    const G = R.G, P = R.PIV, L = R.REST, mode = opts.mode || 'walk', t = fr(opts.phase || 0), gl = opts.gl || null, walk = mode === 'walk';
-    let bodyDy = G.bodyY, bodyRot = 0, neckRot = 0, headRot = 0, tailRot = 0, jx = 0;
+    const G = R.G, mode = opts.mode || 'walk', t = fr(opts.phase || 0), gl = opts.gl || null, walk = mode === 'walk';
+    let bodyDy = G.bodyY, bodyRot = 0, neckRot = 0, headRot = 0, tailRot = 0, jx = 0, tailT = 0, tailAmp = 0;
     if (walk) {
-      const bt = fr(t - G.bobPhase); bodyDy += G.bob * 0.5 * (1 - Math.cos(4 * Math.PI * bt)) - G.bob * 0.5;   // lowest twice a cycle (two footfalls)
+      const bt = fr(t - G.bobPhase); bodyDy += G.bob * 0.5 * (1 - Math.cos(4 * Math.PI * bt)) - G.bob * 0.5;
       bodyRot = G.pitch * D2R * Math.sin(TAU * t);
       neckRot = G.neckSway * D2R * Math.sin(TAU * fr(t - G.headLag));
       headRot = G.headNod * D2R * Math.sin(4 * Math.PI * fr(t - G.headLag - G.bobPhase));
-      tailRot = G.tailSway * D2R * Math.sin(TAU * fr(t - G.tailLag));
+      tailT = t - G.tailLag; tailAmp = G.tailSway;
     } else if (mode === 'idle') {
       bodyDy += G.breathe * 0.5 * (1 - Math.cos(TAU * t));
       neckRot = G.idleNeck * D2R * Math.sin(TAU * fr(t - 0.15));
       headRot = G.idleHead * D2R * Math.sin(TAU * fr(t - 0.3));
-      tailRot = G.idleTail * D2R * Math.sin(TAU * fr(t - 0.25));
+      tailT = t - 0.25; tailAmp = G.idleTail;
     }
-    if (gl) { bodyDy += gl.bodyY || 0; bodyRot += (gl.bodyRot || 0) * D2R; neckRot += (gl.neck || 0) * D2R; headRot += (gl.head || 0) * D2R; tailRot += (gl.tail || 0) * D2R; jx = gl.jx || 0; }
+    tailRot = tailAmp * D2R * Math.sin(TAU * fr(tailT));
+    let gTail = 0;
+    if (gl) { bodyDy += gl.bodyY || 0; bodyRot += (gl.bodyRot || 0) * D2R; neckRot += (gl.neck || 0) * D2R; headRot += (gl.head || 0) * D2R; gTail = (gl.tail || 0) * D2R; jx = gl.jx || 0; }
     headRot += (opts.headExtra || 0) * D2R;
+    if (!R.roles.neck.length) headRot += neckRot;   // no neck bone: the head gets the neck sway too
+    const local = b => {
+      if (b.role === 'neck') return neckRot;
+      if (b.role === 'head') return headRot;
+      if (b.role === 'tail') { if (b.isTip && b.chainK === 0) return 0; const k = b.chainK || 0; if (k === 0) return tailRot + gTail;
+        return (b.isTip ? 0.6 : 1) * tailAmp * G.tailWaveAmp * D2R * Math.sin(TAU * fr(tailT - k * G.tailWave)); }
+      return 0;
+    };
     const build = sink => {
-      const dy = bodyDy + sink, bodyAt = add(P.body, [jx, dy]);
-      const B = p => add(rot(p, P.body, bodyRot), [jx, dy]);                    // body transform
-      const neckAt = B(P.neckBase), N = p => rot(B(p), neckAt, neckRot);        // neck transform
-      const headAt = N(P.headJoint);
-      const xf = {
-        body: { A0: P.body, A: bodyAt, th: bodyRot },
-        neck: { A0: P.neckBase, A: neckAt, th: bodyRot + neckRot },
-        head: { A0: P.headJoint, A: headAt, th: bodyRot + neckRot + headRot },
-        tail: { A0: P.tailBase, A: B(P.tailBase), th: bodyRot + tailRot },
-      };
-      const o = { xf, mode, bodyDy: dy, sink, bodyRot, neckAt, headAt, legs: [] };
-      for (const s of LEGS) {
-        const far = s[0] === 'f', front = s[1] === 'f';
+      const dy = bodyDy + sink, W = {}, o = { xf: {}, mode, bodyDy: dy, sink, bodyRot, legs: [], dots: [] };
+      const root = R.root; W[root.id] = mm(mT(jx, dy), rotAbout(root.J, bodyRot));
+      const fk = b => { if (W[b.id]) return; const pw = b.parent ? W[b.parent] : M_I; if (!pw) return; W[b.id] = mm(pw, rotAbout(b.J, local(b))); };
+      for (const b of R.bones) if (!R.legOf[b.id] && b !== root) fk(b);
+      for (const L of R.legs) {
+        const far = L.far, front = L.group === 'front';
         const ph = t - (far ? G.farPhase : 0) - (front ? G.frontLag : 0);
         const f = walk ? footPath(G, fr(ph), front ? G.fLift : G.bLift, front ? G.fReach : G.bReach) : { x: 0, y: 0, swing: 0, planted: true };
-        const flip = gl && gl.flip && gl.flip[s] ? -1 : 1, spin = gl && gl.spin && gl.spin.leg === s ? gl.spin : null;
+        const flip = gl && gl.flip && gl.flip[L.id] ? -1 : 1, spin = gl && gl.spin && gl.spin.leg === L.id ? gl.spin : null;
         if (spin) { f.y -= spin.lift * (front ? G.fLift + 40 : G.bLift + 40); f.planted = false; }
-        const L = front ? frontLeg(R, s, B, f, flip, spin, xf) : backLeg(R, s, B, f, flip, spin, xf);
-        L.spin = !!spin; if (spin) L.ok = true; o.legs.push(L);   // a spinning leg is off the floor on purpose
+        const res = legPose(R, L, W, f, flip, spin); res.spin = !!spin; if (spin) res.ok = true; o.legs.push(res);
       }
+      for (const b of R.bones) fk(b);   // anything hanging off a leg bone
+      for (const b of R.bones) { const w = W[b.id]; if (w) o.xf[b.id] = { W: w, M: mm(w, b.R0) }; }
+      o.dots.push(mApply(W[root.id], root.J)); for (const b of R.bones) if (b.role && !b.chainK && W[b.id]) o.dots.push(mApply(W[b.id], b.J));
       return o;
     };
     let o = build(0);
-    /* AUTO SINK: his legs are nearly straight, so a stretched leg can't reach its foot. Drop the body just enough that every
-       foot can (a stiff-legged lurch). autoSink 0 = off (feet float instead), 1 = always reach */
-    if (G.autoSink > 0) {
+    if (G.autoSink > 0) {   // stretched straight legs: drop the body just enough that every foot reaches
       let need = 0;
       for (const L of o.legs) { if (L.spin) continue; const dx = L.reachTo[0] - L.root[0], dy = L.reachTo[1] - L.root[1], hi2 = L.hi * L.hi;
         if (dy > 0 && hi2 > dx * dx) need = Math.max(need, dy - Math.sqrt(hi2 - dx * dx)); }
@@ -265,59 +375,65 @@
     }
     return o;
   }
-  function frontLeg(R, s, B, f, flip, spin, xf) {
-    const P = R.PIV, L = R.REST[s], S0 = P[s + 'Shoulder'], K0 = P[s + 'Knee'], T0 = P[s + 'Tip'];
-    const S = B(S0), T = [T0[0] + f.x, T0[1] + f.y];
-    const k = ik2(S, T, L.up, L.lo, L.bend * flip);
+  function legPose(R, L, W, f, flip, spin) {
+    const G = R.G, B = R.B, b1 = B[L.ik[0]], b2 = B[L.ik[1]], pw = W[b1.parent] || M_I, front = L.group === 'front';
+    const S0 = b1.J, K0 = b2.J, S = mApply(pw, S0), drop = front ? G.fDrop : G.bDrop, Ls = L.L;
+    const digitsAt = (parentId, rotW) => { for (const id of L.digits) { const d = B[id]; W[id] = place(mApply(W[parentId], d.J), rotW, d.J); } };
+    if (L.foot) {
+      const fb = B[L.foot], A0 = fb.J, P0 = L.P0, T = [P0[0] + f.x, P0[1] + f.y + drop];
+      const lean = wrapPI(ang(S, T) - ang(S0, P0));
+      let aFoot = Ls.aFoot + G.footLean * lean + G.footFold * D2R * f.swing;
+      const At = sub(T, mul(dir(aFoot), Ls.ft)), k = ik2(S, At, Ls.up, Ls.lo, Ls.bend * flip);
+      let K = k.j, An = k.e, aLo = ang(K, An), Bl = add(An, mul(dir(aFoot), Ls.ft)), toe = G.toeCurl * D2R * f.swing;
+      if (spin) { aLo += spin.ang; aFoot += spin.ang; An = add(K, mul(dir(aLo), Ls.lo)); Bl = add(An, mul(dir(aFoot), Ls.ft)); toe += spin.ang; }
+      else toe += (aFoot - Ls.aFoot) * (f.planted ? 0 : 1);
+      W[b1.id] = place(S, ang(S, K) - ang(S0, K0), S0); W[b2.id] = place(K, aLo - ang(K0, A0), K0); W[fb.id] = place(An, aFoot - Ls.aFoot, A0);
+      digitsAt(fb.id, toe);
+      return { key: L.id, front, ok: k.ok, planted: f.planted, target: T, pts: [S, K, An, Bl], root: S, reachTo: At, hi: Ls.up + Ls.lo - 2e-3 };
+    }
+    const E0 = L.E0, T = [E0[0] + f.x, E0[1] + f.y + drop], k = ik2(S, T, Ls.up, Ls.lo, Ls.bend * flip), a0 = ang(K0, E0);
     let K = k.j, E = k.e, aLo = ang(K, E);
-    if (spin) { aLo += spin.ang; E = add(K, mul(dir(aLo), L.lo)); }
-    xf[s + 'Top'] = { A0: S0, A: S, th: ang(S, K) - ang(S0, K0) };
-    xf[s + 'Bot'] = { A0: K0, A: K, th: aLo - ang(K0, T0) };
-    return { key: s, front: true, ok: k.ok, planted: f.planted, target: T, pts: [S, K, E], root: S, reachTo: T, hi: L.up + L.lo - 2e-3 };
-  }
-  function backLeg(R, s, B, f, flip, spin, xf) {
-    const G = R.G, P = R.PIV, L = R.REST[s], H0 = P[s + 'Hip'], K0 = P[s + 'Knee'], A0 = P[s + 'Ankle'], B0 = P[s + 'Ball'];
-    const H = B(H0), T = [B0[0] + f.x, B0[1] + f.y];
-    const lean = wrapPI(ang(H, T) - ang(H0, B0));                                    // how far the whole leg leans from its rest line
-    let aFoot = L.aFoot + G.footLean * lean + G.footFold * D2R * f.swing;            // foot angle: leans with the leg, folds back in the swing
-    const At = sub(T, mul(dir(aFoot), L.ft));                                        // ankle target
-    const k = ik2(H, At, L.th, L.sh, L.bend * flip);
-    let K = k.j, An = k.e, aSh = ang(K, An), Bl = add(An, mul(dir(aFoot), L.ft)), toe = G.toeCurl * D2R * f.swing;
-    if (spin) { aSh += spin.ang; aFoot += spin.ang; An = add(K, mul(dir(aSh), L.sh)); Bl = add(An, mul(dir(aFoot), L.ft)); toe += spin.ang; }
-    else toe += (aFoot - L.aFoot) * (f.planted ? 0 : 1);                             // planted: toe stays flat on the floor
-    xf[s + 'Thigh'] = { A0: H0, A: H, th: ang(H, K) - ang(H0, K0) };
-    xf[s + 'Shin'] = { A0: K0, A: K, th: aSh - ang(K0, A0) };
-    xf[s + 'Foot'] = { A0: A0, A: An, th: aFoot - L.aFoot };
-    xf[s + 'Toe'] = { A0: B0, A: Bl, th: toe };
-    return { key: s, front: false, ok: k.ok, planted: f.planted, target: T, pts: [H, K, An, Bl], root: H, reachTo: At, hi: L.th + L.sh - 2e-3 };
+    if (spin) { aLo += spin.ang; E = add(K, mul(dir(aLo), Ls.lo)); }
+    W[b1.id] = place(S, ang(S, K) - ang(S0, K0), S0); W[b2.id] = place(K, aLo - a0, K0);
+    if (L.digits.length) {   // claws: flat on the floor while planted, follow the forearm + curl in the swing
+      const follow = spin ? 1 : f.planted ? 0 : smooth(Math.min(1, f.swing * 2));
+      digitsAt(b2.id, (aLo - a0) * (follow - 1) + G.fCurl * D2R * f.swing * (spin ? 0 : 1));
+    }
+    return { key: L.id, front, ok: k.ok, planted: f.planted, target: T, pts: [S, K, E], root: S, reachTo: T, hi: Ls.up + Ls.lo - 2e-3 };
   }
 
   /* ---------- drawing ---------- */
   function tinted(R, name, color, amt) {
-    const key = color + '|' + amt, t = R.tint[name]; if (t && t.key === key) return t;
+    const key = name + '|' + color + '|' + amt, t = R.tint[key]; if (t) return t;
     const p = R.PARTS[name]; if (!p) return null; const c = document.createElement('canvas'); c.width = p.c.width; c.height = p.c.height; const x = c.getContext('2d');
     x.drawImage(p.c, 0, 0); x.globalCompositeOperation = 'source-atop'; x.globalAlpha = amt; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
-    return (R.tint[name] = { c, x: p.x, y: p.y, key });
+    return (R.tint[key] = { c, x: p.x, y: p.y });
   }
-  /* draw the whole puppet onto ctx (already in art space: 1 unit = 1 art px, facing right). opts: { far: false to hide far legs, highlight: part name } */
+  const isFar = (R, b) => b.far || (R.legOf[b.id] && R.legOf[b.id].far);
+  /* draw the whole puppet onto ctx (in art space). opts: { far: false hides far limbs, highlight: bone id, tint: '#hex' + tintAmt } */
   function draw(ctx, R, o, opts = {}) {
-    for (const name of R.layers) {
-      if (opts.far === false && (name[0] === 'f' && (name[1] === 'f' || name[1] === 'b'))) continue;
-      const x = o.xf[name], p = opts.highlight && opts.highlight !== name ? tinted(R, name, '#170032', 0.55) : R.PARTS[name]; if (!x || !p) continue;
-      ctx.save(); ctx.translate(x.A[0], x.A[1]); ctx.rotate(x.th); ctx.translate(-x.A0[0], -x.A0[1]); ctx.drawImage(p.c, p.x, p.y); ctx.restore();
+    for (const b of R.drawOrder) {
+      if (opts.far === false && isFar(R, b)) continue;
+      const x = o.xf[b.id]; if (!x) continue;
+      const p = opts.highlight && opts.highlight !== b.id ? tinted(R, b.part, '#170032', 0.55) : b.dark ? tinted(R, b.part, '#170032', b.dark) : R.PARTS[b.part]; if (!p) continue;
+      const M = x.M; ctx.save(); ctx.transform(M[0], M[1], M[2], M[3], M[4], M[5]); ctx.drawImage(p.c, p.x, p.y); ctx.restore();
     }
   }
-  function drawRest(ctx, R, alpha = 0.85) { ctx.globalAlpha = alpha; for (const n of R.layers) { const p = R.PARTS[n]; if (p) ctx.drawImage(p.c, p.x, p.y); } ctx.globalAlpha = 1; }
+  function drawRest(ctx, R, alpha = 0.85) {
+    ctx.globalAlpha = alpha;
+    for (const b of R.drawOrder) { const p = b.dark ? tinted(R, b.part, '#170032', b.dark) : R.PARTS[b.part]; if (!p) continue; const M = b.R0; ctx.save(); ctx.transform(M[0], M[1], M[2], M[3], M[4], M[5]); ctx.drawImage(p.c, p.x, p.y); ctx.restore(); }
+    ctx.globalAlpha = 1;
+  }
 
-  /* ---------- GLITCHES ----------
-     state = newGlitch(); stepGlitch(R, state, dt, amount) each tick; pass state.out to pose().
-     Motion only updates GL.fps times a second (hard snaps, stop-motion). amount 0 = calm (no glitches, no twitch). */
+  /* ---------- GLITCHES (stop-motion snaps: motion updates GL.fps times a second) ---------- */
   function newGlitch() { return { acc: 0, next: 0.8 + Math.random() * 1.5, ev: [], tw: { a: 0, t: 0.5 + Math.random(), q: [] }, out: blankOut(), label: '' }; }
   function blankOut() { return { flip: {}, spin: null, head: 0, neck: 0, bodyY: 0, bodyRot: 0, tail: 0, jx: 0 }; }
   function startGlitch(R, g, type) {
-    const C = R.GL, sg = Math.random() < 0.5 ? -1 : 1; let e = { type, t: 0 };
-    if (type === 'kneeFlip') { const r = Math.random(); e.legs = r < 0.45 ? [pick(LEGS)] : r < 0.65 ? FRONT.slice() : r < 0.85 ? BACK.slice() : LEGS.slice(); e.dur = rand(C.kneeFlipTime); }
-    else if (type === 'spin') { e.leg = Math.random() < 0.7 ? pick(['nf', 'nb']) : pick(['ff', 'fb']); e.sg = sg; e.dur = rand(C.spinTime); }
+    const C = R.GL, sg = Math.random() < 0.5 ? -1 : 1, ids = R.legs.map(l => l.id), near = R.legs.filter(l => !l.far).map(l => l.id), farL = R.legs.filter(l => l.far).map(l => l.id);
+    const front = R.legs.filter(l => l.group === 'front').map(l => l.id), back = R.legs.filter(l => l.group !== 'front').map(l => l.id);
+    let e = { type, t: 0 };
+    if (type === 'kneeFlip') { const r = Math.random(); e.legs = r < 0.45 ? [pick(ids)] : r < 0.65 ? front : r < 0.85 ? back : ids.slice(); e.dur = rand(C.kneeFlipTime); }
+    else if (type === 'spin') { e.leg = Math.random() < 0.7 || !farL.length ? pick(near.length ? near : ids) : pick(farL); e.sg = sg; e.dur = rand(C.spinTime); }
     else if (type === 'headSpin') { e.sg = sg; e.dur = rand(C.headSpinTime); }
     else if (type === 'headFlip') { e.angle = sg * rand(C.headFlipAngle); e.dur = rand(C.headFlipTime); }
     else if (type === 'crouch') { e.depth = rand(C.crouchDepth); e.dur = rand(C.crouchTime); }
@@ -341,7 +457,6 @@
         g.next = rand(C.every) / Math.max(0.2, a);
       }
     } else if (a <= 0) g.ev.length = 0;
-    // twitch: straight for a while, snap to an angle, hold, snap back (or on to another angle)
     const T = g.tw;
     if (a > 0 && C.twitch > 0) {
       T.t -= step;
@@ -352,7 +467,6 @@
         else { T.a = (Math.random() < 0.5 ? -1 : 1) * rand(C.twitchAngle) * Math.min(1, a); T.t = rand(C.twitchHold); }
       }
     } else { T.a = 0; T.q.length = 0; }
-    // build the output from whatever is running
     const o = blankOut(); o.head = T.a; const names = [];
     for (const e of g.ev) {
       const u = clamp(e.t / e.dur, 0, 1); names.push(e.type);
@@ -367,7 +481,6 @@
     g.out = o; g.label = names.join(' + '); return o;
   }
 
-  /* walking speed numbers: art px a planted foot slides per second / per stop-motion pose */
   const groundSpeed = R => R.G.stride / R.G.duty / R.G.cycleSec;
   const stepPx = R => R.G.stride / R.G.duty / R.stop.poses;
 
@@ -383,9 +496,9 @@
   }
 
   window.PuppetRig = {
-    PIVOTS, CHAINS, LEGS, LEG_NAME, FRONT, BACK, DEFAULT_LAYERS, GAIT_DEFAULTS, GLITCH_DEFAULTS, GLITCH_TYPES, STOP_DEFAULTS,
+    SPINDLER_SKELETON, DEFAULT_LAYERS, GAIT_DEFAULTS, GLITCH_DEFAULTS, GLITCH_TYPES, STOP_DEFAULTS,
     load, loadArt, fromConfig, save, readStore, configOut, storeOut, guessPivots, fillMissingPivots, derive, restAnchorX, autoGround,
-    pose, draw, drawRest, newGlitch, stepGlitch, startGlitch, groundSpeed, stepPx, watch, footPath, ik2,
-    util: { sub, add, mul, len, ang, dir, rot, fr, clamp, clone },
+    pose, draw, drawRest, newGlitch, stepGlitch, startGlitch, groundSpeed, stepPx, watch, footPath, ik2, partPixels,
+    util: { sub, add, mul, len, ang, dir, rot, fr, clamp, clone, mm, mApply, mT, mR, place },
   };
 })();

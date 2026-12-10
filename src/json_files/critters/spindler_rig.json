@@ -1,7 +1,7 @@
 {
   "meta": {
     "tool": "Puppet Rig",
-    "about": "Live all-code puppet for the Spindler (js/puppetRig.js). Sheet = 4x4 grid of square cells, each part drawn IN PLACE on the full standing pose, facing right. parts = cell index (0-based, left->right, top->bottom). Pivots are art px in one cell (frame); null = not set yet (Puppet Rig guesses them from the art). Gait / glitch values match the Puppet Rig sliders. Edit here or use Config in the tool.",
+    "about": "Live all-code puppet for the Spindler (js/puppetRig.js v2: skeleton = bones + legs, see the top of puppetRig.js). Sheet = 4x4 grid of square cells, each part drawn IN PLACE on the full standing pose, facing right. parts = cell index (0-based, left->right, top->bottom). Pivots are art px in one cell (frame); null = not set yet (Puppet Rig guesses them from the art). Gait / glitch values match the Puppet Rig sliders. Edit here or use Config in the tool.",
     "frameOrder": "0 tail, 1 neck, 2 near front top, 3 far front top, 4 head, 5 body, 6 near front bottom, 7 far front bottom, 8 near back thigh, 9 near back shin, 10 far back thigh, 11 far back shin, 12 near back foot, 13 near back toe, 14 far back foot, 15 far back toe"
   },
   "name": "spindler",
@@ -16,6 +16,32 @@
     "head": 4, "body": 5, "nfBot": 6, "ffBot": 7,
     "nbThigh": 8, "nbShin": 9, "fbThigh": 10, "fbShin": 11,
     "nbFoot": 12, "nbToe": 13, "fbFoot": 14, "fbToe": 15
+  },
+  "skeleton": {
+    "bones": [
+      {"id": "body", "part": "body", "joint": "body", "label": "Body turn point"},
+      {"id": "neck", "part": "neck", "parent": "body", "joint": "neckBase", "role": "neck", "label": "Neck base (neck turns here)"},
+      {"id": "head", "part": "head", "parent": "neck", "joint": "headJoint", "role": "head", "label": "Head joint (head turns here)"},
+      {"id": "tail", "part": "tail", "parent": "body", "joint": "tailBase", "role": "tail", "label": "Tail base"},
+      {"id": "nfTop", "part": "nfTop", "parent": "body", "joint": "nfShoulder", "label": "Near front: shoulder"},
+      {"id": "nfBot", "part": "nfBot", "parent": "nfTop", "joint": "nfKnee", "end": "nfTip", "label": "Near front: knee", "endLabel": "Near front: foot tip"},
+      {"id": "ffTop", "part": "ffTop", "parent": "body", "joint": "ffShoulder", "label": "Far front: shoulder"},
+      {"id": "ffBot", "part": "ffBot", "parent": "ffTop", "joint": "ffKnee", "end": "ffTip", "label": "Far front: knee", "endLabel": "Far front: foot tip"},
+      {"id": "nbThigh", "part": "nbThigh", "parent": "body", "joint": "nbHip", "label": "Near back: hip"},
+      {"id": "nbShin", "part": "nbShin", "parent": "nbThigh", "joint": "nbKnee", "label": "Near back: knee"},
+      {"id": "nbFoot", "part": "nbFoot", "parent": "nbShin", "joint": "nbAnkle", "label": "Near back: ankle"},
+      {"id": "nbToe", "part": "nbToe", "parent": "nbFoot", "joint": "nbBall", "label": "Near back: toe joint"},
+      {"id": "fbThigh", "part": "fbThigh", "parent": "body", "joint": "fbHip", "label": "Far back: hip"},
+      {"id": "fbShin", "part": "fbShin", "parent": "fbThigh", "joint": "fbKnee", "label": "Far back: knee"},
+      {"id": "fbFoot", "part": "fbFoot", "parent": "fbShin", "joint": "fbAnkle", "label": "Far back: ankle"},
+      {"id": "fbToe", "part": "fbToe", "parent": "fbFoot", "joint": "fbBall", "label": "Far back: toe joint"}
+    ],
+    "legs": [
+      {"id": "nb", "label": "near back", "group": "back", "ik": ["nbThigh", "nbShin"], "foot": "nbFoot", "digits": ["nbToe"]},
+      {"id": "nf", "label": "near front", "group": "front", "ik": ["nfTop", "nfBot"]},
+      {"id": "fb", "label": "far back", "group": "back", "ik": ["fbThigh", "fbShin"], "foot": "fbFoot", "digits": ["fbToe"], "far": true},
+      {"id": "ff", "label": "far front", "group": "front", "ik": ["ffTop", "ffBot"], "far": true}
+    ]
   },
   "layers": ["ffBot", "ffTop", "fbToe", "fbFoot", "fbShin", "fbThigh", "neck", "head", "body", "nbToe", "nbFoot", "nbShin", "nbThigh", "nfBot", "nfTop", "tail"],
   "pivots": null,
