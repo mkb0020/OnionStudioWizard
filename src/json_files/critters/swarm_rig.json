@@ -1,0 +1,64 @@
+{
+  "meta": {
+    "tool": "Puppet Rig",
+    "about": "Live all-code puppet for SWARM (\"We are swarm\"), the fly-swarm creature (js/puppetRig.js v2). Sheet = 4 x 3 grid of 500 px cells, parts drawn IN PLACE on the crouched pose (swarm.png), facing right. Only the near arm + leg are drawn: the far limbs are darker copies (skeleton.far), the second finger and extra toes are copies turned round the same joint, and the tail is the one drawn bone repeated (each tailTaper x the last) down to the drawn tip. Pivots null = guessed from the art (Puppet Rig -> Pivots).",
+    "frameOrder": "0 head, 1 ribcage / hip, 2 tail bone, 3 tail tip, 4 upper arm, 5 forearm, 6 thumb, 7 finger, 8 thigh, 9 shin, 10 foot, 11 toe"
+  },
+  "name": "swarm",
+  "sheet": "assets/images/critters/swarm_puppet.png",
+  "ghost": "assets/images/critters/swarm.png",
+  "cols": 4,
+  "rows": 3,
+  "frame": null,
+  "groundY": null,
+  "parts": {
+    "head": 0, "ribcage": 1, "tailBone": 2, "tailTip": 3,
+    "upperArm": 4, "forearm": 5, "thumb": 6, "finger": 7,
+    "thigh": 8, "shin": 9, "foot": 10, "toe": 11
+  },
+  "skeleton": {
+    "bones": [
+      {"id": "ribcage", "part": "ribcage", "joint": "body", "label": "Ribcage / hip: turn point"},
+      {"id": "head", "part": "head", "parent": "ribcage", "joint": "headJoint", "role": "head", "label": "Head joint"},
+      {"id": "tail", "parent": "ribcage", "joint": "tailBase", "role": "tail", "label": "Tail", "chain": {"part": "tailBone", "end": "tailBoneEnd", "tip": "tailTip", "tipJoint": "tailTipJoint", "tipEnd": "tailTipEnd"}},
+      {"id": "naUpper", "part": "upperArm", "parent": "ribcage", "joint": "naShoulder", "label": "Arm: shoulder"},
+      {"id": "naFore", "part": "forearm", "parent": "naUpper", "joint": "naElbow", "label": "Arm: elbow"},
+      {"id": "naThumb", "part": "thumb", "parent": "naFore", "joint": "naWrist", "label": "Arm: wrist (claws hang here)"},
+      {"id": "naFinger", "part": "finger", "parent": "naFore", "joint": "naWrist"},
+      {"id": "naFinger2", "copyOf": "naFinger", "rot": -16, "z": -0.3},
+      {"id": "nlThigh", "part": "thigh", "parent": "ribcage", "joint": "nlHip", "label": "Leg: hip"},
+      {"id": "nlShin", "part": "shin", "parent": "nlThigh", "joint": "nlKnee", "label": "Leg: knee"},
+      {"id": "nlFoot", "part": "foot", "parent": "nlShin", "joint": "nlAnkle", "label": "Leg: ankle"},
+      {"id": "nlToe", "part": "toe", "parent": "nlFoot", "joint": "nlBall", "label": "Leg: toe joint"},
+      {"id": "nlToe2", "copyOf": "nlToe", "rot": -24, "z": -0.2},
+      {"id": "nlToe3", "copyOf": "nlToe", "rot": 20, "z": -0.4}
+    ],
+    "legs": [
+      {"id": "nl", "label": "near leg", "group": "back", "ik": ["nlThigh", "nlShin"], "foot": "nlFoot", "digits": ["nlToe", "nlToe2", "nlToe3"]},
+      {"id": "na", "label": "near arm", "group": "front", "ik": ["naUpper", "naFore"], "digits": ["naThumb", "naFinger", "naFinger2"]}
+    ],
+    "far": {"from": ["nl", "na"]}
+  },
+  "layers": ["tail", "ribcage", "head", "nlThigh", "nlShin", "nlFoot", "nlToe", "naUpper", "naFore", "naThumb", "naFinger"],
+  "pivots": null,
+  "gait": {
+    "cycleSec": 2.2, "duty": 0.7, "stride": 40, "frontLag": 0.3, "swingPeak": 0.35, "farPhase": 0.5, "autoSink": 1,
+    "bob": 3, "bobPhase": 0.1, "pitch": 2, "bodyY": 0, "neckSway": 5, "headNod": 4, "headLag": 0.12, "tailSway": 6, "tailLag": 0.15,
+    "fLift": 40, "fReach": -30, "bLift": 38, "bReach": 0, "footLean": 0.3, "footFold": 40, "toeCurl": 30,
+    "idleSec": 3, "breathe": 3, "idleNeck": 5, "idleHead": 4, "idleTail": 6,
+    "fDrop": 4, "bDrop": 0, "fCurl": 35, "tailTaper": 0.86, "tailWave": 0.1, "tailWaveAmp": 0.8,
+    "farDx": -16, "farDy": -8, "farDark": 0.45, "spread": 1
+  },
+  "glitch": {
+    "amount": 1, "fps": 10, "every": [1.4, 3.8],
+    "kneeFlip": 0.8, "kneeFlipTime": [0.8, 2.4],
+    "spin": 0.5, "spinTime": [0.7, 1.3], "spinLift": 0.7,
+    "headSpin": 0.3, "headSpinTime": [0.6, 1.1],
+    "headFlip": 0.4, "headFlipAngle": [150, 200], "headFlipTime": [0.8, 2.2],
+    "crouch": 0.5, "crouchDepth": [20, 40], "crouchTime": [1, 3],
+    "shiver": 0.7, "shiverTime": [0.4, 1], "shiverBody": 2.5, "shiverNeck": 6, "shiverTail": 12, "shiverPx": 1.5,
+    "neckCrane": 0.5, "neckCraneAngle": [18, 38], "neckCraneTime": [0.7, 2],
+    "twitch": 1, "twitchEvery": [0.6, 2.4], "twitchAngle": [6, 18], "twitchHold": [0.12, 0.7]
+  },
+  "stop": { "poses": 12, "idlePoses": 8 }
+}
