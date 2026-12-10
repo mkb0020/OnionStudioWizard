@@ -875,6 +875,10 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
         <input type="range" id="txGrain" min="0" max="100" value="50"><output id="txGrainOut">50%</output>
       </div>
       <div class="onion-row" data-for="crack">
+        <span class="lbl">STYLE</span>
+        <div class="seg" id="txCrStyle" style="flex:1"><button data-cr="stone" class="on" title="Hard fracture: straight runs, sharp corners, chipped edges, crisp bevels">STONE</button><button data-cr="soft" title="The original smooth, organic crack: good for wood, leather, bark or cloth">SOFT</button></div>
+      </div>
+      <div class="onion-row" data-for="crack">
         <span class="lbl">JAGGED</span>
         <input type="range" id="txJag" min="0" max="100" value="55"><output id="txJagOut">55%</output>
       </div>
@@ -2747,6 +2751,185 @@ const Engine = (() => {
     }
   }
 
+  /* STONE CRACK (crack STYLE: STONE). Same brush, same sliders, but built like a fracture in something hard:
+     - the path is straight runs between corners (every ~15-70 px, JAGGED = how far corners kick sideways and how
+       short the runs get), not a smooth wiggle;
+     - the two walls have their own gritty width, so they never mirror each other, and some corners have a
+       triangular chip knocked out of one side; ends and branches taper to sharp straight points;
+     - lighting is worked out once per straight run (not per pixel), so the bevels are continuous lines, not beads.
+     Light model (an engraved groove): the wall on the far side from the light faces it, so that lip gets a bright
+     bevel and its inner wall a lit band; the near lip only gets a faint bevel and its side of the gap stays black.
+     Edges are about 1 px soft, nothing else is blurred. Each straight run is its own polyline, with a fixed normal
+     n (left side of travel), points {x, y, rl, rr} = half width on the left / right. */
+  class StoneCrackDrawer extends CrackDrawer {
+    constructor(project, layer, edit, o) {
+      super(project, layer, edit, o);
+      this.bev = Math.max(1.3, this.size * 0.3 + 0.9);                     // bevel band width outside the gap
+      this.halo = this.bev + 1.5;
+    }
+    // Guide = the dragged path resampled every 2 px, with distance along it.
+    _guide() {
+      const P = this.path, g = [{ x: P[0].x, y: P[0].y, s: 0 }]; let need = 2, cum = 0;
+      for (let i = 1; i < P.length; i++) {
+        let ax = P[i - 1].x, ay = P[i - 1].y; const bx = P[i].x, by = P[i].y;
+        let sl = Math.hypot(bx - ax, by - ay);
+        while (sl >= need) { const t = need / sl; ax += (bx - ax) * t; ay += (by - ay) * t; cum += 2; g.push({ x: ax, y: ay, s: cum }); sl -= need; need = 2; }
+        need -= sl;
+      }
+      const lp = P[P.length - 1], gl = g[g.length - 1], dl = Math.hypot(lp.x - gl.x, lp.y - gl.y);
+      if (dl > 0.5) g.push({ x: lp.x, y: lp.y, s: gl.s + dl });
+      return g;
+    }
+    // Turn corner points into runs. hw(s, k) = base half width at distance s (k = run index); key = random stream.
+    // A run is one straight segment {ax, ay, bx, by, L, nx, ny, wl, wr}: wall half widths sampled every 1 px. The grit
+    // knots are ~5 px apart and joined by straight lines, so walls are faceted, never beaded.
+    _runs(C, hw, key, out) {
+      const jag = this.jag, sz = this.size, grit = 0.15 + jag * 0.35, KN = 7;
+      const chips = [];                                                    // {s, side, len, w}: triangular bites at corners
+      let S = 0; const cs = [0];
+      for (let k = 1; k < C.length; k++) { S += Math.hypot(C[k].x - C[k - 1].x, C[k].y - C[k - 1].y); cs.push(S); }
+      for (let k = 1; k < C.length - 1; k++) if (this._rnd(key + k, 21) < 0.45 + jag * 0.3)
+        chips.push({ s: cs[k], side: this._rnd(key + k, 22) < 0.5 ? 0 : 1, len: 2 + sz * 1.2 + this._rnd(key + k, 23) * (4 + sz * 1.5), w: 0.6 + sz * (0.35 + this._rnd(key + k, 24) * 0.55) });
+      const knot = (s, sd) => { const u = s / KN, i = Math.floor(u), f = u - i, A = this._rnd(key * 31 + i, 25 + sd), B = this._rnd(key * 31 + i + 1, 25 + sd); return A + (B - A) * f - 0.5; };
+      for (let k = 1; k < C.length; k++) {
+        const a = C[k - 1], b = C[k], L = cs[k] - cs[k - 1];
+        if (L < 0.01) continue;
+        const n = Math.max(1, Math.ceil(L)), wl = new Float32Array(n + 1), wr = new Float32Array(n + 1);
+        for (let i = 0; i <= n; i++) {
+          const s = cs[k - 1] + L * i / n, base = hw(s, k);
+          for (let sd = 0; sd < 2; sd++) {
+            let w = base * (1 + knot(s, sd) * 2 * grit);
+            for (const c of chips) if (c.side === sd && Math.abs(s - c.s) < c.len) w += c.w * (1 - Math.abs(s - c.s) / c.len) * Math.min(1, base * 3);
+            (sd ? wr : wl)[i] = Math.max(0, w);
+          }
+        }
+        out.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y, L, n, nx: (b.y - a.y) / L, ny: -(b.x - a.x) / L, wl, wr });
+      }
+      return cs;
+    }
+    _geom(fin) {
+      const g = this._guide(), out = [];
+      if (g.length < 2) return out;
+      const jag = this.jag, sz = this.size, L = g[g.length - 1].s;
+      const amp = jag * (4 + sz * 1.8) + 1, gAt = s => g[Math.min(g.length - 1, Math.max(0, Math.round(s / 2)))];
+      const C = [{ x: g[0].x, y: g[0].y }];
+      for (let k = 1, s = 0; ; k++) {
+        s += (15 + this._rnd(k, 11) * 55) * (1.25 - 0.65 * jag);
+        if (s > L - 8) break;
+        const p = gAt(s), a = gAt(s - 4), b = gAt(s + 4);
+        let tx = b.x - a.x, ty = b.y - a.y; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+        const off = (this._rnd(k, 12) * 2 - 1) * amp;
+        C.push({ x: p.x - ty * off, y: p.y + tx * off });
+      }
+      const end = g[g.length - 1]; C.push({ x: end.x, y: end.y });
+      const T = Math.min(L / 2, 6 + sz * 4), runW = k => sz / 2 * (0.8 + 0.4 * this._rnd(k, 13));
+      const hw = (s, k) => Math.max(0.3, runW(k) * Math.min(1, s / T, fin ? (L - s) / T : 1));
+      const cs = this._runs(C, hw, 1, out);
+      if (this.branch > 0) {                                               // branches split off at corners, like a Y
+        for (let k = 1; k < C.length - 1; k++) {
+          if (this._rnd(k, 14) >= this.branch * 0.5) continue;
+          const dx = C[k + 1].x - C[k - 1].x, dy = C[k + 1].y - C[k - 1].y;
+          const ang = Math.atan2(dy, dx) + (this._rnd(k, 15) < 0.5 ? -1 : 1) * (0.45 + this._rnd(k, 16) * 0.7);
+          const len = (18 + this._rnd(k, 17) * 70) * (0.55 + this.branch * 0.9);
+          this._stoneBranch(C[k].x, C[k].y, ang, len, hw(cs[k], k) * 0.75, 1, 1000 + k * 97, out);
+        }
+      }
+      return out;
+    }
+    _stoneBranch(x, y, ang, len, w0, depth, key, out) {
+      const C = [{ x, y }], jag = this.jag; let s = 0, k = 0;
+      while (s < len) {
+        const step = Math.min(len - s, 10 + this._rnd(key + k, 31) * 28); s += step; k++;
+        ang += (this._rnd(key + k, 32) - 0.5) * (0.25 + jag * 1.0);
+        x += Math.cos(ang) * step; y += Math.sin(ang) * step; C.push({ x, y, a: ang });
+      }
+      const total = s;
+      this._runs(C, sl => Math.max(0.25, w0 * (1 - sl / total)), key, out);
+      if (depth > 0) {
+        let d = 0;
+        for (let i = 1; i < C.length - 1; i++) {
+          d += Math.hypot(C[i].x - C[i - 1].x, C[i].y - C[i - 1].y);
+          if (this._rnd(key + i, 33) >= this.branch * 0.35) continue;
+          const side = this._rnd(key + i, 34) < 0.5 ? -1 : 1;
+          this._stoneBranch(C[i].x, C[i].y, C[i].a + side * (0.5 + this._rnd(key + i, 35) * 0.6), (total - d) * (0.3 + this._rnd(key + i, 36) * 0.4),
+            w0 * (1 - d / total) * 0.75, depth - 1, key * 7 + i * 13 + 3, out);
+        }
+      }
+    }
+    _render(fin) {
+      const geo = this._geom(fin);
+      if (this.prev) this._clear(this.prev);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      const pad = this.halo + 2;
+      for (const r of geo) {
+        let m = 0; for (let i = 0; i <= r.n; i++) m = Math.max(m, r.wl[i], r.wr[i]);
+        const e = m + pad; r.m = m;
+        x0 = Math.min(x0, r.ax - e, r.bx - e); y0 = Math.min(y0, r.ay - e, r.by - e); x1 = Math.max(x1, r.ax + e, r.bx + e); y1 = Math.max(y1, r.ay + e, r.by + e);
+      }
+      if (x0 === Infinity) return;
+      for (const r of geo) this._srun(r);
+      const box = { x0: Math.max(0, Math.floor(x0)), y0: Math.max(0, Math.floor(y0)), x1: Math.min(this.w, Math.ceil(x1)), y1: Math.min(this.h, Math.ceil(y1)) };
+      const all = this.prev ? { x0: Math.min(box.x0, this.prev.x0), y0: Math.min(box.y0, this.prev.y0), x1: Math.max(box.x1, this.prev.x1), y1: Math.max(box.y1, this.prev.y1) } : box;
+      this._shade(all);
+      this.prev = box;
+    }
+    // Per pixel: crD = distance outside the wall on its side (negative = in the gap), crR = that side's half width,
+    // crF = how much that side's outward normal points toward the light (fixed for the whole run).
+    _srun(R) {
+      const W = this.w, Hh = this.h, halo = this.halo, rm = R.m + halo + 1, Lx = this.Lx, Ly = this.Ly;
+      const X0 = Math.max(0, Math.floor(Math.min(R.ax, R.bx) - rm)), X1 = Math.min(W - 1, Math.ceil(Math.max(R.ax, R.bx) + rm));
+      const Y0 = Math.max(0, Math.floor(Math.min(R.ay, R.by) - rm)), Y1 = Math.min(Hh - 1, Math.ceil(Math.max(R.ay, R.by) + rm));
+      const ux = -R.ny, uy = R.nx, nx = R.nx, ny = R.ny, L = R.L, n = R.n, fL = nx * Lx + ny * Ly;
+      for (let y = Y0; y <= Y1; y++) {
+        const row = y * W;
+        for (let x = X0; x <= X1; x++) {
+          const px = x + 0.5 - R.ax, py = y + 0.5 - R.ay;
+          const along = px * ux + py * uy, side = px * nx + py * ny, left = side >= 0;
+          const t = Math.min(1, Math.max(0, along / L)), fi = t * n, i0 = Math.min(n - 1, Math.floor(fi)), f = fi - i0;
+          const ws = left ? R.wl : R.wr, r = n > 0 ? ws[i0] + (ws[i0 + 1] - ws[i0]) * f : ws[0];
+          const over = along < 0 ? -along : along > L ? along - L : 0;           // past the run's ends: a pointed 45 degree cap, so corners stay sharp
+          const as = Math.abs(side), dd = over ? Math.max(as - r, (as + over - r) * Math.SQRT1_2) : as - r;
+          if (dd < halo && dd < crD[row + x]) { crD[row + x] = dd; crR[row + x] = r; crF[row + x] = left ? fL : -fL; }
+        }
+      }
+    }
+    _shade(bx) {
+      const x0 = bx.x0, y0 = bx.y0, bw = bx.x1 - bx.x0, bh = bx.y1 - bx.y0;
+      if (bw <= 0 || bh <= 0) return;
+      const src = scratch.getContext('2d').getImageData(x0, y0, bw, bh), d = src.data, W = this.w;
+      const P = this.P, sm = this.shMul, li = this.li, halo = this.halo, bev = this.bev;
+      const mix = (q, r, g, b, k) => { d[q] += (r - d[q]) * k; d[q + 1] += (g - d[q + 1]) * k; d[q + 2] += (b - d[q + 2]) * k; };
+      for (let j = 0; j < bh; j++) {
+        const row = (y0 + j) * W + x0;
+        for (let i = 0; i < bw; i++) {
+          const dd = crD[row + i];
+          if (dd >= halo) continue;
+          const q = (j * bw + i) * 4;
+          if (d[q + 3] === 0) continue;                                    // only cracks existing paint
+          const F = crF[row + i], r = Math.max(0.5, crR[row + i]);
+          const lit = smooth01(0, 0.5, -F), near = smooth01(0, 0.5, F);    // lit = this side faces the light (far wall)
+          const R = d[q], G = d[q + 1], B = d[q + 2];
+          // outside the gap: a crisp bevel along the lip
+          const lip = Math.min(1, Math.max(0, dd + 0.5)) * (1 - smooth01(bev * 0.55, bev, dd));
+          const hi = lip * (0.95 * lit + 0.25 * near) * Math.min(1, P * 1.2);
+          // inside the gap: black, with a lit band down the wall that faces the light
+          const inGap = Math.min(1, Math.max(0, 0.5 - dd));
+          if (inGap > 0) {
+            const depth = Math.min(1, -dd / r);
+            const band = lit * (1 - smooth01(0.25, 0.9, depth));
+            const k = (0.6 + 0.4 * P) * inGap;
+            const dr = R * sm[0] * 0.22, dg = G * sm[1] * 0.22, db = B * sm[2] * 0.22;        // the dark gap
+            const wr = R * sm[0] * 0.75 + li[0] * 0.15, wg = G * sm[1] * 0.75 + li[1] * 0.15, wb = B * sm[2] * 0.75 + li[2] * 0.15;   // lit inner wall
+            mix(q, dr + (wr - dr) * band, dg + (wg - dg) * band, db + (wb - db) * band, k);
+          }
+          if (hi > 0) mix(q, li[0], li[1], li[2], hi * (1 - inGap));
+        }
+      }
+      this.ctx.putImageData(src, x0, y0);
+      this.edit.touch(x0, y0, 0); this.edit.touch(x0 + bw, y0 + bh, 0);
+    }
+  }
+
   // Flood fill on RGBA pixel data. A pixel matches the seed when every premultiplied channel
   // (alpha included) is within tol, so all fully transparent pixels count as equal.
   // Returns a 0/1 mask plus the box it covers.
@@ -3054,7 +3237,7 @@ const Engine = (() => {
     };
   }
 
-  return { MAX_HOLD, Layer, Frame, readZip, Project, PixelEdit, LayerShift, LayerAdjust, adjustBrightness, drawFitted, StrokeDrawer, BlurDrawer, WrinkleDrawer, TextureDrawer, CrackDrawer, drawDot, drawSegment, drawShape, tidyStroke, composite, setLayerView, floodMask, dilateMask, bucketFill, renderThumb, renderLayerThumb, renderOnion, exportFrame, exportSheet, sheetLayout, makeZip };
+  return { MAX_HOLD, Layer, Frame, readZip, Project, PixelEdit, LayerShift, LayerAdjust, adjustBrightness, drawFitted, StrokeDrawer, BlurDrawer, WrinkleDrawer, TextureDrawer, CrackDrawer, StoneCrackDrawer, drawDot, drawSegment, drawShape, tidyStroke, composite, setLayerView, floodMask, dilateMask, bucketFill, renderThumb, renderLayerThumb, renderOnion, exportFrame, exportSheet, sheetLayout, makeZip };
 })();
 
 
@@ -3681,7 +3864,7 @@ const Pose = (() => {
   const cursorEl = $('#cursor');
   const chainBar = $('#chainBar');
 
-  const state = { tool: 'brush', crisp: false, stab: 0, tidy: false, merge: 4, brushId: 'pen', sizes: { pen: 2, brush: 20, eraser: 10, blur: 20, wrinkle: 28, tx_stone: 60, tx_blotch: 60, tx_speckle: 60, tx_crack: 3 }, size: 2, color: '#000000', filled: false, radius: 0, paperColor: '#ffffff', fillTol: 30, fillExpand: 1, fillSrc: 'active', blurStr: 30, tx: { type: 'stone', power: 60, scale: 60, grain: 50, jag: 55, branch: 40, angle: 225, shadow: '#37025a', light: '#C4C3D0', seed: 1337 }, wr: { intensity: 60, angle: 225, dir: 40, taper: 60, tone: 0, shadow: '#170032', light: '#DBE2E9' }, zoom: 1, panX: 0, panY: 0, space: false };
+  const state = { tool: 'brush', crisp: false, stab: 0, tidy: false, merge: 4, brushId: 'pen', sizes: { pen: 2, brush: 20, eraser: 10, blur: 20, wrinkle: 28, tx_stone: 60, tx_blotch: 60, tx_speckle: 60, tx_crack: 3 }, size: 2, color: '#000000', filled: false, radius: 0, paperColor: '#ffffff', fillTol: 30, fillExpand: 1, fillSrc: 'active', blurStr: 30, tx: { type: 'stone', power: 60, scale: 60, grain: 50, jag: 55, branch: 40, angle: 225, shadow: '#37025a', light: '#C4C3D0', seed: 1337, crStyle: 'stone' }, wr: { intensity: 60, angle: 225, dir: 40, taper: 60, tone: 0, shadow: '#170032', light: '#DBE2E9' }, zoom: 1, panX: 0, panY: 0, space: false };
 
   /* ---------- onion skin ---------- */
   // One previous frame only (cheaper and plenty for tracing). The engine still understands next / prevCount
@@ -5886,7 +6069,7 @@ const Pose = (() => {
         ? new Engine.WrinkleDrawer(project, layer, edit, Object.assign({ size: state.size }, state.wr))
         : state.tool === 'texture'
           ? (state.tx.type === 'crack'
-              ? new Engine.CrackDrawer(project, layer, edit, Object.assign({ size: state.size }, state.tx))
+              ? new (state.tx.crStyle === 'soft' ? Engine.CrackDrawer : Engine.StoneCrackDrawer)(project, layer, edit, Object.assign({ size: state.size }, state.tx))
               : new Engine.TextureDrawer(project, layer, edit, Object.assign({ size: state.size }, state.tx)))
           : new Engine.StrokeDrawer(layer.ctx, style(), edit);
     drawer.start(p);
@@ -6577,7 +6760,7 @@ const Pose = (() => {
     stone: 'Soft blotchy patches plus fine speckle, in one stroke. Only touches existing paint. Painting over the same spot again keeps the same pattern.',
     blotch: 'Soft cloud-like patches of lighter and darker stone. SCALE sets how big the patches are.',
     speckle: 'Tiny soft flecks, clumped unevenly. GRAIN sets how many.',
-    crack: 'Drag a rough line; the crack is generated from it. JAGGED = how zig-zag it is, BRANCH = how many offshoots. LIGHT sets which lip catches the light. Size is the crack width.'
+    crack: 'Drag a rough line; the crack is generated from it. STONE = hard fracture with sharp corners and chips, SOFT = smooth organic crack. JAGGED = how zig-zag it is, BRANCH = how many offshoots. LIGHT sets which lip catches the light. Size is the crack width.'
   };
   function txSave() { try { localStorage.setItem(TX_KEY, JSON.stringify(state.tx)); } catch (err) { /* optional */ } }
   function txSync() {
@@ -6590,6 +6773,7 @@ const Pose = (() => {
     $('#txBranch').value = t.branch; $('#txBranchOut').textContent = t.branch ? t.branch + '%' : 'NONE';
     $('#txAng').value = t.angle; $('#txAngOut').innerHTML = t.angle + '&deg;';
     $('#txShadow').value = t.shadow; $('#txLight').value = t.light;
+    $$('#txCrStyle [data-cr]').forEach(b => b.classList.toggle('on', b.dataset.cr === t.crStyle));
     $$('#textureSec [data-for]').forEach(r => { r.hidden = !r.dataset.for.split(' ').includes(t.type); });
     $('#txNote').textContent = TX_NOTES[t.type];
   }
@@ -6599,6 +6783,7 @@ const Pose = (() => {
       const t = state.tx, num = (k, a, b) => { if (Number.isFinite(sv[k])) t[k] = clamp(Math.round(sv[k]), a, b); };
       num('power', 1, 100); num('scale', 10, 200); num('grain', 0, 100); num('jag', 0, 100); num('branch', 0, 100); num('angle', 0, 359); num('seed', 0, 2147483646);
       if (['stone', 'blotch', 'speckle', 'crack'].includes(sv.type)) t.type = sv.type;
+      if (sv.crStyle === 'soft' || sv.crStyle === 'stone') t.crStyle = sv.crStyle;
       if ($('#txShadow').querySelector('option[value="' + sv.shadow + '"]')) t.shadow = sv.shadow;
       if ($('#txLight').querySelector('option[value="' + sv.light + '"]')) t.light = sv.light;
     }
@@ -6606,6 +6791,7 @@ const Pose = (() => {
   txSync();
   [['#txPow', 'power'], ['#txScale', 'scale'], ['#txGrain', 'grain'], ['#txJag', 'jag'], ['#txBranch', 'branch'], ['#txAng', 'angle']].forEach(([id, k]) =>
     $(id).addEventListener('input', e => { state.tx[k] = +e.target.value; txSync(); txSave(); }));
+  $$('#txCrStyle [data-cr]').forEach(b => b.addEventListener('click', () => { state.tx.crStyle = b.dataset.cr; txSync(); txSave(); }));
   $('#txType').addEventListener('change', e => { state.tx.type = e.target.value; txSync(); syncSize(); txSave(); e.target.blur(); });
   $('#txShadow').addEventListener('change', e => { state.tx.shadow = e.target.value; txSave(); e.target.blur(); });
   $('#txLight').addEventListener('change', e => { state.tx.light = e.target.value; txSave(); e.target.blur(); });
