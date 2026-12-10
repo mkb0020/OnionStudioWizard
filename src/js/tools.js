@@ -12,7 +12,7 @@ export const TOOLS = [
   { id: 'staticRig', group: 'RIG',       label: 'Static',  title: 'Static Rig',         icon: 'pose',  src: null },
   { id: 'vectors',   group: 'FX',        label: 'Spells',  title: 'Vector Spell Lab',   icon: 'spark', src: null },
   { id: 'cape',      group: 'FX',        label: 'Cape',    title: 'Cape Lab',           icon: 'cape',  src: 'tools/capeLab.html' },
-  { id: 'swarm',     group: 'FX',        label: 'Swarm',   title: 'Swarm Lab (fly swarms: Azael)', icon: 'swarm', src: 'tools/swarmLab.html' },
+  { id: 'swarm',     group: 'FX',        label: 'Swarm',   title: 'Swarm Lab (fly swarms: Swarm)', icon: 'swarm', src: 'tools/swarmLab.html' },
   { id: 'tiles',     group: 'WORLD',     label: 'Tiles',   title: 'Tile Lab',           icon: 'grid',  src: 'tools/tileLab.html', status: '#status' },
   { id: 'worldMap',  group: 'WORLD',     label: 'Map',     title: 'World Map (rooms layout + gridded PNG export)', icon: 'map', src: 'tools/worldMap.html', status: '#status' },
   { id: 'shaft',     group: 'WORLD',     label: 'Shaft',   title: 'Shaft Lab',          icon: 'shaft', src: 'tools/shaftLab.html' },

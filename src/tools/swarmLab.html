@@ -24,7 +24,7 @@
   <button class="btn mode on" data-mode="hover" title="Swarm hangs around one spot. Tap or drag on the canvas to move the spot">Hover</button>
   <button class="btn mode" data-mode="follow" title="Swarm chases the pen / mouse">Follow</button>
   <button class="btn mode" data-mode="swirl" title="Tight fast spinning cloud">Swirl</button>
-  <button class="btn mode" data-mode="form" title="Flies settle onto the Azael skeleton, and it fades in as they arrive (static preview, no rig yet)">Form</button>
+  <button class="btn mode" data-mode="form" title="Flies settle onto Swarm's skeleton, and it fades in as they arrive (static preview, no rig yet)">Form</button>
   <button class="btn" id="scatter" title="Blast them apart; they regroup after a moment">💥 Scatter</button>
   <span class="sep"></span>
   <button class="btn on" id="tSpecks" title="Tiny far-away specks: cheap extra density">Specks</button>
@@ -40,7 +40,8 @@
 
 <script>
 /* ======================================================================
-   SWARM LAB: test bench for code-animated fly swarms (Azael, the Beelzebub-inspired swarm demon).
+   SWARM LAB: test bench for code-animated fly swarms, for SWARM (Beelzebub-inspired fly-swarm creature: "We are swarm").
+   (Azael is a different creature, still being drawn.)
    Goal: feel the motion and find how many flies this computer can push before any final art.
    PERFORMANCE NOTES (what keeps it cheap):
    - flies.png is shrunk ONCE (in halving steps, so it stays crisp) into a small ATLAS canvas; every fly is then
@@ -52,11 +53,11 @@
    Pen-friendly: everything is a click / drag. Settings remembered in localStorage (swarmLab_v1).
    ====================================================================== */
 const STORE = 'swarmLab_v1', MAX = 5000, MAXS = 6000;
-const SRC = { flies: 'assets/images/critters/flies.png', azael: 'assets/images/critters/azael.png' };
+const SRC = { flies: 'assets/images/critters/flies.png', skeleton: 'assets/images/critters/swarm.png' };
 const DEF = {
   count: 300, specks: 300, size: 16, depth: 0.5, buzzFps: 30, sideFlip: false,
   speed: 320, steer: 5, radius: 90, spin: 1.2, dart: 240, dartEvery: 0.2, sep: 500, sepR: 9, drag: 2.2,
-  azScale: 0.8, formJitter: 5, ghost: 0.9, glitch: 0.6, formSpeed: 1,
+  skelScale: 0.8, formJitter: 5, ghost: 0.9, glitch: 0.6, formSpeed: 1,
 };
 const SLIDERS = {
   'Swarm': [['count', 'Flies', 0, 3000, 10, 'How many full flies (sprites with buzzing wings)'], ['specks', 'Specks', 0, 4000, 10, 'Tiny far-away dots: cheap extra density']],
@@ -67,11 +68,12 @@ const SLIDERS = {
     ['radius', 'Swarm size', 10, 300, 1, 'Radius of the cloud'], ['spin', 'Orbit', 0, 6, 0.05, 'How fast flies circle inside the cloud'],
     ['dart', 'Dart kick', 0, 900, 5, 'Strength of the random zig-zag darts that make them look like flies'], ['dartEvery', 'Dart every (s)', 0.03, 1, 0.01, 'Average time between darts'],
     ['sep', 'Personal space', 0, 2000, 10, 'Push between flies that get too close'], ['sepR', 'Space radius', 2, 30, 1, 'How close is too close (px)'], ['drag', 'Air drag', 0, 8, 0.1, '']],
-  'Form (Azael preview)': [['azScale', 'Skeleton size', 0.3, 2, 0.05, 'Scale of azael.png (500 px art)'], ['formJitter', 'Buzz around spot', 0, 30, 0.5, 'How far each fly wanders around its spot once formed'],
+  'Form (skeleton preview)': [['skelScale', 'Skeleton size', 0.3, 2, 0.05, 'Scale of swarm.png (500 px art)'], ['formJitter', 'Buzz around spot', 0, 30, 0.5, 'How far each fly wanders around its spot once formed'],
     ['formSpeed', 'Form speed', 0.2, 3, 0.05, 'How quickly flies head to their spots'], ['ghost', 'Ghost strength', 0, 1, 0.05, 'Max opacity of the skeleton once fully formed'],
     ['glitch', 'Glitch', 0, 2, 0.05, 'Colour split + slice tears on the skeleton']],
 };
 let C = Object.assign({}, DEF); try { Object.assign(C, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch (e) {}
+if (C.azScale != null) { C.skelScale = C.azScale; delete C.azScale; }   // renamed setting (was azScale)
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(C)); } catch (e) {} };
 
 const $ = id => document.getElementById(id), cv = $('cv'), ctx = cv.getContext('2d');
@@ -96,7 +98,7 @@ function spawnSpeck(i) { SA[i] = Math.random() * 6.283; SR[i] = Math.sqrt(Math.r
 function setCounts() { const c = Math.min(MAX, C.count | 0), s = Math.min(MAXS, C.specks | 0); for (let i = n; i < c; i++) spawnFly(i); for (let i = ns; i < s; i++) spawnSpeck(i); n = c; ns = s; }
 
 /* ---------- art: fly atlas (shrunk once) ---------- */
-let FLY = null, AZ = null, atlas = null, AT = null, speckColor = '#1a1440';
+let FLY = null, SKEL = null, atlas = null, AT = null, speckColor = '#1a1440';
 function loadImg(src) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('could not load ' + src)); im.src = src + '?v=' + Date.now(); }); }
 function shrink(src, sx, sy, sw, sh, w, h) {   // halve repeatedly, then one last step: crisp small sprites
   let c = document.createElement('canvas'); c.width = sw; c.height = sh; c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
@@ -122,17 +124,17 @@ function measureSpeckColor() {   // average colour of the fly body = colour for 
   if (k) speckColor = 'rgb(' + (r / k | 0) + ',' + (g / k | 0) + ',' + (b / k | 0) + ')';
 }
 
-/* ---------- Azael form preview: target points, dissolve masks, glitch ---------- */
-let AZP = null, azBox = null, azTmp, azTmpX, azEdge, azEdgeX, azTintC, azTintM, MASKS = [], EDGES = [], formCov = 0, glitchT = 0, glitchOn = 0, slices = [];
+/* ---------- Swarm skeleton (Form) preview: target points, dissolve masks, glitch ---------- */
+let AZP = null, skBox = null, skTmp, skTmpX, skEdge, skEdgeX, skTintC, skTintM, MASKS = [], EDGES = [], formCov = 0, glitchT = 0, glitchOn = 0, slices = [];
 const LEVELS = 32, MASK_RES = 250;
-function prepAzael() {
-  const w = AZ.naturalWidth, h = AZ.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(AZ, 0, 0);
+function prepSkeleton() {
+  const w = SKEL.naturalWidth, h = SKEL.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(SKEL, 0, 0);
   const d = x.getImageData(0, 0, w, h).data, pts = []; let x0 = w, y0 = h, x1 = 0, y1 = 0;
   for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) if (d[(y * w + i) * 4 + 3] > 120) { pts.push(i, y); if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  AZP = new Float32Array(pts); azBox = { x0, y0, x1, y1, w, h };
-  azTmp = document.createElement('canvas'); azTmp.width = w; azTmp.height = h; azTmpX = azTmp.getContext('2d');
-  azEdge = document.createElement('canvas'); azEdge.width = w; azEdge.height = h; azEdgeX = azEdge.getContext('2d');
-  azTintC = document.createElement('canvas'); azTintC.width = w; azTintC.height = h; azTintM = document.createElement('canvas'); azTintM.width = w; azTintM.height = h;
+  AZP = new Float32Array(pts); skBox = { x0, y0, x1, y1, w, h };
+  skTmp = document.createElement('canvas'); skTmp.width = w; skTmp.height = h; skTmpX = skTmp.getContext('2d');
+  skEdge = document.createElement('canvas'); skEdge.width = w; skEdge.height = h; skEdgeX = skEdge.getContext('2d');
+  skTintC = document.createElement('canvas'); skTintC.width = w; skTintC.height = h; skTintM = document.createElement('canvas'); skTintM.width = w; skTintM.height = h;
   // value noise (blocky cells, smoothed by upscaling) -> per-level keep masks + glowing edge bands, made once
   const nc = document.createElement('canvas'), N = 26; nc.width = nc.height = N; const nx = nc.getContext('2d'), nd = nx.createImageData(N, N);
   for (let i = 0; i < N * N; i++) { const v = Math.random() * 255; nd.data[i * 4] = nd.data[i * 4 + 1] = nd.data[i * 4 + 2] = v; nd.data[i * 4 + 3] = 255; } nx.putImageData(nd, 0, 0);
@@ -148,32 +150,32 @@ function prepAzael() {
     mx.putImageData(md, 0, 0); ex.putImageData(ed, 0, 0); MASKS.push(m); EDGES.push(e);
   }
 }
-function azTransform() { const s = C.azScale; return { s, ox: ax - ((azBox.x0 + azBox.x1) / 2) * s, oy: floorY - azBox.y1 * s }; }   // centred on the swarm spot, feet on the floor
+function skelTransform() { const s = C.skelScale; return { s, ox: ax - ((skBox.x0 + skBox.x1) / 2) * s, oy: floorY - skBox.y1 * s }; }   // centred on the swarm spot, feet on the floor
 function drawGhost() {
-  if (!AZ) return; const level = Math.round((1 - Math.min(1, formCov)) * LEVELS), alpha = C.ghost * Math.min(1, formCov * 1.4);
+  if (!SKEL) return; const level = Math.round((1 - Math.min(1, formCov)) * LEVELS), alpha = C.ghost * Math.min(1, formCov * 1.4);
   if (level >= LEVELS || alpha <= 0.01) return;
-  const t = azTmpX, w = azTmp.width, h = azTmp.height;
-  t.globalCompositeOperation = 'copy'; t.drawImage(AZ, 0, 0);
+  const t = skTmpX, w = skTmp.width, h = skTmp.height;
+  t.globalCompositeOperation = 'copy'; t.drawImage(SKEL, 0, 0);
   t.globalCompositeOperation = 'destination-in'; t.drawImage(MASKS[level], 0, 0, w, h);
-  azEdgeX.globalCompositeOperation = 'copy'; azEdgeX.drawImage(EDGES[level], 0, 0, w, h); azEdgeX.globalCompositeOperation = 'destination-in'; azEdgeX.drawImage(AZ, 0, 0);
-  t.globalCompositeOperation = 'source-over'; t.drawImage(azEdge, 0, 0);
-  const T2 = azTransform(), g = C.glitch;
+  skEdgeX.globalCompositeOperation = 'copy'; skEdgeX.drawImage(EDGES[level], 0, 0, w, h); skEdgeX.globalCompositeOperation = 'destination-in'; skEdgeX.drawImage(SKEL, 0, 0);
+  t.globalCompositeOperation = 'source-over'; t.drawImage(skEdge, 0, 0);
+  const T2 = skelTransform(), g = C.glitch;
   ctx.save(); ctx.translate(T2.ox, T2.oy); ctx.scale(T2.s, T2.s);
   if (g > 0) {   // colour split: cyan + magenta copies a few px apart, added on top
-    for (const [cvs, col, dx] of [[azTintC, '#00ffff', -1], [azTintM, '#ff10f0', 1]]) { const x = cvs.getContext('2d'); x.globalCompositeOperation = 'copy'; x.drawImage(azTmp, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = col; x.fillRect(0, 0, w, h);
+    for (const [cvs, col, dx] of [[skTintC, '#00ffff', -1], [skTintM, '#ff10f0', 1]]) { const x = cvs.getContext('2d'); x.globalCompositeOperation = 'copy'; x.drawImage(skTmp, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = col; x.fillRect(0, 0, w, h);
       ctx.globalAlpha = alpha * 0.35 * Math.min(1, g); ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(cvs, dx * (1.5 + 2.5 * g) * (glitchOn ? 3 : 1), 0); }
     ctx.globalCompositeOperation = 'source-over';
   }
   ctx.globalAlpha = alpha;
-  if (glitchOn && slices.length) { let y = 0; for (const s of slices) { const hh = Math.min(s.h, h - y); if (hh <= 0) break; ctx.drawImage(azTmp, 0, y, w, hh, s.dx, y, w, hh); y += hh; } }
-  else ctx.drawImage(azTmp, 0, 0);
+  if (glitchOn && slices.length) { let y = 0; for (const s of slices) { const hh = Math.min(s.h, h - y); if (hh <= 0) break; ctx.drawImage(skTmp, 0, y, w, hh, s.dx, y, w, hh); y += hh; } }
+  else ctx.drawImage(skTmp, 0, 0);
   ctx.restore(); ctx.globalAlpha = 1;
 }
 function stepGlitch(dt) {
   if (glitchOn > 0) { glitchOn -= dt; if (glitchOn <= 0) { glitchOn = 0; slices = []; } return; }
   glitchT -= dt; if (glitchT > 0 || C.glitch <= 0) return;
   glitchT = rnd(0.3, 1.6) / C.glitch; glitchOn = rnd(0.05, 0.16); slices = [];
-  const h = azBox ? azBox.h : 500; for (let y = 0; y < h;) { const sh = rnd(6, 40); slices.push({ h: sh, dx: Math.random() < 0.45 ? rnd(-14, 14) * C.glitch : 0 }); y += sh; }
+  const h = skBox ? skBox.h : 500; for (let y = 0; y < h;) { const sh = rnd(6, 40); slices.push({ h: sh, dx: Math.random() < 0.45 ? rnd(-14, 14) * C.glitch : 0 }); y += sh; }
 }
 
 /* ---------- simulation ---------- */
@@ -188,7 +190,7 @@ function step(dt) {
   if (mode === 'follow' && pointer) { ax = pointer[0]; ay = pointer[1]; }
   const R = C.radius, sp = C.speed, steer = C.steer, drag = 1 / (1 + C.drag * dt), sep = C.sep, sepR = C.sepR, sepR2 = sepR * sepR, cap = sp * 1.6, cap2 = cap * cap;
   const swirl = mode === 'swirl', form = mode === 'form' && AZP, pull = scatterT <= 0, spinMul = swirl ? 3.2 : 1, ringIn = swirl ? 0.55 : 0;
-  let T2 = form ? azTransform() : null, np = form ? AZP.length / 2 : 0, covered = 0;
+  let T2 = form ? skelTransform() : null, np = form ? AZP.length / 2 : 0, covered = 0;
   if (sep > 0) buildGrid();
   for (let i = 0; i < n; i++) {
     let ax_ = 0, ay_ = 0, gx, gy, s = steer;
@@ -323,7 +325,7 @@ addEventListener('resize', resize);
 (async function boot() {
   resize(); buildDock();
   try { FLY = await loadImg(SRC.flies); measureSpeckColor(); buildAtlas(); } catch (e) { $('hud').textContent = e.message; }
-  try { AZ = await loadImg(SRC.azael); prepAzael(); } catch (e) { console.warn('[swarm] no azael.png, Form is off: ' + e.message); document.querySelector('[data-mode=form]').disabled = true; }
+  try { SKEL = await loadImg(SRC.skeleton); prepSkeleton(); } catch (e) { console.warn('[swarm] no swarm.png, Form is off: ' + e.message); document.querySelector('[data-mode=form]').disabled = true; }
   setCounts(); requestAnimationFrame(frame);
 })();
 window.__swarm = { get n() { return n; }, get ns() { return ns; }, get fps() { return fpsAvg; }, get simMs() { return simMs; }, get drawMs() { return drawMs; }, get formCov() { return formCov; }, C, setMode, scatter, setCounts, step, render };   // test hook
