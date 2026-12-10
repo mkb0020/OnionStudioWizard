@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../">  <!-- OSW: resolves assets/ and js/ from src/ whether run in the app or opened from src/tools/ -->
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="assets/css/rigStyles.css">
+<title>Swarm Lab</title>
+<style>
+#cv{cursor:crosshair;touch-action:none}
+#bar .btn.mode.on{background:#830cde;color:#fff}
+#fps{font:12px Consolas,monospace;color:#67FEBD;margin-left:auto;padding-right:10px;white-space:nowrap}
+#fps.warn{color:#fecd39}#fps.bad{color:#ff6b6b}
+#limitOut{color:#fecd39}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="bar">
+  <span class="title">SWARM//LAB</span>
+  <button class="btn" id="play" title="Pause / play">⏸</button>
+  <span class="sep"></span>
+  <button class="btn mode on" data-mode="hover" title="Swarm hangs around one spot. Tap or drag on the canvas to move the spot">Hover</button>
+  <button class="btn mode" data-mode="follow" title="Swarm chases the pen / mouse">Follow</button>
+  <button class="btn mode" data-mode="swirl" title="Tight fast spinning cloud">Swirl</button>
+  <button class="btn mode" data-mode="form" title="Flies settle onto the Azael skeleton, and it fades in as they arrive (static preview, no rig yet)">Form</button>
+  <button class="btn" id="scatter" title="Blast them apart; they regroup after a moment">💥 Scatter</button>
+  <span class="sep"></span>
+  <button class="btn on" id="tSpecks" title="Tiny far-away specks: cheap extra density">Specks</button>
+  <button class="btn" id="tLight" title="Light background to judge the silhouettes">Light bg</button>
+  <button class="btn on" id="tRuler" title="Nova-height ruler (~160 px in the game) for scale">Ruler</button>
+  <span class="sep"></span>
+  <button class="btn" id="limit" title="Adds flies until the frame rate drops, then backs off to a safe count">Find my limit</button>
+  <button class="btn" id="reset" title="All sliders back to the defaults">Reset</button>
+  <span id="fps">-- fps</span>
+</div>
+<div class="dock left" id="dock"></div>
+<div id="hud"></div>
+
+<script>
+/* ======================================================================
+   SWARM LAB: test bench for code-animated fly swarms (Azael, the Beelzebub-inspired swarm demon).
+   Goal: feel the motion and find how many flies this computer can push before any final art.
+   PERFORMANCE NOTES (what keeps it cheap):
+   - flies.png is shrunk ONCE (in halving steps, so it stays crisp) into a small ATLAS canvas; every fly is then
+     one drawImage from that atlas at whole-pixel coords, no per-fly transforms, scaling or tinting.
+   - flies live in typed arrays; separation only checks neighbours in the same / next grid cells.
+   - specks (1-2 px dots) are batched into ONE path and filled once: lots of density for almost nothing.
+   - the Form ghost (dissolve + glitch) is a handful of whole-image composites per frame, no per-pixel JS:
+     same idea as Nova's cape dissolve (pre-made noise masks).
+   Pen-friendly: everything is a click / drag. Settings remembered in localStorage (swarmLab_v1).
+   ====================================================================== */
+const STORE = 'swarmLab_v1', MAX = 5000, MAXS = 6000;
+const SRC = { flies: 'assets/images/critters/flies.png', azael: 'assets/images/critters/azael.png' };
+const DEF = {
+  count: 300, specks: 300, size: 16, depth: 0.5, buzzFps: 30, sideFlip: false,
+  speed: 320, steer: 5, radius: 90, spin: 1.2, dart: 240, dartEvery: 0.2, sep: 500, sepR: 9, drag: 2.2,
+  azScale: 0.8, formJitter: 5, ghost: 0.9, glitch: 0.6, formSpeed: 1,
+};
+const SLIDERS = {
+  'Swarm': [['count', 'Flies', 0, 3000, 10, 'How many full flies (sprites with buzzing wings)'], ['specks', 'Specks', 0, 4000, 10, 'Tiny far-away dots: cheap extra density']],
+  'Look': [['size', 'Fly size (px)', 6, 48, 1, 'On-screen size of a front fly (wings included). Nova is ~160 px tall in the game'],
+    ['depth', 'Depth spread', 0, 1, 0.05, 'Back flies are drawn smaller and darker. 0 = all the same'],
+    ['buzzFps', 'Wing buzz (fps)', 4, 60, 1, 'How fast the two wing frames flip. Each fly has its own timing so they never sync']],
+  'Motion': [['speed', 'Top speed', 40, 900, 5, 'px per second'], ['steer', 'Pull to goal', 0.5, 15, 0.1, 'How hard each fly is pulled to its spot in the swarm'],
+    ['radius', 'Swarm size', 10, 300, 1, 'Radius of the cloud'], ['spin', 'Orbit', 0, 6, 0.05, 'How fast flies circle inside the cloud'],
+    ['dart', 'Dart kick', 0, 900, 5, 'Strength of the random zig-zag darts that make them look like flies'], ['dartEvery', 'Dart every (s)', 0.03, 1, 0.01, 'Average time between darts'],
+    ['sep', 'Personal space', 0, 2000, 10, 'Push between flies that get too close'], ['sepR', 'Space radius', 2, 30, 1, 'How close is too close (px)'], ['drag', 'Air drag', 0, 8, 0.1, '']],
+  'Form (Azael preview)': [['azScale', 'Skeleton size', 0.3, 2, 0.05, 'Scale of azael.png (500 px art)'], ['formJitter', 'Buzz around spot', 0, 30, 0.5, 'How far each fly wanders around its spot once formed'],
+    ['formSpeed', 'Form speed', 0.2, 3, 0.05, 'How quickly flies head to their spots'], ['ghost', 'Ghost strength', 0, 1, 0.05, 'Max opacity of the skeleton once fully formed'],
+    ['glitch', 'Glitch', 0, 2, 0.05, 'Colour split + slice tears on the skeleton']],
+};
+let C = Object.assign({}, DEF); try { Object.assign(C, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(C)); } catch (e) {} };
+
+const $ = id => document.getElementById(id), cv = $('cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, floorY = 0, mode = 'hover', playing = true, light = false, showSpecks = true, showRuler = true;
+let ax = 0, ay = 0, pointer = null, scatterT = 0, T = 0;
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+/* ---------- fly state (typed arrays) ---------- */
+const X = new Float32Array(MAX), Y = new Float32Array(MAX), VX = new Float32Array(MAX), VY = new Float32Array(MAX);
+const OA = new Float32Array(MAX), OR = new Float32Array(MAX), OW = new Float32Array(MAX), DT = new Float32Array(MAX), PH = new Float32Array(MAX);
+const DEP = new Uint8Array(MAX), VIEW = new Uint8Array(MAX), TI = new Int32Array(MAX);   // depth 0 back / 1 mid / 2 front; view 0 front / 1 side right / 2 side left
+const SX = new Float32Array(MAXS), SY = new Float32Array(MAXS), SA = new Float32Array(MAXS), SR = new Float32Array(MAXS), SW = new Float32Array(MAXS);
+let n = 0, ns = 0;
+function spawnFly(i) {
+  const a = Math.random() * 6.283, r = Math.sqrt(Math.random());
+  X[i] = ax + Math.cos(a) * r * C.radius * 1.5; Y[i] = ay + Math.sin(a) * r * C.radius; VX[i] = rnd(-50, 50); VY[i] = rnd(-50, 50);
+  OA[i] = Math.random() * 6.283; OR[i] = Math.sqrt(Math.random()); OW[i] = (Math.random() < 0.5 ? -1 : 1) * rnd(0.4, 1.6);
+  DT[i] = Math.random() * C.dartEvery; PH[i] = Math.random() * 2; VIEW[i] = 0; TI[i] = Math.floor(Math.random() * 1e9);
+  const k = i % 10; DEP[i] = k < 3 ? 0 : k < 7 ? 1 : 2;
+}
+function spawnSpeck(i) { SA[i] = Math.random() * 6.283; SR[i] = Math.sqrt(Math.random()); SW[i] = (Math.random() < 0.5 ? -1 : 1) * rnd(0.2, 1.2); SX[i] = ax + Math.cos(SA[i]) * SR[i] * C.radius * 1.8; SY[i] = ay + Math.sin(SA[i]) * SR[i] * C.radius * 1.3; }
+function setCounts() { const c = Math.min(MAX, C.count | 0), s = Math.min(MAXS, C.specks | 0); for (let i = n; i < c; i++) spawnFly(i); for (let i = ns; i < s; i++) spawnSpeck(i); n = c; ns = s; }
+
+/* ---------- art: fly atlas (shrunk once) ---------- */
+let FLY = null, AZ = null, atlas = null, AT = null, speckColor = '#1a1440';
+function loadImg(src) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('could not load ' + src)); im.src = src + '?v=' + Date.now(); }); }
+function shrink(src, sx, sy, sw, sh, w, h) {   // halve repeatedly, then one last step: crisp small sprites
+  let c = document.createElement('canvas'); c.width = sw; c.height = sh; c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
+  while (c.width / 2 >= w && c.height / 2 >= h) { const d = document.createElement('canvas'); d.width = Math.max(1, c.width >> 1); d.height = Math.max(1, c.height >> 1); const x = d.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, d.width, d.height); c = d; }
+  const o = document.createElement('canvas'); o.width = w; o.height = h; const x = o.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, w, h); return o;
+}
+function buildAtlas() {   // 3 views (front, side R, side L) x 2 wing frames x 3 depths, each in a square slot
+  const cell = FLY.naturalWidth / 2, depthScale = [1 - 0.4 * C.depth, 1 - 0.18 * C.depth, 1], depthDark = [0.55 * C.depth, 0.25 * C.depth, 0];
+  const slot = Math.ceil(C.size) + 2; atlas = document.createElement('canvas'); atlas.width = slot * 6; atlas.height = slot * 3; const a = atlas.getContext('2d');
+  AT = { slot, s: [], dark: depthDark };
+  for (let d = 0; d < 3; d++) { const s = Math.max(2, Math.round(C.size * depthScale[d])); AT.s[d] = s;
+    for (let v = 0; v < 3; v++) for (let f = 0; f < 2; f++) {
+      const row = v === 0 ? 0 : 1, flip = (v === 2) !== !!C.sideFlip, sm = shrink(FLY, f * cell, row * cell, cell, cell, s, s);
+      const dx = (v * 2 + f) * slot, dy = d * slot; a.save();
+      if (flip) { a.translate(dx + slot, dy); a.scale(-1, 1); a.drawImage(sm, (slot - s) / 2, (slot - s) / 2); } else a.drawImage(sm, dx + (slot - s) / 2, dy + (slot - s) / 2);
+      a.restore();
+      if (depthDark[d] > 0) { a.save(); a.globalCompositeOperation = 'source-atop'; a.globalAlpha = depthDark[d]; a.fillStyle = light ? '#c4b5fd' : '#170032'; a.fillRect(dx, dy, slot, slot); a.restore(); }
+    } }
+}
+function measureSpeckColor() {   // average colour of the fly body = colour for the specks
+  const c = document.createElement('canvas'), cell = FLY.naturalWidth / 2; c.width = c.height = cell; const x = c.getContext('2d'); x.drawImage(FLY, 0, 0, cell, cell, 0, 0, cell, cell);
+  const d = x.getImageData(0, 0, cell, cell).data; let r = 0, g = 0, b = 0, k = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; g += d[i + 1]; b += d[i + 2]; k++; }
+  if (k) speckColor = 'rgb(' + (r / k | 0) + ',' + (g / k | 0) + ',' + (b / k | 0) + ')';
+}
+
+/* ---------- Azael form preview: target points, dissolve masks, glitch ---------- */
+let AZP = null, azBox = null, azTmp, azTmpX, azEdge, azEdgeX, azTintC, azTintM, MASKS = [], EDGES = [], formCov = 0, glitchT = 0, glitchOn = 0, slices = [];
+const LEVELS = 32, MASK_RES = 250;
+function prepAzael() {
+  const w = AZ.naturalWidth, h = AZ.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(AZ, 0, 0);
+  const d = x.getImageData(0, 0, w, h).data, pts = []; let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) if (d[(y * w + i) * 4 + 3] > 120) { pts.push(i, y); if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  AZP = new Float32Array(pts); azBox = { x0, y0, x1, y1, w, h };
+  azTmp = document.createElement('canvas'); azTmp.width = w; azTmp.height = h; azTmpX = azTmp.getContext('2d');
+  azEdge = document.createElement('canvas'); azEdge.width = w; azEdge.height = h; azEdgeX = azEdge.getContext('2d');
+  azTintC = document.createElement('canvas'); azTintC.width = w; azTintC.height = h; azTintM = document.createElement('canvas'); azTintM.width = w; azTintM.height = h;
+  // value noise (blocky cells, smoothed by upscaling) -> per-level keep masks + glowing edge bands, made once
+  const nc = document.createElement('canvas'), N = 26; nc.width = nc.height = N; const nx = nc.getContext('2d'), nd = nx.createImageData(N, N);
+  for (let i = 0; i < N * N; i++) { const v = Math.random() * 255; nd.data[i * 4] = nd.data[i * 4 + 1] = nd.data[i * 4 + 2] = v; nd.data[i * 4 + 3] = 255; } nx.putImageData(nd, 0, 0);
+  const big = document.createElement('canvas'); big.width = big.height = MASK_RES; const bx = big.getContext('2d', { willReadFrequently: true }); bx.imageSmoothingQuality = 'high'; bx.drawImage(nc, 0, 0, MASK_RES, MASK_RES);
+  const noise = bx.getImageData(0, 0, MASK_RES, MASK_RES).data, edge = 0.12;
+  for (let L = 0; L <= LEVELS; L++) {
+    const thr = (L / LEVELS) * (1 + edge) - edge, m = document.createElement('canvas'), e = document.createElement('canvas'); m.width = m.height = e.width = e.height = MASK_RES;
+    const mx = m.getContext('2d'), ex = e.getContext('2d'), md = mx.createImageData(MASK_RES, MASK_RES), ed = ex.createImageData(MASK_RES, MASK_RES);
+    for (let i = 0; i < MASK_RES * MASK_RES; i++) { const v = noise[i * 4] / 255;
+      md.data[i * 4 + 3] = v >= thr + edge ? 255 : 0;                                           // kept
+      if (v >= thr && v < thr + edge) { ed.data[i * 4] = 220; ed.data[i * 4 + 1] = 76; ed.data[i * 4 + 2] = 232; ed.data[i * 4 + 3] = 255; }   // glowing burn edge (#dc4ce8)
+    }
+    mx.putImageData(md, 0, 0); ex.putImageData(ed, 0, 0); MASKS.push(m); EDGES.push(e);
+  }
+}
+function azTransform() { const s = C.azScale; return { s, ox: ax - ((azBox.x0 + azBox.x1) / 2) * s, oy: floorY - azBox.y1 * s }; }   // centred on the swarm spot, feet on the floor
+function drawGhost() {
+  if (!AZ) return; const level = Math.round((1 - Math.min(1, formCov)) * LEVELS), alpha = C.ghost * Math.min(1, formCov * 1.4);
+  if (level >= LEVELS || alpha <= 0.01) return;
+  const t = azTmpX, w = azTmp.width, h = azTmp.height;
+  t.globalCompositeOperation = 'copy'; t.drawImage(AZ, 0, 0);
+  t.globalCompositeOperation = 'destination-in'; t.drawImage(MASKS[level], 0, 0, w, h);
+  azEdgeX.globalCompositeOperation = 'copy'; azEdgeX.drawImage(EDGES[level], 0, 0, w, h); azEdgeX.globalCompositeOperation = 'destination-in'; azEdgeX.drawImage(AZ, 0, 0);
+  t.globalCompositeOperation = 'source-over'; t.drawImage(azEdge, 0, 0);
+  const T2 = azTransform(), g = C.glitch;
+  ctx.save(); ctx.translate(T2.ox, T2.oy); ctx.scale(T2.s, T2.s);
+  if (g > 0) {   // colour split: cyan + magenta copies a few px apart, added on top
+    for (const [cvs, col, dx] of [[azTintC, '#00ffff', -1], [azTintM, '#ff10f0', 1]]) { const x = cvs.getContext('2d'); x.globalCompositeOperation = 'copy'; x.drawImage(azTmp, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = col; x.fillRect(0, 0, w, h);
+      ctx.globalAlpha = alpha * 0.35 * Math.min(1, g); ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(cvs, dx * (1.5 + 2.5 * g) * (glitchOn ? 3 : 1), 0); }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.globalAlpha = alpha;
+  if (glitchOn && slices.length) { let y = 0; for (const s of slices) { const hh = Math.min(s.h, h - y); if (hh <= 0) break; ctx.drawImage(azTmp, 0, y, w, hh, s.dx, y, w, hh); y += hh; } }
+  else ctx.drawImage(azTmp, 0, 0);
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function stepGlitch(dt) {
+  if (glitchOn > 0) { glitchOn -= dt; if (glitchOn <= 0) { glitchOn = 0; slices = []; } return; }
+  glitchT -= dt; if (glitchT > 0 || C.glitch <= 0) return;
+  glitchT = rnd(0.3, 1.6) / C.glitch; glitchOn = rnd(0.05, 0.16); slices = [];
+  const h = azBox ? azBox.h : 500; for (let y = 0; y < h;) { const sh = rnd(6, 40); slices.push({ h: sh, dx: Math.random() < 0.45 ? rnd(-14, 14) * C.glitch : 0 }); y += sh; }
+}
+
+/* ---------- simulation ---------- */
+let gHead = null, gNext = new Int32Array(MAX), gCols = 0, gRows = 0, gCell = 10;
+function buildGrid() {
+  gCell = Math.max(6, C.sepR * 1.5); gCols = Math.ceil(W / gCell) + 2; gRows = Math.ceil(H / gCell) + 2;
+  if (!gHead || gHead.length < gCols * gRows) gHead = new Int32Array(gCols * gRows); gHead.fill(-1);
+  for (let i = 0; i < n; i++) { const cx = Math.min(gCols - 1, Math.max(0, (X[i] / gCell + 1) | 0)), cy = Math.min(gRows - 1, Math.max(0, (Y[i] / gCell + 1) | 0)), k = cy * gCols + cx; gNext[i] = gHead[k]; gHead[k] = i; }
+}
+function step(dt) {
+  T += dt; if (scatterT > 0) scatterT -= dt;
+  if (mode === 'follow' && pointer) { ax = pointer[0]; ay = pointer[1]; }
+  const R = C.radius, sp = C.speed, steer = C.steer, drag = 1 / (1 + C.drag * dt), sep = C.sep, sepR = C.sepR, sepR2 = sepR * sepR, cap = sp * 1.6, cap2 = cap * cap;
+  const swirl = mode === 'swirl', form = mode === 'form' && AZP, pull = scatterT <= 0, spinMul = swirl ? 3.2 : 1, ringIn = swirl ? 0.55 : 0;
+  let T2 = form ? azTransform() : null, np = form ? AZP.length / 2 : 0, covered = 0;
+  if (sep > 0) buildGrid();
+  for (let i = 0; i < n; i++) {
+    let ax_ = 0, ay_ = 0, gx, gy, s = steer;
+    if (form) {   // each fly owns a pixel of the skeleton and buzzes around it
+      const k = (TI[i] % np) * 2; OA[i] += OW[i] * C.spin * 2 * dt; const j = C.formJitter * OR[i];
+      gx = T2.ox + AZP[k] * T2.s + Math.cos(OA[i]) * j; gy = T2.oy + AZP[k + 1] * T2.s + Math.sin(OA[i]) * j; s = steer * C.formSpeed;
+      const ddx = gx - X[i], ddy = gy - Y[i]; if (ddx * ddx + ddy * ddy < (C.formJitter + 8) ** 2) covered++;
+    } else {
+      OA[i] += OW[i] * C.spin * spinMul * dt; const r = (ringIn + (1 - ringIn) * OR[i]) * R;
+      gx = ax + Math.cos(OA[i]) * r * (swirl ? 1.25 : 1); gy = ay + Math.sin(OA[i]) * r * (swirl ? 0.45 : 0.75);
+    }
+    if (pull) {   // steer toward the goal: target velocity = distance x pull, capped at top speed
+      let tx = (gx - X[i]) * s, ty = (gy - Y[i]) * s; const tl = tx * tx + ty * ty; if (tl > sp * sp) { const k = sp / Math.sqrt(tl); tx *= k; ty *= k; }
+      ax_ += (tx - VX[i]) * 6; ay_ += (ty - VY[i]) * 6;
+    }
+    DT[i] -= dt; if (DT[i] <= 0) { const a = Math.random() * 6.283, k = C.dart * (form ? 0.5 : 1) * rnd(0.4, 1.3); VX[i] += Math.cos(a) * k; VY[i] += Math.sin(a) * k; DT[i] = C.dartEvery * rnd(0.3, 1.7); }   // zig-zag dart
+    if (sep > 0) {
+      const cx = Math.min(gCols - 1, Math.max(0, (X[i] / gCell + 1) | 0)), cy = Math.min(gRows - 1, Math.max(0, (Y[i] / gCell + 1) | 0));
+      for (let oy = -1; oy <= 1; oy++) { const ry = cy + oy; if (ry < 0 || ry >= gRows) continue; for (let ox = -1; ox <= 1; ox++) { const rx = cx + ox; if (rx < 0 || rx >= gCols) continue;
+        for (let j = gHead[ry * gCols + rx]; j !== -1; j = gNext[j]) { if (j === i) continue; const dx = X[i] - X[j], dy = Y[i] - Y[j], d2 = dx * dx + dy * dy;
+          if (d2 < sepR2 && d2 > 1e-4) { const d = Math.sqrt(d2), f = sep * (1 - d / sepR) / d; ax_ += dx * f; ay_ += dy * f; } } } }
+    }
+    VX[i] = (VX[i] + ax_ * dt) * drag; VY[i] = (VY[i] + ay_ * dt) * drag;
+    const v2 = VX[i] * VX[i] + VY[i] * VY[i]; if (v2 > cap2) { const k = cap / Math.sqrt(v2); VX[i] *= k; VY[i] *= k; }
+    X[i] += VX[i] * dt; Y[i] += VY[i] * dt;
+    if (Y[i] > floorY - 2) { Y[i] = floorY - 2; if (VY[i] > 0) VY[i] *= -0.4; }
+    // view: side when moving clearly sideways, front otherwise (with a little hysteresis so they don't flicker)
+    const ux = Math.abs(VX[i]), uy = Math.abs(VY[i]), spd = ux + uy;
+    if (VIEW[i] === 0) { if (spd > 110 && ux > uy * 1.3) VIEW[i] = VX[i] > 0 ? 1 : 2; } else { if (spd < 60 || ux < uy * 0.8) VIEW[i] = 0; else VIEW[i] = VX[i] > 0 ? 1 : 2; }
+  }
+  formCov += ((form ? covered / Math.max(1, n) : 0) - formCov) * Math.min(1, dt * 3);
+  // specks: no physics, just drift round the cloud a bit wider, with a shake
+  const sR = R * (form ? 0.9 : 1.7);
+  for (let i = 0; i < ns; i++) { SA[i] += SW[i] * C.spin * spinMul * dt;
+    let gx, gy; if (form) { const k = (((i * 7919) % np) | 0) * 2; gx = T2.ox + AZP[k] * T2.s + Math.cos(SA[i]) * (C.formJitter + 6); gy = T2.oy + AZP[k + 1] * T2.s + Math.sin(SA[i]) * (C.formJitter + 6); }
+    else { gx = ax + Math.cos(SA[i]) * SR[i] * sR; gy = ay + Math.sin(SA[i]) * SR[i] * sR * 0.7; }
+    const k = pull ? Math.min(1, dt * 2.5 * (form ? C.formSpeed : 1)) : 0; SX[i] += (gx - SX[i]) * k + rnd(-1.5, 1.5); SY[i] += (gy - SY[i]) * k + rnd(-1.5, 1.5);
+    if (!pull) { SX[i] += Math.cos(SA[i] * 3) * 6; SY[i] += Math.sin(SA[i] * 3) * 6; } }
+  if (mode === 'form') stepGlitch(dt);
+}
+function scatter() {
+  let cx = 0, cy = 0; for (let i = 0; i < n; i++) { cx += X[i]; cy += Y[i]; } cx /= n || 1; cy /= n || 1;
+  for (let i = 0; i < n; i++) { let dx = X[i] - cx, dy = Y[i] - cy; const d = Math.hypot(dx, dy) || 1, k = rnd(500, 1100); VX[i] += dx / d * k; VY[i] += dy / d * k - 150; }
+  scatterT = 0.9;
+}
+
+/* ---------- render ---------- */
+let bgGrad = null;
+function render() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = light ? '#DBE2E9' : bgGrad; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = light ? '#C4C3D0' : '#37025a'; ctx.fillRect(0, floorY, W, H - floorY);
+  ctx.strokeStyle = '#830cde'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, floorY); ctx.lineTo(W, floorY); ctx.stroke();
+  if (showRuler) { ctx.fillStyle = '#67FEBD55'; ctx.fillRect(30, floorY - 160, 6, 160); ctx.fillStyle = '#67FEBD'; ctx.font = '11px Consolas'; ctx.fillText('Nova', 40, floorY - 150); }
+  if (mode === 'form') drawGhost();
+  // specks: one path, one fill
+  if (showSpecks && ns) { ctx.fillStyle = speckColor; ctx.globalAlpha = 0.75; ctx.beginPath(); for (let i = 0; i < ns; i++) { const s = i % 3 === 0 ? 2 : 1.5; ctx.rect(SX[i] | 0, SY[i] | 0, s, s); } ctx.fill(); ctx.globalAlpha = 1; }
+  // flies: back to front, one drawImage each from the atlas, whole-pixel coords
+  if (atlas) { const sl = AT.slot, half = sl / 2, f0 = T * C.buzzFps;
+    for (let d = 0; d < 3; d++) for (let i = 0; i < n; i++) { if (DEP[i] !== d) continue;
+      const f = ((f0 + PH[i]) | 0) & 1, sx = (VIEW[i] * 2 + f) * sl, sy = d * sl;
+      ctx.drawImage(atlas, sx, sy, sl, sl, (X[i] - half) | 0, (Y[i] - half) | 0, sl, sl); } }
+  if (pointer && mode !== 'follow') { ctx.strokeStyle = '#fecd3988'; ctx.beginPath(); ctx.arc(ax, ay, 6, 0, 7); ctx.stroke(); }
+}
+
+/* ---------- loop + timing ---------- */
+const FT = [], SIM = [], DRW = []; let last = 0, simMs = 0, drawMs = 0, fpsAvg = 60;
+function avg(a) { let s = 0; for (const v of a) s += v; return a.length ? s / a.length : 0; }
+function push(a, v, k = 40) { a.push(v); if (a.length > k) a.shift(); }
+function frame(now) {
+  const dt = Math.min(0.05, (now - (last || now)) / 1000); if (last) push(FT, now - last); last = now;
+  const t0 = performance.now(); if (playing && dt > 0) step(dt); const t1 = performance.now(); render(); const t2 = performance.now();
+  push(SIM, t1 - t0); push(DRW, t2 - t1);
+  fpsAvg = 1000 / Math.max(1, avg(FT)); simMs = avg(SIM); drawMs = avg(DRW);
+  stepLimit(dt); hud(); requestAnimationFrame(frame);
+}
+let hudT = 0;
+function hud() { if (performance.now() - hudT < 250) return; hudT = performance.now();
+  const f = $('fps'); f.textContent = fpsAvg.toFixed(0) + ' fps · sim ' + simMs.toFixed(1) + ' ms · draw ' + drawMs.toFixed(1) + ' ms';
+  f.className = fpsAvg < 45 ? 'bad' : fpsAvg < 56 ? 'warn' : '';
+  $('hud').innerHTML = n + ' flies + ' + (showSpecks ? ns : 0) + ' specks · ' + mode + (mode === 'form' ? ' · formed ' + Math.round(formCov * 100) + '%' : '') + (limitRun ? ' · <span id="limitOut">finding limit… ' + n + '</span>' : limitMsg ? ' · <span id="limitOut">' + limitMsg + '</span>' : '') +
+    '<small>A frame has ~16.7 ms at 60 fps. sim = fly physics, draw = drawing them; the rest is the browser. Tap / drag the canvas to move the swarm. Shrinking the flies once at load is what keeps big counts cheap.</small>'; }
+
+/* ---------- find my limit: add flies while it stays smooth ---------- */
+let limitRun = null, limitMsg = '';
+function startLimit() { if (limitRun) { limitRun = null; $('limit').classList.remove('on'); return; }
+  limitRun = { t: 0, low: 0, best: 0 }; limitMsg = ''; $('limit').classList.add('on'); C.count = 100; setCounts(); n = 100; FT.length = 0; }
+function stepLimit(dt) { const L = limitRun; if (!L) return; L.t += dt; if (L.t < 0.9) return; L.t = 0;
+  if (fpsAvg >= 57) { L.low = 0; L.best = n; C.count = Math.min(MAX, n + Math.max(25, Math.round(n * 0.12))); setCounts(); FT.length = 0; if (n >= MAX) finish(); }
+  else if (++L.low >= 2) finish();
+  function finish() { const safe = Math.round((L.best || n) * 0.85 / 10) * 10; limitMsg = 'smooth up to ~' + (L.best || n) + ' flies (+ ' + ns + ' specks) → set to a safe ' + safe; C.count = safe; n = Math.min(n, safe); setCounts(); limitRun = null; $('limit').classList.remove('on'); syncSliders(); save(); }
+}
+
+/* ---------- UI ---------- */
+function resize() { DPR = devicePixelRatio || 1; const L = $('dock').classList.contains('collapsed') ? 0 : $('dock').offsetWidth; W = innerWidth - L; H = innerHeight - 40;
+  document.documentElement.style.setProperty('--dockL', L + 'px'); cv.width = W * DPR; cv.height = H * DPR; cv.style.left = L + 'px'; cv.style.top = '40px'; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  floorY = Math.round(H * 0.86); if (!ax) { ax = W * 0.5; ay = floorY - 170; }
+  bgGrad = ctx.createLinearGradient(0, 0, 0, H); bgGrad.addColorStop(0, '#170032'); bgGrad.addColorStop(1, '#2b0a4a'); }
+const sliderEls = {};
+function buildDock() { const dk = $('dock'); dk.innerHTML = ''; let first = true;
+  for (const [title, rows] of Object.entries(SLIDERS)) {
+    const s = document.createElement('div'); s.className = 'sec' + (first ? ' open' : ''); first = false; const h = document.createElement('button'); h.className = 'sec-h'; h.textContent = title; h.onclick = () => s.classList.toggle('open');
+    const b = document.createElement('div'); b.className = 'sec-b'; s.append(h, b); dk.append(s);
+    for (const [k, label, mn, mx, st, tip] of rows) {
+      const r = document.createElement('div'); r.className = 'row'; r.title = tip || ''; r.innerHTML = '<label>' + label + '</label><input type="range" min="' + mn + '" max="' + mx + '" step="' + st + '"><span class="v"></span>';
+      const inp = r.querySelector('input'), v = r.querySelector('.v'), fmt = x => st >= 1 ? String(Math.round(x)) : (+x).toFixed(st >= 0.1 ? 1 : 2);
+      const set = val => { C[k] = +val; inp.value = C[k]; v.textContent = fmt(C[k]); if (k === 'count' || k === 'specks') setCounts(); if (k === 'size' || k === 'depth') buildAtlas(); save(); };
+      inp.value = C[k]; v.textContent = fmt(C[k]); inp.oninput = () => set(inp.value); inp.ondblclick = () => set(DEF[k]); sliderEls[k] = { inp, v, fmt }; b.append(r);
+      if (k === 'buzzFps') { const t = document.createElement('div'); t.className = 'row'; t.innerHTML = '<label>Side view faces</label><button class="btn"></button><span></span>'; const bt = t.querySelector('button');
+        const lab = () => bt.textContent = C.sideFlip ? '◀ left (flipped)' : 'right ▶'; lab(); bt.title = 'If side-view flies fly backwards, flip this'; bt.onclick = e => { C.sideFlip = !C.sideFlip; lab(); buildAtlas(); save(); e.target.blur(); }; b.append(t); }
+    }
+    if (title === 'Swarm') { const nt = document.createElement('div'); nt.className = 'note'; nt.textContent = 'Double-click a slider for its default. Find my limit (top bar) ramps the flies up until the frame rate dips.'; b.append(nt); }
+  } }
+function syncSliders() { for (const k in sliderEls) { const s = sliderEls[k]; s.inp.value = C[k]; s.v.textContent = s.fmt(C[k]); } }
+function setMode(m) { mode = m; document.querySelectorAll('.mode').forEach(b => b.classList.toggle('on', b.dataset.mode === m)); formCov = 0; if (m === 'form') { ax = W * 0.5; for (let i = 0; i < n; i++) TI[i] = Math.floor(Math.random() * 1e9); } }
+document.querySelectorAll('.mode').forEach(b => b.onclick = e => { setMode(b.dataset.mode); e.target.blur(); });
+$('scatter').onclick = e => { scatter(); e.target.blur(); };
+$('play').onclick = e => { playing = !playing; e.target.textContent = playing ? '⏸' : '▶'; e.target.blur(); };
+$('tSpecks').onclick = e => { showSpecks = !showSpecks; e.target.classList.toggle('on', showSpecks); e.target.blur(); };
+$('tRuler').onclick = e => { showRuler = !showRuler; e.target.classList.toggle('on', showRuler); e.target.blur(); };
+$('tLight').onclick = e => { light = !light; e.target.classList.toggle('on', light); if (FLY) buildAtlas(); e.target.blur(); };
+$('limit').onclick = e => { startLimit(); e.target.blur(); };
+$('reset').onclick = e => { C = Object.assign({}, DEF); setCounts(); n = Math.min(n, C.count); ns = Math.min(ns, C.specks); buildAtlas(); syncSliders(); save(); e.target.blur(); };
+const toLocal = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+cv.addEventListener('pointerdown', e => { pointer = toLocal(e); cv.setPointerCapture(e.pointerId); if (mode !== 'follow') { ax = pointer[0]; ay = Math.min(pointer[1], floorY - 20); } });
+cv.addEventListener('pointermove', e => { const p = toLocal(e); if (mode === 'follow') pointer = p; else if (e.buttons) { pointer = p; ax = p[0]; ay = Math.min(p[1], floorY - 20); } });
+cv.addEventListener('pointerup', () => { if (mode !== 'follow') pointer = null; });
+cv.addEventListener('pointerleave', () => { if (mode === 'follow') pointer = null; });
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); $('play').click(); } else if (e.key === 's') scatter(); });
+addEventListener('resize', resize);
+
+(async function boot() {
+  resize(); buildDock();
+  try { FLY = await loadImg(SRC.flies); measureSpeckColor(); buildAtlas(); } catch (e) { $('hud').textContent = e.message; }
+  try { AZ = await loadImg(SRC.azael); prepAzael(); } catch (e) { console.warn('[swarm] no azael.png, Form is off: ' + e.message); document.querySelector('[data-mode=form]').disabled = true; }
+  setCounts(); requestAnimationFrame(frame);
+})();
+window.__swarm = { get n() { return n; }, get ns() { return ns; }, get fps() { return fpsAvg; }, get simMs() { return simMs; }, get drawMs() { return drawMs; }, get formCov() { return formCov; }, C, setMode, scatter, setCounts, step, render };   // test hook
+</script>
+</body>
+</html>
