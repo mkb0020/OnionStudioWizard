@@ -3025,8 +3025,8 @@ function drawCloak(which) {
    CANVAS 2D GETS THE SAME NUMBERS WITHOUT A PER-PIXEL LOOP: FILL A HALF-RESOLUTION BUFFER WITH THE AMBIENT COLOUR (ALPHA = ambient), THEN PUNCH A
    PRE-RENDERED SMOOTHSTEP SPRITE FOR EACH LIGHT WITH destination-out (alpha *= 1 - f, WHICH IS EXACTLY THE SOFT OR), THEN WASH THE LIGHT'S COLOUR
    BACK IN AT `glow` STRENGTH AND STRETCH THE BUFFER OVER THE SCREEN. SLOT 0 = PLAYER, THEN UP TO 2 LIVE SPELLS, THEN THE NEAREST TORCHES (MAX 8). */
-const LIGHT = { z: 500, max: 8, ambient: 0.85, ambientColor: '#170032', glow: 0.1, player: { radius: 520, color: '#c4b5fd', height: 70 }, spell: { radius: 320, color: '#ff69b4' } };
-const LAMP = { colors: ['#ff6200', '#fecd39', '#ff9a9e', '#ff6200'], firstX: 350, spacing: 650, count: 15, radius: 400 };
+const LIGHT = { z: 500, max: 8, ambient: 0.75, ambientColor: '#140033', glow: 0.15, player: { radius: 520, color: '#E4FC88', height: 70 }, spell: { radius: 320, color: '#ff69b4' } };
+const LAMP = { colors: ['#8adefa', '#00ffff', '#8adefa', '#f4abfd'], firstX: 350, spacing: 650, count: 15, radius: 400 };
 const TORCH = { src: 'assets/images/map/torch.png', w: 83, h: 310, scale: 0.6, flameSrc: 'assets/images/map/flame.png', frames: 6, fps: 9, flameScale: 0.37, baseFrac: 0.78, centerFrac: 0.5, flameY: 42 };
 const defaultLamps = () => Array.from({ length: LAMP.count }, (_, i) => ({ x: LAMP.firstX + i * LAMP.spacing, y: GROUND_Y, color: LAMP.colors[i % LAMP.colors.length], phase: i * 1.7 }));
 const lighting = { on: true }, lamps = defaultLamps();   // EACH LAMP STANDS ON ITS OWN y
