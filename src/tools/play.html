@@ -1160,7 +1160,7 @@ const CRITTER_KINDS = {
     },
   },
 };
-const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 2300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }, { kind: 'swarm', x: 5400 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }, { kind: 'swarm', cells: 32 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
+const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 4300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }, { kind: 'swarm', x: 5400 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }, { kind: 'swarm', cells: 32 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
 const critters = [];
 let crittersOn = true;
 const critRand = ([a, b]) => a + Math.random() * (b - a);
@@ -3025,8 +3025,8 @@ function drawCloak(which) {
    CANVAS 2D GETS THE SAME NUMBERS WITHOUT A PER-PIXEL LOOP: FILL A HALF-RESOLUTION BUFFER WITH THE AMBIENT COLOUR (ALPHA = ambient), THEN PUNCH A
    PRE-RENDERED SMOOTHSTEP SPRITE FOR EACH LIGHT WITH destination-out (alpha *= 1 - f, WHICH IS EXACTLY THE SOFT OR), THEN WASH THE LIGHT'S COLOUR
    BACK IN AT `glow` STRENGTH AND STRETCH THE BUFFER OVER THE SCREEN. SLOT 0 = PLAYER, THEN UP TO 2 LIVE SPELLS, THEN THE NEAREST TORCHES (MAX 8). */
-const LIGHT = { z: 500, max: 8, ambient: 0.75, ambientColor: '#140033', glow: 0.15, player: { radius: 520, color: '#E4FC88', height: 70 }, spell: { radius: 320, color: '#ff69b4' } };
-const LAMP = { colors: ['#8adefa', '#00ffff', '#8adefa', '#f4abfd'], firstX: 350, spacing: 650, count: 15, radius: 400 };
+const LIGHT = { z: 500, max: 8, ambient: 0.75, ambientColor: '#140033', glow: 0.15, player: { radius: 520, color: '#c4b5fd', height: 70 }, spell: { radius: 320, color: '#ff69b4' } };
+const LAMP = { colors: ['#44e8fe', '#8dfeff', '#5fa8ff', '#44e8fe'], firstX: 350, spacing: 650, count: 15, radius: 300 };
 const TORCH = { src: 'assets/images/map/torch.png', w: 83, h: 310, scale: 0.6, flameSrc: 'assets/images/map/flame.png', frames: 6, fps: 9, flameScale: 0.37, baseFrac: 0.78, centerFrac: 0.5, flameY: 42 };
 const defaultLamps = () => Array.from({ length: LAMP.count }, (_, i) => ({ x: LAMP.firstX + i * LAMP.spacing, y: GROUND_Y, color: LAMP.colors[i % LAMP.colors.length], phase: i * 1.7 }));
 const lighting = { on: true }, lamps = defaultLamps();   // EACH LAMP STANDS ON ITS OWN y
