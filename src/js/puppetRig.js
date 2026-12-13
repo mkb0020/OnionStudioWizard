@@ -27,6 +27,9 @@
      WINGS: skeleton.wings [{ id, arm, fingers: [..], panels: [{ from, to, lobes }], color, edge }]; bones with role
        'wingArm' / 'wingFinger' (k = finger index) sway with the walk; the webbing between bones is DRAWN IN CODE
        (follows the bones' centre lines, scalloped trailing edge). Far wing = darker copy (wingFarDark > 0).
+     CORDS: skeleton.cords [{ id, from, a, to, b, w0, w1, color, alpha, beads }] = a bendy stroke DRAWN IN CODE from pivot a
+       (riding bone `from`) to pivot b (riding bone `to`); each end leaves along its bone's turn, so the spine / neck curve smoothly
+       when the bones rock instead of looking like stiff sticks. beads = knobs along it (vertebrae). Its id can go in "layers".
      DESPECK: cfg.despeck = drop stray islands smaller than this many px from each part (eraser crumbs that would orbit).
 
    ANGLES: radians in code, degrees in the JSON / sliders. Canvas convention: + = clockwise on screen.
@@ -91,7 +94,7 @@
     chestRock: 0, rumpRock: 0, headSteady: 0,          // spine rock with the front / back legs; head keeps level (0..1)
     wingOpen: 0, wingSpread: 0, wingSway: 0, wingLag: 0.12, wingFlex: 0, wingRipple: 0.06, wingIdle: 0,
     wingFarDark: 0, wingFarDx: 0, wingFarDy: 0,        // far wing: 0 = none
-    webSag: 0.1, webLobes: 2, webLobeDepth: 6, webShade: 0.35, webEdge: 2.5, webInset: 0,
+    webAlpha: 1, webSag: 0.1, webLobes: 2, webLobeDepth: 6, webShade: 0.35, webEdge: 2.5, webInset: 0,
   };
   const GLITCH_DEFAULTS = {
     amount: 1, fps: 10, every: [1.4, 3.8],
@@ -323,7 +326,10 @@
     R.bones = topo(bones); R.B = byId; R.legs = legs; R.wings = wings;
     R.legOf = {}; for (const L of legs) { for (const id of L.ik) R.legOf[id] = L; if (L.foot) R.legOf[L.foot] = L; for (const id of L.digits) R.legOf[id] = L; if (L.blade) R.legOf[L.blade] = L; }
     R.drawOrder = bones.slice().sort((a, b) => a.z - b.z);
-    R.drawList = wings.length ? [...R.drawOrder, ...wings.map(w => ({ web: w, z: w.z }))].sort((a, b) => a.z - b.z) : R.drawOrder;
+    const nb0 = SK.bones.length, cords = (SK.cords || []).filter(c => byId[c.from] && byId[c.to] && P[c.a] && P[c.b])
+      .map((c, i) => ({ cord: true, id: c.id, from: c.from, to: c.to, A: P[c.a], B: P[c.b], w0: c.w0 ?? 16, w1: c.w1 ?? c.w0 ?? 16, color: c.color || '#00ddf5', alpha: c.alpha ?? 1, beads: c.beads || 0, z: zOf(c.id, nb0 + i) }));
+    R.cords = cords;
+    R.drawList = (wings.length || cords.length) ? [...R.drawOrder, ...wings.map(w => ({ web: w, z: w.z })), ...cords].sort((a, b) => a.z - b.z) : R.drawOrder;
     R.root = bones.find(b => !b.parent) || bones[0];
     R.roles = { neck: bones.filter(b => b.role === 'neck'), head: bones.filter(b => b.role === 'head'), tail: bones.filter(b => b.role === 'tail' && !b.isTip || b.role === 'tail') };
     R.tailChain = bones.filter(b => b.role === 'tail');
@@ -501,6 +507,7 @@
   function draw(ctx, R, o, opts = {}) {
     for (const b of R.drawList || R.drawOrder) {
       if (b.web) { if (!(opts.far === false && b.web.far) && opts.web !== false) drawWeb(ctx, R, b.web, o); continue; }
+      if (b.cord) { drawCord(ctx, R, b, o, opts); continue; }
       if (opts.far === false && isFar(R, b)) continue;
       const x = o.xf[b.id]; if (!x) continue;
       const p = opts.highlight && opts.highlight !== b.id ? tinted(R, b.part, '#170032', 0.55) : b.dark ? tinted(R, b.part, '#170032', b.dark) : R.PARTS[b.part]; if (!p) continue;
@@ -511,7 +518,8 @@
   const hexRgb = h => { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
   const mixHex = (a, b, k) => { const A = hexRgb(a), B = hexRgb(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * clamp(k, 0, 1)).toString(16).padStart(2, '0')).join(''); };
   function drawWeb(ctx, R, w, o) {
-    const G = R.G, tf = (bone, p) => { const x = o.xf[bone]; return x ? mApply(x.M, p) : null; }, wrist = tf(w.wrist.bone, w.wrist.p); if (!wrist) return;
+    const G = R.G, tf = (bone, p) => { const x = o.xf[bone]; return x ? mApply(x.M, p) : null; }, wrist = tf(w.wrist.bone, w.wrist.p); if (!wrist || !(G.webAlpha > 0)) return;
+    ctx.save(); ctx.globalAlpha *= Math.min(1, G.webAlpha);
     const dk = w.dark || 0, col = dk ? mixHex(w.color, '#170032', dk) : w.color, edge = dk ? mixHex(w.edge, '#170032', dk) : w.edge;
     const light = mixHex(col, '#3a1a9a', G.webShade * 0.6);
     for (const pn of w.panels) {
@@ -527,6 +535,27 @@
       if (G.webEdge > 0) { ctx.beginPath(); ctx.moveTo(P0[0], P0[1]); for (const q of edgePts) ctx.quadraticCurveTo(q[0], q[1], q[2], q[3]);
         ctx.strokeStyle = edge; ctx.lineWidth = G.webEdge; ctx.lineJoin = ctx.lineCap = 'round'; ctx.stroke(); }
     }
+    ctx.restore();
+  }
+  /* a cord (code-drawn spine / neck): cubic from A to B, each end's tangent turned with its own bone, tapered w0 -> w1 */
+  function cordPts(R, c, o, n = 24) {
+    const xa = o.xf[c.from], xb = o.xf[c.to]; if (!xa || !xb) return null;
+    const A = mApply(xa.M, c.A), B = mApply(xb.M, c.B), d0 = sub(c.B, c.A), L = len(d0) || 1, u = mul(d0, 1 / L);
+    const ra = Math.atan2(xa.M[1], xa.M[0]), rb = Math.atan2(xb.M[1], xb.M[0]), rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
+    const C1 = add(A, mul(rot(u, ra), L / 3)), C2 = sub(B, mul(rot(u, rb), L / 3)), out = [];
+    for (let i = 0; i <= n; i++) { const t = i / n, s = 1 - t; out.push([s * s * s * A[0] + 3 * s * s * t * C1[0] + 3 * s * t * t * C2[0] + t * t * t * B[0], s * s * s * A[1] + 3 * s * s * t * C1[1] + 3 * s * t * t * C2[1] + t * t * t * B[1]]); }
+    return out;
+  }
+  function drawCord(ctx, R, c, o, opts = {}) {
+    const pts = cordPts(R, c, o); if (!pts) return; const n = pts.length - 1, left = [], right = [];
+    for (let i = 0; i <= n; i++) { const p = pts[i], q = pts[Math.min(n, i + 1)], r = pts[Math.max(0, i - 1)], t = sub(q, r), tl = len(t) || 1, nv = [-t[1] / tl, t[0] / tl], w = (c.w0 + (c.w1 - c.w0) * i / n) / 2;
+      left.push(add(p, mul(nv, w))); right.push(sub(p, mul(nv, w))); }
+    ctx.save(); ctx.globalAlpha *= c.alpha * (opts.highlight ? 0.3 : 1); ctx.fillStyle = c.color;
+    ctx.beginPath(); left.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); for (let i = n; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]); ctx.closePath(); ctx.fill();
+    for (const e of [0, n]) { ctx.beginPath(); ctx.arc(pts[e][0], pts[e][1], (e ? c.w1 : c.w0) / 2, 0, TAU); ctx.fill(); }   // round ends
+    if (c.beads > 0) for (let k = 0; k <= c.beads; k++) { const f = k / c.beads, i = Math.round(f * n), w = c.w0 + (c.w1 - c.w0) * f;   // vertebra knobs
+      ctx.beginPath(); ctx.arc(pts[i][0], pts[i][1], w * 0.62, 0, TAU); ctx.fill(); }
+    ctx.restore();
   }
   /* trailing edge from P0 to P1: one curve sagging toward the wrist, made of `lobes` little outward bulges -> [[cx, cy, x, y]...] */
   function scallop(P0, P1, wrist, sag, lobes, depth) {
@@ -540,7 +569,9 @@
   }
   function drawRest(ctx, R, alpha = 0.85) {
     ctx.globalAlpha = alpha;
-    for (const b of R.drawOrder) { const p = b.dark ? tinted(R, b.part, '#170032', b.dark) : R.PARTS[b.part]; if (!p) continue; const M = b.R0; ctx.save(); ctx.transform(M[0], M[1], M[2], M[3], M[4], M[5]); ctx.drawImage(p.c, p.x, p.y); ctx.restore(); }
+    const rx = { xf: Object.fromEntries(R.bones.map(b => [b.id, { M: b.R0 }])) };   // rest: every bone sits as drawn (cords need it)
+    for (const b of R.drawList || R.drawOrder) { if (b.web) continue; if (b.cord) { drawCord(ctx, R, b, rx); continue; }
+      const p = b.dark ? tinted(R, b.part, '#170032', b.dark) : R.PARTS[b.part]; if (!p) continue; const M = b.R0; ctx.save(); ctx.transform(M[0], M[1], M[2], M[3], M[4], M[5]); ctx.drawImage(p.c, p.x, p.y); ctx.restore(); }
     ctx.globalAlpha = 1;
   }
 
