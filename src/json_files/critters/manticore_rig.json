@@ -1,8 +1,8 @@
 {
   "meta": {
     "tool": "Puppet Rig",
-    "about": "MANTICORE, skeleton stage (js/puppetRig.js v3): bobcat-based skeleton to get the walk right before drawing details over it. Sheet = 4 x 4 grid of 1000 px cells, parts drawn IN PLACE on manticore_skeleton.png (ghost), facing right; joints = the pink dots on that drawing. Near legs only: the far legs are darker copies (skeleton.far). The SPINE and NECK are drawn in code (skeleton.cords) so they bend; the drawn spine (cell 4) and neck (cell 1) stay on the sheet but are not used. The front leg hangs off a shoulder blade bone (nfScap, no art yet). Wing webbing is drawn in code but switched off for now (gait webAlpha 0 = Webbing slider in the tool). Older flesh puppet: manticore_puppet.png (not used).",
-    "frameOrder": "0 skull, 1 neck (unused: drawn in code), 2 ribcage, 3 pelvis, 4 spine (unused: drawn in code), 5 femur, 6 tibia, 7 metatarsus, 8 back toes, 9 humerus, 10 radius / ulna, 11 metacarpus, 12 front toes, 13 wing forearm, 14 wing 2nd finger, 15 wing 1st finger"
+    "about": "MANTICORE, skeleton stage (js/puppetRig.js v3): bobcat-based skeleton to get the walk right before drawing details over it. Sheet = 4 x 4 grid of 1000 px cells, parts drawn IN PLACE on manticore_skeleton.png (ghost), facing right; joints = the pink dots on that drawing. Near legs only: the far legs are darker copies (skeleton.far). The SPINE and NECK are drawn in code (skeleton.cords) so they bend; the spine / neck / tail lines on manticore_skeleton.png are only a guide. Tail: later. The front leg hangs off the SHOULDER BLADE (cell 4, drawn blue so it stands out): it swings with the leg and rides up over the spine while the leg holds weight (the lion shoulder roll). Wing webbing is drawn in code but switched off for now (gait webAlpha 0 = Webbing slider in the tool). Older flesh puppet: manticore_puppet.png (not used).",
+    "frameOrder": "0 skull, 1 (empty), 2 ribcage, 3 pelvis, 4 shoulder blade, 5 femur, 6 tibia, 7 metatarsus, 8 back toes, 9 humerus, 10 radius / ulna, 11 metacarpus, 12 front toes, 13 wing forearm, 14 wing 2nd finger, 15 wing 1st finger"
   },
   "name": "manticore",
   "sheet": "assets/images/critters/manticore_skeleton_puppet.png",
@@ -11,83 +11,355 @@
   "frame": 1000,
   "groundY": null,
   "despeck": 25,
-  "ui": { "stop": false, "glitch": false },
+  "ui": {
+    "stop": false,
+    "glitch": false
+  },
   "parts": {
-    "skull": 0, "ribcage": 2, "pelvis": 3,
-    "femur": 5, "tibia": 6, "metatarsus": 7, "bToes": 8,
-    "humerus": 9, "radius": 10, "metacarpus": 11, "fToes": 12,
-    "wingArm": 13, "wingF2": 14, "wingF1": 15
+    "skull": 0,
+    "ribcage": 2,
+    "pelvis": 3,
+    "scapula": 4,
+    "femur": 5,
+    "tibia": 6,
+    "metatarsus": 7,
+    "bToes": 8,
+    "humerus": 9,
+    "radius": 10,
+    "metacarpus": 11,
+    "fToes": 12,
+    "wingArm": 13,
+    "wingF2": 14,
+    "wingF1": 15
   },
   "skeleton": {
     "bones": [
-      {"id": "body", "joint": "body", "label": "Body: turn point (middle of the spine)"},
-      {"id": "chest", "part": "ribcage", "parent": "body", "joint": "spineFront", "role": "chest", "label": "Spine meets ribcage"},
-      {"id": "rump", "part": "pelvis", "parent": "body", "joint": "spineBack", "role": "rump", "label": "Spine meets pelvis"},
-      {"id": "neck", "parent": "chest", "joint": "neckBase", "role": "neck", "label": "Neck base (on the ribcage)"},
-      {"id": "head", "part": "skull", "parent": "neck", "joint": "headJoint", "role": "head", "label": "Skull joint (top of the neck)"},
-      {"id": "nwArm", "part": "wingArm", "parent": "chest", "joint": "wingRoot", "end": "wingWrist", "role": "wingArm", "label": "Wing: root", "endLabel": "Wing: wrist"},
-      {"id": "nwF1", "part": "wingF1", "parent": "nwArm", "joint": "wingWrist", "end": "wingF1Tip", "role": "wingFinger", "k": 0, "endLabel": "Wing: 1st finger tip"},
-      {"id": "nwF2", "part": "wingF2", "parent": "nwArm", "joint": "wingWrist", "end": "wingF2Tip", "role": "wingFinger", "k": 1, "endLabel": "Wing: 2nd finger tip"},
-      {"id": "nfScap", "part": "scapula", "parent": "chest", "joint": "nfScapTop", "label": "Front: shoulder blade top (it turns here)"},
-      {"id": "nfHum", "part": "humerus", "parent": "nfScap", "joint": "nfShoulder", "label": "Front: shoulder"},
-      {"id": "nfRad", "part": "radius", "parent": "nfHum", "joint": "nfElbow", "label": "Front: elbow"},
-      {"id": "nfMeta", "part": "metacarpus", "parent": "nfRad", "joint": "nfWrist", "label": "Front: wrist"},
-      {"id": "nfToes", "part": "fToes", "parent": "nfMeta", "joint": "nfKnuckle", "label": "Front: toe joint"},
-      {"id": "nbFem", "part": "femur", "parent": "rump", "joint": "nbHip", "label": "Back: hip"},
-      {"id": "nbTib", "part": "tibia", "parent": "nbFem", "joint": "nbKnee", "label": "Back: knee"},
-      {"id": "nbMeta", "part": "metatarsus", "parent": "nbTib", "joint": "nbHock", "label": "Back: hock"},
-      {"id": "nbToes", "part": "bToes", "parent": "nbMeta", "joint": "nbBall", "label": "Back: toe joint"}
+      {
+        "id": "body",
+        "joint": "body",
+        "label": "Body: turn point (middle of the spine)"
+      },
+      {
+        "id": "chest",
+        "part": "ribcage",
+        "parent": "body",
+        "joint": "spineFront",
+        "role": "chest",
+        "label": "Spine meets ribcage"
+      },
+      {
+        "id": "rump",
+        "part": "pelvis",
+        "parent": "body",
+        "joint": "spineBack",
+        "role": "rump",
+        "label": "Spine meets pelvis"
+      },
+      {
+        "id": "neck",
+        "parent": "chest",
+        "joint": "neckBase",
+        "role": "neck",
+        "label": "Neck base (on the ribcage)"
+      },
+      {
+        "id": "head",
+        "part": "skull",
+        "parent": "neck",
+        "joint": "headJoint",
+        "role": "head",
+        "label": "Skull joint (top of the neck)"
+      },
+      {
+        "id": "nwArm",
+        "part": "wingArm",
+        "parent": "chest",
+        "joint": "wingRoot",
+        "end": "wingWrist",
+        "role": "wingArm",
+        "label": "Wing: root",
+        "endLabel": "Wing: wrist"
+      },
+      {
+        "id": "nwF1",
+        "part": "wingF1",
+        "parent": "nwArm",
+        "joint": "wingWrist",
+        "end": "wingF1Tip",
+        "role": "wingFinger",
+        "k": 0,
+        "endLabel": "Wing: 1st finger tip"
+      },
+      {
+        "id": "nwF2",
+        "part": "wingF2",
+        "parent": "nwArm",
+        "joint": "wingWrist",
+        "end": "wingF2Tip",
+        "role": "wingFinger",
+        "k": 1,
+        "endLabel": "Wing: 2nd finger tip"
+      },
+      {
+        "id": "nfScap",
+        "part": "scapula",
+        "parent": "chest",
+        "joint": "nfScapTop",
+        "label": "Front: shoulder blade top (it turns here)"
+      },
+      {
+        "id": "nfHum",
+        "part": "humerus",
+        "parent": "nfScap",
+        "joint": "nfShoulder",
+        "label": "Front: shoulder"
+      },
+      {
+        "id": "nfRad",
+        "part": "radius",
+        "parent": "nfHum",
+        "joint": "nfElbow",
+        "label": "Front: elbow"
+      },
+      {
+        "id": "nfMeta",
+        "part": "metacarpus",
+        "parent": "nfRad",
+        "joint": "nfWrist",
+        "label": "Front: wrist"
+      },
+      {
+        "id": "nfToes",
+        "part": "fToes",
+        "parent": "nfMeta",
+        "joint": "nfKnuckle",
+        "label": "Front: toe joint"
+      },
+      {
+        "id": "nbFem",
+        "part": "femur",
+        "parent": "rump",
+        "joint": "nbHip",
+        "label": "Back: hip"
+      },
+      {
+        "id": "nbTib",
+        "part": "tibia",
+        "parent": "nbFem",
+        "joint": "nbKnee",
+        "label": "Back: knee"
+      },
+      {
+        "id": "nbMeta",
+        "part": "metatarsus",
+        "parent": "nbTib",
+        "joint": "nbHock",
+        "label": "Back: hock"
+      },
+      {
+        "id": "nbToes",
+        "part": "bToes",
+        "parent": "nbMeta",
+        "joint": "nbBall",
+        "label": "Back: toe joint"
+      }
     ],
     "cords": [
-      {"id": "spine", "from": "rump", "a": "spineBack", "to": "chest", "b": "spineFront", "w0": 17, "w1": 16, "color": "#00def4", "alpha": 0.45, "beads": 0},
-      {"id": "neckCord", "from": "chest", "a": "neckBase", "to": "head", "b": "headJoint", "w0": 24, "w1": 22, "color": "#00ddf5", "alpha": 1, "beads": 0}
+      {
+        "id": "spine",
+        "from": "rump",
+        "a": "spineBack",
+        "to": "chest",
+        "b": "spineFront",
+        "w0": 11,
+        "w1": 11,
+        "color": "#aebce8",
+        "alpha": 0.9,
+        "beads": 0
+      },
+      {
+        "id": "neckCord",
+        "from": "chest",
+        "a": "neckBase",
+        "to": "head",
+        "b": "headJoint",
+        "w0": 11,
+        "w1": 10,
+        "color": "#aebce8",
+        "alpha": 0.9,
+        "beads": 0
+      }
     ],
     "legs": [
-      {"id": "nb", "label": "near back", "group": "back", "ik": ["nbFem", "nbTib"], "foot": "nbMeta", "digits": ["nbToes"]},
-      {"id": "nf", "label": "near front", "group": "front", "ik": ["nfHum", "nfRad"], "foot": "nfMeta", "digits": ["nfToes"], "blade": "nfScap"}
+      {
+        "id": "nb",
+        "label": "near back",
+        "group": "back",
+        "ik": [
+          "nbFem",
+          "nbTib"
+        ],
+        "foot": "nbMeta",
+        "digits": [
+          "nbToes"
+        ]
+      },
+      {
+        "id": "nf",
+        "label": "near front",
+        "group": "front",
+        "ik": [
+          "nfHum",
+          "nfRad"
+        ],
+        "foot": "nfMeta",
+        "digits": [
+          "nfToes"
+        ],
+        "blade": "nfScap"
+      }
     ],
-    "far": {"from": ["nb", "nf"]},
+    "far": {
+      "from": [
+        "nb",
+        "nf"
+      ]
+    },
     "wings": [
-      {"id": "nw", "arm": "nwArm", "fingers": ["nwF1", "nwF2"], "color": "#1c0646", "edge": "#0e0229",
-       "panels": [{"from": "nwF1", "to": "nwF2"}, {"from": "nwF2", "to": "nwArm"}]}
+      {
+        "id": "nw",
+        "arm": "nwArm",
+        "fingers": [
+          "nwF1",
+          "nwF2"
+        ],
+        "color": "#1c0646",
+        "edge": "#0e0229",
+        "panels": [
+          {
+            "from": "nwF1",
+            "to": "nwF2"
+          },
+          {
+            "from": "nwF2",
+            "to": "nwArm"
+          }
+        ]
+      }
     ]
   },
-  "layers": ["rump", "spine", "chest", "nbToes", "nbTib", "nbMeta", "nbFem", "neckCord", "head", "nfToes", "nfMeta", "nfRad", "nfHum", "nfScap", "nwArm", "nwF2", "nwF1"],
+  "layers": [
+    "rump",
+    "spine",
+    "chest",
+    "nbToes",
+    "nbTib",
+    "nbMeta",
+    "nbFem",
+    "neckCord",
+    "head",
+    "nfToes",
+    "nfMeta",
+    "nfRad",
+    "nfScap",
+    "nfHum",
+    "nwArm",
+    "nwF2",
+    "nwF1"
+  ],
   "pivots": {
-    "body": [572, 666],
-    "spineFront": [632, 660],
-    "spineBack": [504, 670],
-    "neckBase": [788, 697],
-    "headJoint": [811, 632],
-    "wingRoot": [724, 686],
-    "wingWrist": [663, 563],
-    "wingF1Tip": [408, 617],
-    "wingF2Tip": [581, 634],
-    "nfScapTop": [742, 672],
-    "nfShoulder": [775, 747],
+    "body": [561, 697],
+    "spineFront": [628, 701],
+    "spineBack": [494, 692],
+    "neckBase": [770, 706],
+    "headJoint": [840, 692],
+    "wingRoot": [739, 685],
+    "wingWrist": [680, 561],
+    "wingF1Tip": [423, 613],
+    "wingF2Tip": [591, 638],
+    "nfScapTop": [733, 677],
+    "nfShoulder": [777, 753],
     "nfElbow": [697, 806],
     "nfWrist": [688, 930],
     "nfKnuckle": [685, 965],
-    "nbHip": [456, 699],
-    "nbKnee": [556, 770],
-    "nbHock": [503, 886],
-    "nbBall": [525, 965]
+    "nbHip": [440, 712],
+    "nbKnee": [511, 767],
+    "nbHock": [458, 883],
+    "nbBall": [480, 962]
   },
   "gait": {
-    "cycleSec": 1.4, "duty": 0.62, "stride": 140, "frontLag": 0.25, "swingPeak": 0.4, "farPhase": 0.5, "autoSink": 1,
-    "bob": 4, "bobPhase": 0.1, "pitch": 1.2, "bodyY": 0, "neckSway": 4, "headNod": 3, "headLag": 0.1, "tailSway": 0, "tailLag": 0.2,
-    "fLift": 40, "fReach": 30, "bLift": 36, "bReach": 0, "footLean": 0.3, "footFold": 35, "toeCurl": 20,
-    "fFootLean": 0.3, "fFootFold": 70, "fToeCurl": 25,
-    "idleSec": 3.4, "breathe": 3, "idleNeck": 3, "idleHead": 2, "idleTail": 0,
-    "farDx": -10, "farDy": -5, "farDark": 0.45,
-    "bladeSwing": 10, "bladeLift": 8, "bladePeak": 0.6, "chestRock": 3, "rumpRock": 2.5, "headSteady": 0.7, "neckCarry": 55, "headCarry": -40,
-    "wingOpen": 0, "wingSpread": 0, "wingSway": 3, "wingLag": 0.15, "wingFlex": 4, "wingRipple": 0.07, "wingIdle": 3,
-    "wingFarDark": 0.55, "wingFarDx": 30, "wingFarDy": -28,
-    "webAlpha": 0, "webSag": 0.1, "webLobes": 2, "webLobeDepth": 12, "webShade": 0.35, "webEdge": 2.5
+    "cycleSec": 1.3,
+    "duty": 0.62,
+    "stride": 120,
+    "frontLag": 0.25,
+    "swingPeak": 0.4,
+    "farPhase": 0.5,
+    "autoSink": 1,
+    "bob": 4,
+    "bobPhase": 0.1,
+    "pitch": 1.2,
+    "bodyY": 0,
+    "neckSway": 4,
+    "headNod": 5,
+    "headLag": 0.1,
+    "tailSway": 0,
+    "tailLag": 0.2,
+    "fLift": 40,
+    "fReach": 30,
+    "bLift": 36,
+    "bReach": 0,
+    "footLean": 0.3,
+    "footFold": 35,
+    "toeCurl": 20,
+    "fFootLean": 0.3,
+    "fFootFold": 70,
+    "fToeCurl": 25,
+    "idleSec": 3.4,
+    "breathe": 3,
+    "idleNeck": 3,
+    "idleHead": 2,
+    "idleTail": 0,
+    "farDx": -10,
+    "farDy": -5,
+    "farDark": 0.45,
+    "bladeSwing": 10,
+    "bladeLift": 12,
+    "bladePeak": 0.6,
+    "chestRock": 3,
+    "rumpRock": 2.5,
+    "headSteady": 0.7,
+    "neckCarry": 0,
+    "headCarry": 0,
+    "wingOpen": 0,
+    "wingSpread": 0,
+    "wingSway": 3,
+    "wingLag": 0.15,
+    "wingFlex": 4,
+    "wingRipple": 0.07,
+    "wingIdle": 3,
+    "wingFarDark": 0.55,
+    "wingFarDx": 30,
+    "wingFarDy": -28,
+    "webAlpha": 0,
+    "webSag": 0.1,
+    "webLobes": 2,
+    "webLobeDepth": 12,
+    "webShade": 0.35,
+    "webEdge": 2.5
   },
   "glitch": {
-    "amount": 0, "twitch": 0,
-    "kneeFlip": 0, "spin": 0, "headSpin": 0, "headFlip": 0, "crouch": 0, "shiver": 0, "neckCrane": 0
+    "amount": 0,
+    "twitch": 0,
+    "kneeFlip": 0,
+    "spin": 0,
+    "headSpin": 0,
+    "headFlip": 0,
+    "crouch": 0,
+    "shiver": 0,
+    "neckCrane": 0
   },
-  "stop": { "poses": 16, "idlePoses": 8 }
+  "stop": {
+    "poses": 16,
+    "idlePoses": 8
+  }
 }
