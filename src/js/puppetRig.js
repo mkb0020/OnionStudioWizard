@@ -19,6 +19,15 @@
    FAR LIMBS: legs drawn by hand (the Spindler) OR  "far": { from: [legIds] } = copies of the near limbs, darker,
      shifted by farDx / farDy, half a cycle apart (Swarm).
    PIVOTS: every joint / end is a named point in art px (JSON "pivots"); null = guessed from where the parts overlap.
+   v3 (the Manticore), all optional, old rigs move exactly as before:
+     BLADE: leg { blade: boneId } = a shoulder-blade bone between the body and the leg's upper bone (it may have no art yet).
+       It swings with the leg (bladeSwing) and rises while the leg holds weight (bladeLift, peak at bladePeak): the lion shoulder roll.
+     SPINE: role 'chest' / 'rump' bones rock with the front / back legs (chestRock / rumpRock); headSteady keeps the head level.
+     FRONT FOOT: a front leg with a foot (wrist + paw) uses fFootLean / fFootFold / fToeCurl.
+     WINGS: skeleton.wings [{ id, arm, fingers: [..], panels: [{ from, to, lobes }], color, edge }]; bones with role
+       'wingArm' / 'wingFinger' (k = finger index) sway with the walk; the webbing between bones is DRAWN IN CODE
+       (follows the bones' centre lines, scalloped trailing edge). Far wing = darker copy (wingFarDark > 0).
+     DESPECK: cfg.despeck = drop stray islands smaller than this many px from each part (eraser crumbs that would orbit).
 
    ANGLES: radians in code, degrees in the JSON / sliders. Canvas convention: + = clockwise on screen.
    A bone's pose is an affine matrix W (rest space -> world); its art is drawn with W x R0 (R0 = where a copy sits).
@@ -75,6 +84,13 @@
     fDrop: 0, bDrop: 0, fCurl: 30,                     // drop = planted feet / claws sit this much lower than drawn; fCurl = claw curl in the swing (legs with no foot)
     tailTaper: 0.85, tailWave: 0.08, tailWaveAmp: 0.7, // tail chain: each bone x taper; wave = lag per bone; amp = sway per bone after the first (x tailSway)
     farDx: -14, farDy: -6, farDark: 0.45, spread: 1,   // copied far limbs: shift + darkness; spread x the fingers' / toes' angles
+    // v3: only used by rigs that have the matching bits (front feet, blades, chest / rump roles, wings)
+    fFootLean: 0.3, fFootFold: 60, fToeCurl: 30,       // front leg with a wrist + paw: paw flips back in the swing
+    bladeSwing: 0, bladeLift: 0, bladePeak: 0.6,       // shoulder blade: swings with the leg, rises while it holds weight
+    chestRock: 0, rumpRock: 0, headSteady: 0,          // spine rock with the front / back legs; head keeps level (0..1)
+    wingOpen: 0, wingSpread: 0, wingSway: 0, wingLag: 0.12, wingFlex: 0, wingRipple: 0.06, wingIdle: 0,
+    wingFarDark: 0, wingFarDx: 0, wingFarDy: 0,        // far wing: 0 = none
+    webSag: 0.1, webLobes: 2, webLobeDepth: 6, webShade: 0.35, webEdge: 2.5, webInset: 0,
   };
   const GLITCH_DEFAULTS = {
     amount: 1, fps: 10, every: [1.4, 3.8],
@@ -145,7 +161,7 @@
     R.sheetInfo = { w: im.naturalWidth, h: im.naturalHeight, cols, rows, cell };
     R.F = Math.round(cell);
     if (R.PIV && R.pivFrame && R.pivFrame !== R.F) { const k = R.F / R.pivFrame; for (const key in R.PIV) R.PIV[key] = mul(R.PIV[key], k); if (R.groundY != null) R.groundY *= k; }
-    R.pivFrame = R.F; R._px = null;
+    R.pivFrame = R.F; R._px = null; R._wl = null;
     cutParts(R, im, cols, cell);
     if (c.ghost) try { const g = await loadImg(base + c.ghost + '?v=' + Date.now()); const v = document.createElement('canvas'); v.width = v.height = R.F; v.getContext('2d').drawImage(g, 0, 0, R.F, R.F); R.ghost = v; } catch (e) { R.ghost = null; }
     if (R.groundY == null) R.groundY = autoGround(R);
@@ -161,6 +177,7 @@
       const c = document.createElement('canvas'); c.width = c.height = F; const x = c.getContext('2d', { willReadFrequently: true });
       x.imageSmoothingQuality = 'high';
       x.drawImage(im, (idx % cols) * cell, Math.floor(idx / cols) * cell, cell, cell, 0, 0, F, F);
+      if (R.cfg.despeck > 0) despeck(x, F, R.cfg.despeck);
       const d = x.getImageData(0, 0, F, F).data; let x0 = F, y0 = F, x1 = -1, y1 = -1;
       for (let y = 0; y < F; y++) for (let i = 0; i < F; i++) if (d[(y * F + i) * 4 + 3] > 8) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       if (x1 < 0) { R.PARTS[name] = null; continue; }
@@ -168,6 +185,21 @@
       const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext('2d').drawImage(c, -x0, -y0);
       R.PARTS[name] = { c: o, x: x0, y: y0 };
     }
+  }
+  /* clear every island of pixels (alpha > 8, 8-connected) smaller than minArea: stray eraser crumbs would orbit the joint */
+  function despeck(x, F, minArea) {
+    const img = x.getImageData(0, 0, F, F), d = img.data, N = F * F, lab = new Int32Array(N), stack = new Int32Array(N);
+    let changed = false;
+    for (let s = 0; s < N; s++) {
+      if (lab[s] || d[s * 4 + 3] <= 8) continue;
+      let top = 0, n = 0; stack[top++] = s; lab[s] = 1; const members = [];
+      while (top) { const i = stack[--top]; n++; if (n <= minArea) members.push(i);
+        const px = i % F, py = (i - px) / F;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const qx = px + dx, qy = py + dy;
+          if (qx < 0 || qy < 0 || qx >= F || qy >= F) continue; const j = qy * F + qx; if (!lab[j] && d[j * 4 + 3] > 8) { lab[j] = 1; stack[top++] = j; } } }
+      if (n < minArea) { for (const i of members) d[i * 4 + 3] = 0; changed = true; }
+    }
+    if (changed) x.putImageData(img, 0, 0);
   }
   function partPixels(R, name, minA = 60) {
     R._px = R._px || {}; if (R._px[name]) return R._px[name];
@@ -208,10 +240,13 @@
   function guessPivots(R) {
     const P = {}, B = boneDefs(R), SK = R.SK, partOf = id => { const b = B[id]; return b ? (b.copyOf ? B[b.copyOf].part : b.chain ? b.chain.part : b.part) : null; };
     const set = (k, v) => { if (k && v && P[k] == null) P[k] = v; };
-    const legOf = {}; for (const L of SK.legs) if (!L.copyOf) { for (const id of L.ik) legOf[id] = L; if (L.foot) legOf[L.foot] = L; for (const d of L.digits || []) legOf[d] = L; }
+    const legOf = {}; for (const L of SK.legs) if (!L.copyOf) { for (const id of L.ik) legOf[id] = L; if (L.foot) legOf[L.foot] = L; for (const d of L.digits || []) legOf[d] = L; if (L.blade) legOf[L.blade] = L; }
     for (const L of SK.legs) {
       const b1 = B[L.ik[0]], b2 = B[L.ik[1]]; if (!b1 || !b2) continue;
       const knee = jointOf(R, b1.part, b2.part); set(b2.joint, knee); set(b1.joint, farEnd(R, b1.part, knee));
+      if (L.blade && B[L.blade]) { const bb = B[L.blade], S = P[b1.joint];   // blade top: far end of its art, or (no art yet) half an upper bone above the shoulder
+        if (bb.part && R.PARTS[bb.part]) set(bb.joint, farEnd(R, bb.part, S));
+        else if (S && knee) set(bb.joint, [S[0] + 4, S[1] - 0.5 * len(sub(knee, S))]); }
       const digits = (L.digits || []).map(id => B[id]).filter(d => d && !d.copyOf);
       if (L.foot) { const f = B[L.foot], ankle = jointOf(R, b2.part, f.part); set(f.joint, ankle);
         if (digits.length) for (const d of digits) set(d.joint, jointOf(R, f.part, d.part)); else set(f.end, farEnd(R, f.part, ankle, 0.04, 0.02)); }
@@ -247,7 +282,8 @@
       if (d.copyOf) { const s = byId[d.copyOf]; if (!s) return; const rr = (d.rot || 0) * D2R * G.spread, sc = d.scale || 1;
         add({ id: d.id, part: s.part, parent: d.parent || s.parent, J: s.J, R0: mm(placeS(s.J, rr, sc, s.J), s.R0), z: (d.z != null ? s.z + d.z : s.z + 0.001), role: s.role, copyOf: s.id, dark: 0 }); return; }
       if (d.chain) { chainBones(R, d, zOf(d.id, i)).forEach(add); return; }
-      add({ id: d.id, part: d.part, parent: d.parent || null, J: P[d.joint], R0: M_I, z: zOf(d.id, i), role: d.role || null, dark: 0, endKey: d.end || null });
+      const nb = add({ id: d.id, part: d.part, parent: d.parent || null, J: P[d.joint], R0: M_I, z: zOf(d.id, i), role: d.role || null, dark: 0, endKey: d.end || null });
+      if (d.k != null) nb.wk = d.k;
     });
     // legs
     const legs = [];
@@ -256,23 +292,49 @@
     if (SK.far && SK.far.from) {
       const off = [G.farDx, G.farDy], T = mT(off[0], off[1]), mapId = id => 'f' + id.slice(1);
       for (const nid of SK.far.from) { const Ln = legs.find(l => l.id === nid); if (!Ln) continue;
-        const ids = [...Ln.ik, ...(Ln.foot ? [Ln.foot] : []), ...Ln.digits], inLeg = new Set(ids);
+        const ids = [...(Ln.blade ? [Ln.blade] : []), ...Ln.ik, ...(Ln.foot ? [Ln.foot] : []), ...Ln.digits], inLeg = new Set(ids);
         for (const id of ids) { const b = byId[id]; add({ id: mapId(id), part: b.part, parent: inLeg.has(b.parent) ? mapId(b.parent) : b.parent, J: add2(b.J, off), R0: mm(T, b.R0), z: b.z - 100000, role: null, dark: G.farDark, far: true, copyOf: b.copyOf ? mapId(b.copyOf) : null }); }
         const Lf = { id: mapId(Ln.id), label: (Ln.label || Ln.id).replace(/^near/, 'far'), group: Ln.group, far: true, ik: Ln.ik.map(mapId), foot: Ln.foot ? mapId(Ln.foot) : null, digits: Ln.digits.map(mapId),
-          L: Ln.L, P0: add2(Ln.P0, off), E0: add2(Ln.E0, off), auto: true };
+          blade: Ln.blade ? mapId(Ln.blade) : null, L: Ln.L, P0: add2(Ln.P0, off), E0: add2(Ln.E0, off), auto: true };
         legs.push(Lf);
       }
     }
+    // wings: far wing = darker copy behind everything; membranes go in the draw list just under their wing's bones
+    const wings = [];
+    for (const wd of SK.wings || []) {
+      const mk = (map, dark, far) => { const ids = [wd.arm, ...wd.fingers], z = Math.min(...ids.map(id => byId[map(id)] ? byId[map(id)].z : 1e9)) - 0.5;
+        const poly = id => ({ bone: map(id), out: wingLine(R, byId[id], id === wd.arm) });
+        return { id: map(wd.id), far, dark, z, color: wd.color || '#1c0646', edge: wd.edge || '#0e0229', lines: Object.fromEntries(ids.map(id => [id, poly(id)])),
+          panels: (wd.panels || []).map(p => ({ from: p.from, to: p.to, lobes: p.lobes })), wrist: { bone: map(wd.arm), p: P[defs[wd.arm].end] } }; };
+      wings.push(mk(id => id, 0, false));
+      if (G.wingFarDark > 0 && wd.far !== false) {
+        const off = [G.wingFarDx, G.wingFarDy], T = mT(off[0], off[1]), mapId = id => 'f' + id.slice(1), ids = new Set([wd.arm, ...wd.fingers]);
+        for (const id of ids) { const b = byId[id]; add({ id: mapId(id), part: b.part, parent: ids.has(b.parent) ? mapId(b.parent) : b.parent, J: add2(b.J, off), R0: mm(T, b.R0), z: b.z - 200000, role: b.role, wk: b.wk, dark: G.wingFarDark, far: true }); }
+        const fw = mk(mapId, G.wingFarDark, true); fw.shift = off; wings.push(fw);
+      }
+    }
     for (const b of bones) if (b.parent && !byId[b.parent]) b.parent = null;
-    R.bones = topo(bones); R.B = byId; R.legs = legs;
-    R.legOf = {}; for (const L of legs) { for (const id of L.ik) R.legOf[id] = L; if (L.foot) R.legOf[L.foot] = L; for (const id of L.digits) R.legOf[id] = L; }
+    R.bones = topo(bones); R.B = byId; R.legs = legs; R.wings = wings;
+    R.legOf = {}; for (const L of legs) { for (const id of L.ik) R.legOf[id] = L; if (L.foot) R.legOf[L.foot] = L; for (const id of L.digits) R.legOf[id] = L; if (L.blade) R.legOf[L.blade] = L; }
     R.drawOrder = bones.slice().sort((a, b) => a.z - b.z);
+    R.drawList = wings.length ? [...R.drawOrder, ...wings.map(w => ({ web: w, z: w.z }))].sort((a, b) => a.z - b.z) : R.drawOrder;
     R.root = bones.find(b => !b.parent) || bones[0];
     R.roles = { neck: bones.filter(b => b.role === 'neck'), head: bones.filter(b => b.role === 'head'), tail: bones.filter(b => b.role === 'tail' && !b.isTip || b.role === 'tail') };
     R.tailChain = bones.filter(b => b.role === 'tail');
     R.REST = true;
   }
   const add2 = (a, b) => [a[0] + b[0], a[1] + b[1]];
+  /* centre line of a wing bone's art, art px, ordered from the wrist outward (finger: joint -> end; arm: end -> joint).
+     The art is cut into slices across the joint->end line; each slice's middle is one point. Webbing hangs off these. */
+  function wingLine(R, b, isArm) {
+    const J = b.J, E = R.PIV[b.endKey]; if (!J || !E) return [];
+    const key = b.part + '|' + J.join() + '|' + E.join(); R._wl = R._wl || {}; if (R._wl[key]) return R._wl[key];
+    const P = partPixels(R, b.part), u = sub(E, J), L2 = u[0] * u[0] + u[1] * u[1] || 1, N = 12, sx = new Float64Array(N), sy = new Float64Array(N), n = new Float64Array(N);
+    for (const p of P) { const s = ((p[0] - J[0]) * u[0] + (p[1] - J[1]) * u[1]) / L2; if (s < 0 || s >= 1) continue; const i = Math.floor(s * N); sx[i] += p[0]; sy[i] += p[1]; n[i]++; }
+    const pts = [J]; for (let i = 1; i < N - 1; i++) if (n[i] > 3) pts.push([sx[i] / n[i], sy[i] / n[i]]); pts.push(E);
+    if (isArm) pts.reverse();
+    return (R._wl[key] = pts);
+  }
   function topo(bones) { const by = Object.fromEntries(bones.map(b => [b.id, b])), out = [], seen = new Set();
     const visit = b => { if (seen.has(b.id)) return; seen.add(b.id); if (b.parent && by[b.parent]) visit(by[b.parent]); out.push(b); };
     bones.forEach(visit); return out; }
@@ -299,7 +361,7 @@
       L = { up: len(sub(K0, S0)), lo: len(sub(A0, K0)), ft: len(sub(P0, A0)), aFoot: ang(A0, P0), bend: Math.sign(cross(sub(A0, S0), sub(K0, S0))) || 1 }; }
     else { E0 = digits.length ? byId[digits[0]].J : P[b2.endKey]; P0 = E0;
       L = { up: len(sub(K0, S0)), lo: len(sub(E0, K0)), bend: Math.sign(cross(sub(E0, S0), sub(K0, S0))) || 1 }; }
-    return { id: Ld.id, label: Ld.label || Ld.id, group: Ld.group || 'back', far: !!Ld.far, ik: Ld.ik.slice(), foot, digits, L, P0, E0 };
+    return { id: Ld.id, label: Ld.label || Ld.id, group: Ld.group || 'back', far: !!Ld.far, ik: Ld.ik.slice(), foot, digits, blade: Ld.blade && byId[Ld.blade] ? Ld.blade : null, L, P0, E0 };
   }
   function restAnchorX(R) { let s = 0; for (const L of R.legs) s += L.P0[0]; return R.legs.length ? s / R.legs.length : R.F / 2; }
 
@@ -324,26 +386,38 @@
   function pose(R, opts = {}) {
     const G = R.G, mode = opts.mode || 'walk', t = fr(opts.phase || 0), gl = opts.gl || null, walk = mode === 'walk';
     let bodyDy = G.bodyY, bodyRot = 0, neckRot = 0, headRot = 0, tailRot = 0, jx = 0, tailT = 0, tailAmp = 0;
+    let chestRot = 0, rumpRot = 0, wArm = 0; const wFing = [0, 0, 0, 0, 0, 0];
     if (walk) {
       const bt = fr(t - G.bobPhase); bodyDy += G.bob * 0.5 * (1 - Math.cos(4 * Math.PI * bt)) - G.bob * 0.5;
       bodyRot = G.pitch * D2R * Math.sin(TAU * t);
       neckRot = G.neckSway * D2R * Math.sin(TAU * fr(t - G.headLag));
       headRot = G.headNod * D2R * Math.sin(4 * Math.PI * fr(t - G.headLag - G.bobPhase));
       tailT = t - G.tailLag; tailAmp = G.tailSway;
+      chestRot = G.chestRock * D2R * Math.sin(TAU * fr(t - G.frontLag)); rumpRot = G.rumpRock * D2R * Math.sin(TAU * t);
+      const wt = t - G.bobPhase - G.wingLag;   // wings ride the bob (twice a cycle), a little late; each finger later again
+      wArm = (G.wingOpen + G.wingSway * Math.sin(4 * Math.PI * fr(wt))) * D2R;
+      for (let k = 0; k < wFing.length; k++) wFing[k] = (G.wingSpread * (k ? 0.5 : 1) + G.wingFlex * (k ? 0.75 : 1) * Math.sin(4 * Math.PI * fr(wt - (k + 1) * G.wingRipple))) * D2R;
     } else if (mode === 'idle') {
       bodyDy += G.breathe * 0.5 * (1 - Math.cos(TAU * t));
       neckRot = G.idleNeck * D2R * Math.sin(TAU * fr(t - 0.15));
       headRot = G.idleHead * D2R * Math.sin(TAU * fr(t - 0.3));
       tailT = t - 0.25; tailAmp = G.idleTail;
+      wArm = (G.wingOpen + G.wingIdle * Math.sin(TAU * fr(t - 0.2))) * D2R;
+      for (let k = 0; k < wFing.length; k++) wFing[k] = (G.wingSpread * (k ? 0.5 : 1) + G.wingIdle * 0.6 * Math.sin(TAU * fr(t - 0.3 - k * 0.12))) * D2R;
     }
     tailRot = tailAmp * D2R * Math.sin(TAU * fr(tailT));
     let gTail = 0;
     if (gl) { bodyDy += gl.bodyY || 0; bodyRot += (gl.bodyRot || 0) * D2R; neckRot += (gl.neck || 0) * D2R; headRot += (gl.head || 0) * D2R; gTail = (gl.tail || 0) * D2R; jx = gl.jx || 0; }
     headRot += (opts.headExtra || 0) * D2R;
     if (!R.roles.neck.length) headRot += neckRot;   // no neck bone: the head gets the neck sway too
-    const local = b => {
+    const steady = G.headSteady || 0;
+    const local = (b, pw) => {
       if (b.role === 'neck') return neckRot;
-      if (b.role === 'head') return headRot;
+      if (b.role === 'head') return steady ? headRot - steady * Math.atan2(pw[1], pw[0]) : headRot;   // steady: cancel the parents' tilt
+      if (b.role === 'chest') return chestRot;
+      if (b.role === 'rump') return rumpRot;
+      if (b.role === 'wingArm') return wArm;
+      if (b.role === 'wingFinger') return wFing[b.wk || 0] || 0;
       if (b.role === 'tail') { if (b.isTip && b.chainK === 0) return 0; const k = b.chainK || 0; if (k === 0) return tailRot + gTail;
         return (b.isTip ? 0.6 : 1) * tailAmp * G.tailWaveAmp * D2R * Math.sin(TAU * fr(tailT - k * G.tailWave)); }
       return 0;
@@ -351,7 +425,7 @@
     const build = sink => {
       const dy = bodyDy + sink, W = {}, o = { xf: {}, mode, bodyDy: dy, sink, bodyRot, legs: [], dots: [] };
       const root = R.root; W[root.id] = mm(mT(jx, dy), rotAbout(root.J, bodyRot));
-      const fk = b => { if (W[b.id]) return; const pw = b.parent ? W[b.parent] : M_I; if (!pw) return; W[b.id] = mm(pw, rotAbout(b.J, local(b))); };
+      const fk = b => { if (W[b.id]) return; const pw = b.parent ? W[b.parent] : M_I; if (!pw) return; W[b.id] = mm(pw, rotAbout(b.J, local(b, pw))); };
       for (const b of R.bones) if (!R.legOf[b.id] && b !== root) fk(b);
       for (const L of R.legs) {
         const far = L.far, front = L.group === 'front';
@@ -359,6 +433,13 @@
         const f = walk ? footPath(G, fr(ph), front ? G.fLift : G.bLift, front ? G.fReach : G.bReach) : { x: 0, y: 0, swing: 0, planted: true };
         const flip = gl && gl.flip && gl.flip[L.id] ? -1 : 1, spin = gl && gl.spin && gl.spin.leg === L.id ? gl.spin : null;
         if (spin) { f.y -= spin.lift * (front ? G.fLift + 40 : G.bLift + 40); f.planted = false; }
+        if (L.blade) {   // shoulder blade: swings with the leg (bottom forward when the paw is forward), rises while the leg holds weight
+          const bb = R.B[L.blade], pw = W[bb.parent] || M_I; let rotB = 0, lift = 0;
+          if (walk) { const s2 = (G.stride / 2) || 1, u = clamp((f.x - (front ? G.fReach : G.bReach)) / s2, -1.3, 1.3), p = fr(ph), du = G.duty;
+            rotB = -G.bladeSwing * D2R * u;
+            if (p < du) { const w = p / du, pk = clamp(G.bladePeak, 0.05, 0.95); lift = G.bladeLift * Math.sin(Math.PI * (w < pk ? 0.5 * w / pk : 0.5 + 0.5 * (w - pk) / (1 - pk))); } }
+          W[bb.id] = mm(pw, mm(mT(0, -lift), rotAbout(bb.J, rotB)));
+        }
         const res = legPose(R, L, W, f, flip, spin); res.spin = !!spin; if (spin) res.ok = true; o.legs.push(res);
       }
       for (const b of R.bones) fk(b);   // anything hanging off a leg bone
@@ -381,10 +462,10 @@
     const digitsAt = (parentId, rotW) => { for (const id of L.digits) { const d = B[id]; W[id] = place(mApply(W[parentId], d.J), rotW, d.J); } };
     if (L.foot) {
       const fb = B[L.foot], A0 = fb.J, P0 = L.P0, T = [P0[0] + f.x, P0[1] + f.y + drop];
-      const lean = wrapPI(ang(S, T) - ang(S0, P0));
-      let aFoot = Ls.aFoot + G.footLean * lean + G.footFold * D2R * f.swing;
+      const lean = wrapPI(ang(S, T) - ang(S0, P0)), fLean = front ? G.fFootLean : G.footLean, fFold = front ? G.fFootFold : G.footFold;
+      let aFoot = Ls.aFoot + fLean * lean + fFold * D2R * f.swing;
       const At = sub(T, mul(dir(aFoot), Ls.ft)), k = ik2(S, At, Ls.up, Ls.lo, Ls.bend * flip);
-      let K = k.j, An = k.e, aLo = ang(K, An), Bl = add(An, mul(dir(aFoot), Ls.ft)), toe = G.toeCurl * D2R * f.swing;
+      let K = k.j, An = k.e, aLo = ang(K, An), Bl = add(An, mul(dir(aFoot), Ls.ft)), toe = (front ? G.fToeCurl : G.toeCurl) * D2R * f.swing;
       if (spin) { aLo += spin.ang; aFoot += spin.ang; An = add(K, mul(dir(aLo), Ls.lo)); Bl = add(An, mul(dir(aFoot), Ls.ft)); toe += spin.ang; }
       else toe += (aFoot - Ls.aFoot) * (f.planted ? 0 : 1);
       W[b1.id] = place(S, ang(S, K) - ang(S0, K0), S0); W[b2.id] = place(K, aLo - ang(K0, A0), K0); W[fb.id] = place(An, aFoot - Ls.aFoot, A0);
@@ -412,12 +493,44 @@
   const isFar = (R, b) => b.far || (R.legOf[b.id] && R.legOf[b.id].far);
   /* draw the whole puppet onto ctx (in art space). opts: { far: false hides far limbs, highlight: bone id, tint: '#hex' + tintAmt } */
   function draw(ctx, R, o, opts = {}) {
-    for (const b of R.drawOrder) {
+    for (const b of R.drawList || R.drawOrder) {
+      if (b.web) { if (!(opts.far === false && b.web.far) && opts.web !== false) drawWeb(ctx, R, b.web, o); continue; }
       if (opts.far === false && isFar(R, b)) continue;
       const x = o.xf[b.id]; if (!x) continue;
       const p = opts.highlight && opts.highlight !== b.id ? tinted(R, b.part, '#170032', 0.55) : b.dark ? tinted(R, b.part, '#170032', b.dark) : R.PARTS[b.part]; if (!p) continue;
       const M = x.M; ctx.save(); ctx.transform(M[0], M[1], M[2], M[3], M[4], M[5]); ctx.drawImage(p.c, p.x, p.y); ctx.restore();
     }
+  }
+  /* ---------- wing webbing, drawn in code between the wing bones ---------- */
+  const hexRgb = h => { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+  const mixHex = (a, b, k) => { const A = hexRgb(a), B = hexRgb(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * clamp(k, 0, 1)).toString(16).padStart(2, '0')).join(''); };
+  function drawWeb(ctx, R, w, o) {
+    const G = R.G, tf = (bone, p) => { const x = o.xf[bone]; return x ? mApply(x.M, p) : null; }, wrist = tf(w.wrist.bone, w.wrist.p); if (!wrist) return;
+    const dk = w.dark || 0, col = dk ? mixHex(w.color, '#170032', dk) : w.color, edge = dk ? mixHex(w.edge, '#170032', dk) : w.edge;
+    const light = mixHex(col, '#3a1a9a', G.webShade * 0.6);
+    for (const pn of w.panels) {
+      const A = w.lines[pn.from], B = w.lines[pn.to]; if (!A || !B || !o.xf[A.bone] || !o.xf[B.bone]) continue;
+      const a = A.out.map(p => tf(A.bone, p)), b = B.out.map(p => tf(B.bone, p)); if (a.length < 2 || b.length < 2) continue;
+      const P0 = a[a.length - 1], P1 = b[b.length - 1], edgePts = scallop(P0, P1, wrist, G.webSag, Math.max(1, Math.round(pn.lobes ?? G.webLobes)), G.webLobeDepth);
+      ctx.beginPath(); ctx.moveTo(a[0][0], a[0][1]); for (const p of a) ctx.lineTo(p[0], p[1]);
+      for (const q of edgePts) ctx.quadraticCurveTo(q[0], q[1], q[2], q[3]);
+      for (let i = b.length - 1; i >= 0; i--) ctx.lineTo(b[i][0], b[i][1]); ctx.closePath();
+      const r1 = Math.max(len(sub(P0, wrist)), len(sub(P1, wrist)), 1), gr = ctx.createRadialGradient(wrist[0], wrist[1], 0, wrist[0], wrist[1], r1);
+      gr.addColorStop(0, light); gr.addColorStop(0.55, col); gr.addColorStop(1, mixHex(w.color, '#000000', Math.min(1, dk + G.webShade)));
+      ctx.fillStyle = gr; ctx.fill();
+      if (G.webEdge > 0) { ctx.beginPath(); ctx.moveTo(P0[0], P0[1]); for (const q of edgePts) ctx.quadraticCurveTo(q[0], q[1], q[2], q[3]);
+        ctx.strokeStyle = edge; ctx.lineWidth = G.webEdge; ctx.lineJoin = ctx.lineCap = 'round'; ctx.stroke(); }
+    }
+  }
+  /* trailing edge from P0 to P1: one curve sagging toward the wrist, made of `lobes` little outward bulges -> [[cx, cy, x, y]...] */
+  function scallop(P0, P1, wrist, sag, lobes, depth) {
+    const mid = mul(add(P0, P1), 0.5), C = add(mid, mul(sub(wrist, mid), sag)), Q = s => { const u = 1 - s; return [u * u * P0[0] + 2 * u * s * C[0] + s * s * P1[0], u * u * P0[1] + 2 * u * s * C[1] + s * s * P1[1]]; };
+    const out = [];
+    for (let i = 0; i < lobes; i++) {
+      const qa = Q(i / lobes), qb = Q((i + 1) / lobes), qm = Q((i + 0.5) / lobes), cm = mul(add(qa, qb), 0.5), nv = sub(qm, wrist), nl = len(nv) || 1;
+      const c = add(add(cm, mul(sub(qm, cm), 2)), mul(nv, 2 * depth / nl)); out.push([c[0], c[1], qb[0], qb[1]]);
+    }
+    return out;
   }
   function drawRest(ctx, R, alpha = 0.85) {
     ctx.globalAlpha = alpha;

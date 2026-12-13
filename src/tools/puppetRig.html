@@ -39,15 +39,15 @@ body.piv #cv{cursor:crosshair}
   <button class="btn on" id="tGlitch" title="Random glitches + head twitch">Glitch</button>
   <span class="sep"></span>
   <button class="btn on" id="tBones" title="Skeleton lines and joints">Bones</button>
-  <button class="btn" id="tGhost" title="The full drawing (spindler_full.png) behind him">Ghost</button>
+  <button class="btn" id="tGhost" title="The full drawing (the rig's ghost image) behind him">Ghost</button>
   <button class="btn on" id="tFar" title="Far-side legs">Far legs</button>
   <button class="btn on" id="tFloor" title="Floor marks that move at walking speed: a planted foot should stay still against them">Floor</button>
   <button class="btn" id="tPiv" title="Pivot editor: rest pose over the ghost; drag the joint dots onto the art">Pivots</button>
   <span class="sep"></span>
-  <button class="btn" id="cfgExport" title="Save everything as spindler_rig.json (copy it into json_files/critters/ to make it permanent)">⬇ Config</button>
-  <button class="btn" id="cfgImport" title="Load a spindler_rig.json">⬆ Config</button>
+  <button class="btn" id="cfgExport" title="Save everything as <critter>_rig.json (copy it into json_files/critters/ to make it permanent)">⬇ Config</button>
+  <button class="btn" id="cfgImport" title="Load a <critter>_rig.json">⬆ Config</button>
   <input type="file" id="cfgFile" accept=".json,application/json" hidden>
-  <button class="btn" id="reset" title="Back to the values in json_files/critters/spindler_rig.json">Reset</button>
+  <button class="btn" id="reset" title="Back to the values in json_files/critters/<critter>_rig.json">Reset</button>
 </div>
 <div class="dock left" id="dock"></div>
 <div id="hud"></div>
@@ -62,7 +62,7 @@ body.piv #cv{cursor:crosshair}
    + its name in CRITTERS below.
    Pen-only friendly: everything is a click / drag, no keys needed (Space / arrows work too).
    ====================================================================== */
-const CRITTERS = ['spindler', 'swarm'], UI_KEY = 'puppetRigUi_v1';
+const CRITTERS = ['spindler', 'swarm', 'manticore'], UI_KEY = 'puppetRigUi_v1';
 const CRITTER = (() => { const q = new URLSearchParams(location.search).get('critter'); if (CRITTERS.includes(q)) return q; try { const u = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); if (CRITTERS.includes(u.critter)) return u.critter; } catch (e) {} return 'spindler'; })();
 const CFG_URL = 'json_files/critters/' + CRITTER + '_rig.json', STORE_KEY = 'puppetRig_' + CRITTER + '_v1';
 const PR = window.PuppetRig, { sub, add, len, fr } = PR.util;
@@ -95,7 +95,10 @@ const SLIDERS = {
     ['fLift', 'Lift (px)', 0, 160, 1, 'How high the front feet lift'],
     ['fReach', 'Foot spot (px)', -100, 100, 1, 'Where the front feet plant (+ = further forward)'],
     ['fDrop', 'Plant lower (px)', -40, 40, 0.5, 'Planted front feet / claws sit this much lower than drawn (use it if the claws float above the floor)', 'frontDigits'],
-    ['fCurl', 'Claw curl (°)', -90, 120, 1, 'Claws curl in the swing (flat on the floor while planted)', 'frontDigits']],
+    ['fCurl', 'Claw curl (°)', -90, 120, 1, 'Claws curl in the swing (flat on the floor while planted)', 'frontDigits'],
+    ['fFootLean', 'Paw lean', 0, 1, 0.01, 'Front paw (wrist to toe joint) leans with the leg', 'frontFoot'],
+    ['fFootFold', 'Wrist fold (°)', -60, 160, 1, 'Front paw flips back at the wrist in the swing (the lynx paw flip)', 'frontFoot'],
+    ['fToeCurl', 'Toe curl (°)', -60, 120, 1, 'Front toes curl in the swing (flat on the floor while planted)', 'frontFoot']],
   'Back legs': [
     ['bLift', 'Lift (px)', 0, 160, 1, 'How high the back feet lift'],
     ['bReach', 'Foot spot (px)', -100, 100, 1, 'Where the back feet plant (+ = further forward)'],
@@ -103,6 +106,30 @@ const SLIDERS = {
     ['footLean', 'Foot lean', 0, 1, 0.01, 'Foot (ankle to toe joint) leans with the leg'],
     ['footFold', 'Foot fold (°)', 0, 140, 1, 'Foot folds back in the swing'],
     ['toeCurl', 'Toe curl (°)', 0, 120, 1, 'Toe curls down in the swing (flat on the floor while planted)']],
+  'Shoulders & spine': [
+    ['bladeSwing', 'Blade swing (°)', 0, 40, 0.5, 'Shoulder blade turns round its top with the leg: the shoulder joint follows the paw forward / back', 'blade'],
+    ['bladeLift', 'Shoulder roll (px)', 0, 60, 0.5, 'Shoulder blade rises while its leg holds weight: the lion shoulder roll. Shows best once a scapula piece is drawn', 'blade'],
+    ['bladePeak', 'Roll peak', 0.05, 0.95, 0.01, 'When in the stance the shoulder is highest (.5 = paw under the shoulder, higher = later, as the leg pushes back)', 'blade'],
+    ['chestRock', 'Chest rock (°)', -12, 12, 0.1, 'Chest tips with the front legs (once per cycle)', 'spine'],
+    ['rumpRock', 'Hip rock (°)', -12, 12, 0.1, 'Rump tips with the back legs (once per cycle)', 'spine'],
+    ['headSteady', 'Head steady', 0, 1, 0.01, 'Head keeps level while the body rocks under it (1 = fully level, like a big cat)', 'head']],
+  'Wings': [
+    ['wingOpen', 'Wing raise (°)', -40, 40, 0.5, 'Whole wing turns round its root (+ = tips up). Walk + idle only, rest pose stays as drawn', 'wings'],
+    ['wingSpread', 'Finger spread (°)', -40, 40, 0.5, 'Fingers fan open (+) or fold (-)', 'wings'],
+    ['wingSway', 'Wing sway (°)', 0, 20, 0.1, 'Wing rides the body bob (twice per cycle)', 'wings'],
+    ['wingLag', 'Wing lag', 0, 0.5, 0.01, 'Wing moves a little after the body', 'wings'],
+    ['wingFlex', 'Finger flex (°)', 0, 20, 0.1, 'Fingers open / close a little with each step (the webbing stretches with them)', 'wings'],
+    ['wingRipple', 'Finger ripple', 0, 0.25, 0.005, 'Each finger moves this much later than the one before', 'wings'],
+    ['wingIdle', 'Idle wing (°)', 0, 15, 0.1, 'Slow wing breathing in the idle', 'wings']],
+  'Wing webbing': [
+    ['webSag', 'Edge sag', -0.3, 0.6, 0.01, 'Trailing edge between finger tips curves in toward the wrist (- = bulges out)', 'wings'],
+    ['webLobes', 'Scallops', 1, 6, 1, 'Bumps along each trailing edge', 'wings'],
+    ['webLobeDepth', 'Scallop depth (px)', -30, 30, 0.5, '+ = bumps bulge out, - = cusps', 'wings'],
+    ['webShade', 'Shading', 0, 1, 0.01, 'Lighter near the wrist, darker at the edge', 'wings'],
+    ['webEdge', 'Edge line (px)', 0, 8, 0.5, 'Dark line along the trailing edge', 'wings'],
+    ['wingFarDark', 'Far wing', 0, 1, 0.01, 'Far wing: 0 = none, higher = darker copy behind the body', 'wings'],
+    ['wingFarDx', 'Far wing x (px)', -80, 80, 1, '', 'wings'],
+    ['wingFarDy', 'Far wing y (px)', -80, 80, 1, '', 'wings']],
   'Tail': [
     ['tailTaper', 'Bone shrink', 0.6, 0.98, 0.01, 'Each tail bone is this x the one before (fewer, chunkier bones when high; it re-lays the tail to reach the drawn tip)', 'chain'],
     ['tailWave', 'Wave lag', 0, 0.3, 0.005, 'How far behind each bone moves compared with the one before: the whip', 'chain'],
@@ -225,7 +252,8 @@ function slider(b, obj, baseObj, k, label, mn, mx, st, tip, onChange) {
   inp.oninput = () => { obj[k] = +inp.value; v.textContent = fmt(obj[k], st); if (onChange) onChange(); save(); };
   inp.ondblclick = () => { if (baseObj[k] === undefined) return; obj[k] = baseObj[k]; inp.value = obj[k]; v.textContent = fmt(obj[k], st); if (onChange) onChange(); save(); };
   b.append(r); return r; }
-const has = need => !need || (need === 'chain' ? R.tailChain.length > 2 : need === 'farCopy' ? !!(R.SK.far && R.SK.far.from) : need === 'copies' ? R.SK.bones.some(b => b.copyOf) : need === 'frontDigits' ? R.legs.some(L => L.group === 'front' && !L.foot && L.digits.length) : true);
+const has = need => !need || (need === 'blade' ? R.legs.some(L => L.blade) : need === 'spine' ? R.SK.bones.some(b => b.role === 'chest' || b.role === 'rump') : need === 'head' ? R.roles.head.length > 0 :
+  need === 'frontFoot' ? R.legs.some(L => L.group === 'front' && L.foot) : need === 'wings' ? !!(R.wings && R.wings.length) : need === 'chain' ? R.tailChain.length > 2 : need === 'farCopy' ? !!(R.SK.far && R.SK.far.from) : need === 'copies' ? R.SK.bones.some(b => b.copyOf) : need === 'frontDigits' ? R.legs.some(L => L.group === 'front' && !L.foot && L.digits.length) : true);
 function rederive() { PR.derive(R); }   // structural sliders (tail, far limbs, spread) re-lay the skeleton; cheap enough for every change
 function farKeySet() { const s = new Set(), defs = Object.fromEntries(R.SK.bones.map(b => [b.id, b]));
   for (const L of R.SK.legs) if (L.far) for (const id of [...L.ik, ...(L.foot ? [L.foot] : []), ...(L.digits || [])]) { const b = defs[id]; if (b && !b.copyOf) { s.add(b.joint); if (b.end) s.add(b.end); } }
@@ -310,7 +338,7 @@ $('reset').onclick = e => { e.target.blur(); const c = R.cfg;
 for (const s of [0.25, 0.5, 1, 1.5, 2]) { const o = document.createElement('option'); o.value = s; o.textContent = s + '×'; if (s === 1) o.selected = true; $('speed').append(o); }
 $('speed').onchange = e => { speedMul = +e.target.value; e.target.blur(); };
 const setPlay = p => { playing = p; $('play').textContent = p ? '⏸' : '▶'; };
-const saveUi = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(Object.assign({}, show, { piv: false, mode, critter: CRITTER }))); } catch (_) {} };
+const saveUi = () => { try { const old = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); localStorage.setItem(UI_KEY, JSON.stringify(Object.assign(old, show, { piv: false, mode, critter: CRITTER, ['c_' + CRITTER]: { stop: show.stop, glitch: show.glitch } }))); } catch (_) {} };
 function setMode(m) { mode = m; $('mode').value = m; phase = 0; GLS = PR.newGlitch(); saveUi(); }
 $('mode').onchange = e => { setMode(e.target.value); e.target.blur(); };
 $('play').onclick = e => { setPlay(!playing); e.target.blur(); };
@@ -330,11 +358,14 @@ $('critter').onchange = e => { try { const u = JSON.parse(localStorage.getItem(U
 
 /* ---------- boot ---------- */
 (async function boot() {
-  try { const ui = JSON.parse(localStorage.getItem(UI_KEY) || 'null'); if (ui) { if (ui.mode) mode = ui.mode; for (const k in show) if (k in ui) show[k] = ui[k]; show.piv = false; } } catch (e) {}
+  let ui = null; try { ui = JSON.parse(localStorage.getItem(UI_KEY) || 'null'); if (ui) { if (ui.mode) mode = ui.mode; for (const k in show) if (k in ui) show[k] = ui[k]; show.piv = false; } } catch (e) {}
   for (const [id, k] of Object.entries(toggles)) $(id).classList.toggle('on', !!show[k]); $('mode').value = mode;
   resize();
   try { R = await PR.load(CFG_URL, { storeKey: STORE_KEY, fallback: CFG_FALLBACK }); }
   catch (e) { $('hud').textContent = 'Could not load the ' + CRITTER + ' rig: ' + e.message + ' (open the tool in the Wizard or over http)'; return; }
+  const own = ui && ui['c_' + CRITTER];   // stop-mo / glitch are per critter: the rig JSON's ui block is the first-time default (the Manticore walks smooth)
+  if (own) { show.stop = !!own.stop; show.glitch = !!own.glitch; } else if (R.cfg.ui) { if ('stop' in R.cfg.ui) show.stop = !!R.cfg.ui.stop; if ('glitch' in R.cfg.ui) show.glitch = !!R.cfg.ui.glitch; }
+  for (const [id, k] of Object.entries(toggles)) $(id).classList.toggle('on', !!show[k]);
   FARKEYS = farKeySet(); ROLEKEYS = new Set([R.root && R.SK.bones.find(b => b.id === R.root.id).joint, ...R.SK.bones.filter(b => b.role).map(b => b.joint)]);
   document.title = 'Puppet Rig: ' + CRITTER;
   measureBox(); buildDock(); ready = true; requestAnimationFrame(tick);
