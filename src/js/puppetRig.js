@@ -85,7 +85,8 @@
     tailTaper: 0.85, tailWave: 0.08, tailWaveAmp: 0.7, // tail chain: each bone x taper; wave = lag per bone; amp = sway per bone after the first (x tailSway)
     farDx: -14, farDy: -6, farDark: 0.45, spread: 1,   // copied far limbs: shift + darkness; spread x the fingers' / toes' angles
     // v3: only used by rigs that have the matching bits (front feet, blades, chest / rump roles, wings)
-    fFootLean: 0.3, fFootFold: 60, fToeCurl: 30,       // front leg with a wrist + paw: paw flips back in the swing
+    fFootLean: 0.3, fFootFold: 60, fToeCurl: 30,
+    fLegDx: 0, fLegDy: 0, bLegDx: 0, bLegDy: 0,          // slide a whole leg (on top of the JSON leg "shift")       // front leg with a wrist + paw: paw flips back in the swing
     bladeSwing: 0, bladeLift: 0, bladePeak: 0.6,       // shoulder blade: swings with the leg, rises while it holds weight
     chestRock: 0, rumpRock: 0, headSteady: 0,          // spine rock with the front / back legs; head keeps level (0..1)
     wingOpen: 0, wingSpread: 0, wingSway: 0, wingLag: 0.12, wingFlex: 0, wingRipple: 0.06, wingIdle: 0,
@@ -287,7 +288,12 @@
     });
     // legs
     const legs = [];
-    for (const Ld of SK.legs) legs.push(makeLeg(R, Ld, byId, defs));
+    // leg shift: slide a whole drawn leg (art + joints + plant spot) without redrawing it. JSON leg "shift": [dx, dy] + the fLegDx / bLegDx sliders
+    const legOff = Ld => { const front = Ld.group === 'front', s0 = Ld.shift || [0, 0]; return [s0[0] + (front ? G.fLegDx : G.bLegDx), s0[1] + (front ? G.fLegDy : G.bLegDy)]; };
+    for (const Ld of SK.legs) { const off = legOff(Ld); if (!off[0] && !off[1]) continue; const T = mT(off[0], off[1]);
+      for (const id of [...(Ld.blade ? [Ld.blade] : []), ...Ld.ik, ...(Ld.foot ? [Ld.foot] : []), ...(Ld.digits || [])]) { const b = byId[id]; if (!b || b._shifted) continue;
+        b.J = add2(b.J, off); b.R0 = mm(T, b.R0); b._shifted = true; } }
+    for (const Ld of SK.legs) legs.push(makeLeg(R, Ld, byId, legOff(Ld)));
     // auto far limbs: copies of near limbs, shifted + darker, drawn behind everything
     if (SK.far && SK.far.from) {
       const off = [G.farDx, G.farDy], T = mT(off[0], off[1]), mapId = id => 'f' + id.slice(1);
@@ -354,12 +360,12 @@
     out.push({ id: d.id + 'Tip', part: c.tip, parent: prev, J: pos, R0: place(pos, wrapPI(dirPrev - tipAxis), tipJ), z: z + k * 0.01, role: d.role || 'tail', chainK: k, isTip: true, dark: 0 });
     return out;
   }
-  function makeLeg(R, Ld, byId) {
-    const P = R.PIV, b1 = byId[Ld.ik[0]], b2 = byId[Ld.ik[1]], digits = (Ld.digits || []).filter(id => byId[id]), foot = Ld.foot && byId[Ld.foot] ? Ld.foot : null;
+  function makeLeg(R, Ld, byId, off = [0, 0]) {
+    const P = R.PIV, Pe = k => P[k] ? add2(P[k], off) : P[k], b1 = byId[Ld.ik[0]], b2 = byId[Ld.ik[1]], digits = (Ld.digits || []).filter(id => byId[id]), foot = Ld.foot && byId[Ld.foot] ? Ld.foot : null;
     const S0 = b1.J, K0 = b2.J; let E0, P0, L;
-    if (foot) { const A0 = byId[foot].J; P0 = digits.length ? byId[digits[0]].J : P[boneDefs(R)[foot].end]; E0 = A0;
+    if (foot) { const A0 = byId[foot].J; P0 = digits.length ? byId[digits[0]].J : Pe(boneDefs(R)[foot].end); E0 = A0;
       L = { up: len(sub(K0, S0)), lo: len(sub(A0, K0)), ft: len(sub(P0, A0)), aFoot: ang(A0, P0), bend: Math.sign(cross(sub(A0, S0), sub(K0, S0))) || 1 }; }
-    else { E0 = digits.length ? byId[digits[0]].J : P[b2.endKey]; P0 = E0;
+    else { E0 = digits.length ? byId[digits[0]].J : Pe(b2.endKey); P0 = E0;
       L = { up: len(sub(K0, S0)), lo: len(sub(E0, K0)), bend: Math.sign(cross(sub(E0, S0), sub(K0, S0))) || 1 }; }
     return { id: Ld.id, label: Ld.label || Ld.id, group: Ld.group || 'back', far: !!Ld.far, ik: Ld.ik.slice(), foot, digits, blade: Ld.blade && byId[Ld.blade] ? Ld.blade : null, L, P0, E0 };
   }

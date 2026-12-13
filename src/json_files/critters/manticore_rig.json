@@ -39,7 +39,7 @@
       {"id": "nbToes", "part": "bToes", "parent": "nbMeta", "joint": "nbBall", "label": "Back: toe joint"}
     ],
     "legs": [
-      {"id": "nb", "label": "near back", "group": "back", "ik": ["nbFem", "nbTib"], "foot": "nbMeta", "digits": ["nbToes"]},
+      {"id": "nb", "label": "near back", "group": "back", "ik": ["nbFem", "nbTib"], "foot": "nbMeta", "digits": ["nbToes"], "shift": [-30, 0]},
       {"id": "nf", "label": "near front", "group": "front", "ik": ["nfHum", "nfRad"], "foot": "nfMeta", "digits": ["nfToes"], "blade": "nfScap"}
     ],
     "far": {"from": ["nb", "nf"]},
@@ -48,7 +48,7 @@
        "panels": [{"from": "nwF1", "to": "nwF2"}, {"from": "nwF2", "to": "nwArm"}]}
     ]
   },
-  "layers": ["rump", "midBack", "chest", "nwArm", "nwF2", "nwF1", "neck", "head", "nbToes", "nbTib", "nbMeta", "nbFem", "nfMeta", "nfToes", "nfRad", "nfHum", "nfScap"],
+  "layers": ["rump", "midBack", "chest", "nbToes", "nbTib", "nbMeta", "nbFem", "nwArm", "nwF2", "nwF1", "neck", "head", "nfMeta", "nfToes", "nfRad", "nfHum", "nfScap"],
   "pivots": {
     "body": [626, 737.5],
     "spineFront": [676, 744],
