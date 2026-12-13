@@ -80,7 +80,7 @@
     "fFootLean": 0.3, "fFootFold": 70, "fToeCurl": 25,
     "idleSec": 3.4, "breathe": 3, "idleNeck": 3, "idleHead": 2, "idleTail": 0,
     "farDx": -10, "farDy": -5, "farDark": 0.45,
-    "bladeSwing": 10, "bladeLift": 8, "bladePeak": 0.6, "chestRock": 3, "rumpRock": 2.5, "headSteady": 0.7,
+    "bladeSwing": 10, "bladeLift": 8, "bladePeak": 0.6, "chestRock": 3, "rumpRock": 2.5, "headSteady": 0.7, "neckCarry": 55, "headCarry": -40,
     "wingOpen": 0, "wingSpread": 0, "wingSway": 3, "wingLag": 0.15, "wingFlex": 4, "wingRipple": 0.07, "wingIdle": 3,
     "wingFarDark": 0.55, "wingFarDx": 30, "wingFarDy": -28,
     "webAlpha": 0, "webSag": 0.1, "webLobes": 2, "webLobeDepth": 12, "webShade": 0.35, "webEdge": 2.5

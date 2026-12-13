@@ -90,7 +90,7 @@
     // v3: only used by rigs that have the matching bits (front feet, blades, chest / rump roles, wings)
     fFootLean: 0.3, fFootFold: 60, fToeCurl: 30,
     fLegDx: 0, fLegDy: 0, bLegDx: 0, bLegDy: 0,          // slide a whole leg (on top of the JSON leg "shift")       // front leg with a wrist + paw: paw flips back in the swing
-    bladeSwing: 0, bladeLift: 0, bladePeak: 0.6,       // shoulder blade: swings with the leg, rises while it holds weight
+    bladeSwing: 0, bladeLift: 0, bladePeak: 0.6, neckCarry: 0, headCarry: 0,       // shoulder blade: swings with the leg, rises while it holds weight
     chestRock: 0, rumpRock: 0, headSteady: 0,          // spine rock with the front / back legs; head keeps level (0..1)
     wingOpen: 0, wingSpread: 0, wingSway: 0, wingLag: 0.12, wingFlex: 0, wingRipple: 0.06, wingIdle: 0,
     wingFarDark: 0, wingFarDx: 0, wingFarDy: 0,        // far wing: 0 = none
@@ -422,10 +422,10 @@
     if (gl) { bodyDy += gl.bodyY || 0; bodyRot += (gl.bodyRot || 0) * D2R; neckRot += (gl.neck || 0) * D2R; headRot += (gl.head || 0) * D2R; gTail = (gl.tail || 0) * D2R; jx = gl.jx || 0; }
     headRot += (opts.headExtra || 0) * D2R;
     if (!R.roles.neck.length) headRot += neckRot;   // no neck bone: the head gets the neck sway too
-    const steady = G.headSteady || 0;
+    const steady = G.headSteady || 0, carry = mode === 'rest' ? 0 : 1, carryN = carry * G.neckCarry * D2R, carryH = carry * G.headCarry * D2R;   // carry: how the neck / head are held (not in the rest pose)
     const local = (b, pw) => {
-      if (b.role === 'neck') return neckRot;
-      if (b.role === 'head') return steady ? headRot - steady * Math.atan2(pw[1], pw[0]) : headRot;   // steady: cancel the parents' tilt
+      if (b.role === 'neck') return neckRot + carryN;
+      if (b.role === 'head') return (steady ? headRot - steady * Math.atan2(pw[1], pw[0]) : headRot) + carryH;   // steady: cancel the parents' tilt
       if (b.role === 'chest') return chestRot;
       if (b.role === 'rump') return rumpRot;
       if (b.role === 'wingArm') return wArm;
