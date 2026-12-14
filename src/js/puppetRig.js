@@ -36,7 +36,7 @@
        points that each ride their own bone, so it stretches between bones (belly, lat, neck muscles). Its id can go in "layers".
      FLEX: rider { flex: boneId, flexAmt } = squash and stretch: the more the joint between its bone and `flex` bends,
        the shorter and fatter the muscle gets (along / across its own long axis, about its middle): muscleSquash / muscleBulge.
-     GROUPS: bone / cord / soft { group: 'muscle' } fades with muscleAlpha, everything else with boneAlpha (both 1 = as before).
+     GROUPS: bone / cord / soft { group: 'muscle' } fades with muscleAlpha, { group: 'skin' } with skinAlpha, everything else with boneAlpha (both 1 = as before).
      DESPECK: cfg.despeck = drop stray islands smaller than this many px from each part (eraser crumbs that would orbit).
 
    ANGLES: radians in code, degrees in the JSON / sliders. Canvas convention: + = clockwise on screen.
@@ -101,7 +101,7 @@
     chestRock: 0, rumpRock: 0, headSteady: 0,          // spine rock with the front / back legs; head keeps level (0..1)
     wingOpen: 0, wingSpread: 0, wingSway: 0, wingLag: 0.12, wingFlex: 0, wingRipple: 0.06, wingIdle: 0,
     wingFarDark: 0, wingFarDx: 0, wingFarDy: 0,        // far wing: 0 = none
-    webAlpha: 1, boneAlpha: 1, muscleAlpha: 1, muscleSquash: 0, muscleBulge: 1, webSag: 0.1, webLobes: 2, webLobeDepth: 6, webShade: 0.35, webEdge: 2.5, webInset: 0,
+    webAlpha: 1, boneAlpha: 1, muscleAlpha: 1, muscleSquash: 0, muscleBulge: 1, skinAlpha: 1, webSag: 0.1, webLobes: 2, webLobeDepth: 6, webShade: 0.35, webEdge: 2.5, webInset: 0,
   };
   const GLITCH_DEFAULTS = {
     amount: 1, fps: 10, every: [1.4, 3.8],
@@ -537,7 +537,7 @@
   }
   const isFar = (R, b) => b.far || (R.legOf[b.id] && R.legOf[b.id].far);
   /* draw the whole puppet onto ctx (in art space). opts: { far: false hides far limbs, highlight: bone id, tint: '#hex' + tintAmt } */
-  const grpAlpha = (R, b) => { const a = b.grp === 'muscle' ? R.G.muscleAlpha : R.G.boneAlpha; return a == null ? 1 : a; };
+  const grpAlpha = (R, b) => { const a = b.grp === 'muscle' ? R.G.muscleAlpha : b.grp === 'skin' ? R.G.skinAlpha : R.G.boneAlpha; return a == null ? 1 : a; };
   function draw(ctx, R, o, opts = {}) {
     for (const b of R.drawList || R.drawOrder) {
       if (b.web) { if (!(opts.far === false && b.web.far) && opts.web !== false) drawWeb(ctx, R, b.web, o); continue; }

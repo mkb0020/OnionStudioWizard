@@ -130,7 +130,8 @@ const SLIDERS = {
   'Layers': [
     ['boneAlpha', 'Bones', 0, 1, 0.01, 'Skeleton (bones + code-drawn spine / neck): 0 = hidden', 'muscles'],
     ['muscleAlpha', 'Muscles', 0, 1, 0.01, 'Muscle layer (drawn muscles + code-drawn body muscles): 0 = hidden, lower = see the bones through them', 'muscles'],
-    ['muscleSquash', 'Muscle squash', 0, 1.5, 0.01, 'Drawn muscles get shorter as the joint they cross bends (the thigh as the knee bends...). 0 = off', 'muscles'],
+    ['skinAlpha', 'Skin', 0, 1, 0.01, 'Skin / fur layer (drawn pieces + code-drawn torso): 0 = hidden, lower = see the muscles through it', 'skin'],
+    ['muscleSquash', 'Muscle squash', 0, 1.5, 0.01, 'Drawn muscles (and the skin over them) get shorter as the joint they cross bends (the thigh as the knee bends...). 0 = off', 'muscles'],
     ['muscleBulge', 'Muscle bulge', 0, 2, 0.01, 'How much fatter they get while squashed (1 = about as much as they shorten)', 'muscles']],
   'Wing webbing': [
     ['webAlpha', 'Webbing', 0, 1, 0.01, 'Webbing between the wing bones: 0 = hidden (see the bones), 1 = solid', 'wings'],
@@ -264,7 +265,7 @@ function slider(b, obj, baseObj, k, label, mn, mx, st, tip, onChange) {
   inp.oninput = () => { obj[k] = +inp.value; v.textContent = fmt(obj[k], st); if (onChange) onChange(); save(); };
   inp.ondblclick = () => { if (baseObj[k] === undefined) return; obj[k] = baseObj[k]; inp.value = obj[k]; v.textContent = fmt(obj[k], st); if (onChange) onChange(); save(); };
   b.append(r); return r; }
-const has = need => !need || (need === 'muscles' ? R.bones.some(b => b.grp === 'muscle') || !!(R.softs && R.softs.length) : need === 'blade' ? R.legs.some(L => L.blade) : need === 'spine' ? R.SK.bones.some(b => b.role === 'chest' || b.role === 'rump') : need === 'head' ? R.roles.head.length > 0 :
+const has = need => !need || (need === 'skin' ? R.bones.some(b => b.grp === 'skin') || !!(R.softs && R.softs.some(f => f.grp === 'skin')) : need === 'muscles' ? R.bones.some(b => b.grp === 'muscle') || !!(R.softs && R.softs.length) : need === 'blade' ? R.legs.some(L => L.blade) : need === 'spine' ? R.SK.bones.some(b => b.role === 'chest' || b.role === 'rump') : need === 'head' ? R.roles.head.length > 0 :
   need === 'frontFoot' ? R.legs.some(L => L.group === 'front' && L.foot) : need === 'wings' ? !!(R.wings && R.wings.length) : need === 'chain' ? R.tailChain.length > 2 : need === 'farCopy' ? !!(R.SK.far && R.SK.far.from) : need === 'copies' ? R.SK.bones.some(b => b.copyOf) : need === 'frontDigits' ? R.legs.some(L => L.group === 'front' && !L.foot && L.digits.length) : true);
 function rederive() { PR.derive(R); }   // structural sliders (tail, far limbs, spread) re-lay the skeleton; cheap enough for every change
 function farKeySet() { const s = new Set(), defs = Object.fromEntries(R.SK.bones.map(b => [b.id, b]));

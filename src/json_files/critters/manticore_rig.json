@@ -1,9 +1,10 @@
 {
   "meta": {
     "tool": "Puppet Rig",
-    "about": "MANTICORE, skeleton stage (js/puppetRig.js v3): bobcat-based skeleton to get the walk right before drawing details over it. Sheet = 4 x 4 grid of 1000 px cells, parts drawn IN PLACE on manticore_skeleton.png (ghost), facing right; joints = the pink dots on that drawing. Near legs only: the far legs are darker copies (skeleton.far). The SPINE and NECK are drawn in code (skeleton.cords) so they bend; the spine / neck / tail lines on manticore_skeleton.png are only a guide. Tail: later. The front leg hangs off the SHOULDER BLADE (cell 4, drawn blue so it stands out): it swings with the leg and rides up over the spine while the leg holds weight (the lion shoulder roll). Wing webbing is drawn in code but switched off for now (gait webAlpha 0 = Webbing slider in the tool). Older flesh puppet: manticore_puppet.png (not used). MUSCLES: second sheet manticore_muscles_puppet.png (4 x 2, in place over manticore_muscles.png): each drawn muscle is a rider bone (no turn of its own) on the bone it sits on; the far legs' muscles are auto copies. Big body muscles that stretch between bones are drawn in code (skeleton.softs: belly, obliques, lat, back strip, neck). Bones / Muscles sliders fade each layer. Drawn muscles squash (shorter + fatter along their own long axis) as the joint they cross bends: bone 'flex' = the next bone down, Muscle squash / Muscle bulge sliders, per-muscle flexAmt.",
+    "about": "MANTICORE, skeleton stage (js/puppetRig.js v3): bobcat-based skeleton to get the walk right before drawing details over it. Sheet = 4 x 4 grid of 1000 px cells, parts drawn IN PLACE on manticore_skeleton.png (ghost), facing right; joints = the pink dots on that drawing. Near legs only: the far legs are darker copies (skeleton.far). The SPINE and NECK are drawn in code (skeleton.cords) so they bend; the spine / neck / tail lines on manticore_skeleton.png are only a guide. Tail: later. The front leg hangs off the SHOULDER BLADE (cell 4, drawn blue so it stands out): it swings with the leg and rides up over the spine while the leg holds weight (the lion shoulder roll). Wing webbing is drawn in code but switched off for now (gait webAlpha 0 = Webbing slider in the tool). Older flesh puppet: manticore_puppet.png (not used). MUSCLES: second sheet manticore_muscles_puppet.png (4 x 2, in place over manticore_muscles.png): each drawn muscle is a rider bone (no turn of its own) on the bone it sits on; the far legs' muscles are auto copies. Big body muscles that stretch between bones are drawn in code (skeleton.softs: belly, obliques, lat, back strip, neck). Bones / Muscles sliders fade each layer. Drawn muscles squash (shorter + fatter along their own long axis) as the joint they cross bends: bone 'flex' = the next bone down, Muscle squash / Muscle bulge sliders, per-muscle flexAmt. SKIN: third sheet manticore_skin_puppet.png, pieces ride + squash like the muscles; torso / neck skin is code-drawn (skTorso). Skin slider in Layers.",
     "frameOrder": "0 skull, 1 (empty), 2 ribcage, 3 pelvis, 4 shoulder blade, 5 femur, 6 tibia, 7 metatarsus, 8 back toes, 9 humerus, 10 radius / ulna, 11 metacarpus, 12 front toes, 13 wing forearm, 14 wing 2nd finger, 15 wing 1st finger",
-    "muscleOrder": "0 shoulder (on the shoulder blade), 1 triceps (humerus), 2 forearm (radius), 3 glutes (pelvis), 4 thigh (femur), 5 calf (tibia), 6 lower hind leg (metatarsus)"
+    "muscleOrder": "0 shoulder (on the shoulder blade), 1 triceps (humerus), 2 forearm (radius), 3 glutes (pelvis), 4 thigh (femur), 5 calf (tibia), 6 lower hind leg (metatarsus)",
+    "skinOrder": "manticore_skin_puppet.png (5 x 2, in place over manticore_skin.png): 0 head (skull), 1 shoulder (shoulder blade), 2 upper arm (humerus), 3 forearm (radius), 4 front paw (metacarpus), 5 rump (pelvis), 6 thigh (femur), 7 calf (tibia), 8 hock (metatarsus), 9 back paw (back toes). Torso + neck skin = code-drawn soft 'skTorso' (stretches, no seams)."
   },
   "name": "manticore",
   "sheet": "assets/images/critters/manticore_skeleton_puppet.png",
@@ -234,6 +235,98 @@
         "group": "muscle",
         "flex": "nbToes",
         "flexAmt": 1
+      },
+      {
+        "id": "skHead",
+        "part": "sHead",
+        "parent": "head",
+        "joint": "headJoint",
+        "rider": true,
+        "group": "skin"
+      },
+      {
+        "id": "nsShoulder",
+        "part": "sShoulder",
+        "parent": "nfScap",
+        "joint": "nfScapTop",
+        "rider": true,
+        "group": "skin",
+        "flex": "nfHum",
+        "flexAmt": 1
+      },
+      {
+        "id": "nsUpperArm",
+        "part": "sUpperArm",
+        "parent": "nfHum",
+        "joint": "nfShoulder",
+        "rider": true,
+        "group": "skin",
+        "flex": "nfRad",
+        "flexAmt": 1
+      },
+      {
+        "id": "nsForearm",
+        "part": "sForearm",
+        "parent": "nfRad",
+        "joint": "nfElbow",
+        "rider": true,
+        "group": "skin",
+        "flex": "nfMeta",
+        "flexAmt": 1
+      },
+      {
+        "id": "nsFrontPaw",
+        "part": "sFrontPaw",
+        "parent": "nfToes",
+        "joint": "nfKnuckle",
+        "rider": true,
+        "group": "skin"
+      },
+      {
+        "id": "skRump",
+        "part": "sRump",
+        "parent": "rump",
+        "joint": "spineBack",
+        "rider": true,
+        "group": "skin",
+        "flex": "nbFem",
+        "flexAmt": 1
+      },
+      {
+        "id": "nsThigh",
+        "part": "sThigh",
+        "parent": "nbFem",
+        "joint": "nbHip",
+        "rider": true,
+        "group": "skin",
+        "flex": "nbTib",
+        "flexAmt": 1
+      },
+      {
+        "id": "nsCalf",
+        "part": "sCalf",
+        "parent": "nbTib",
+        "joint": "nbKnee",
+        "rider": true,
+        "group": "skin",
+        "flex": "nbMeta",
+        "flexAmt": 1
+      },
+      {
+        "id": "nsHock",
+        "part": "sHock",
+        "parent": "nbMeta",
+        "joint": "nbHock",
+        "rider": true,
+        "group": "skin"
+      },
+      {
+        "id": "nsBackPaw",
+        "part": "sBackPaw",
+        "parent": "nbToes",
+        "joint": "nbBall",
+        "rider": true,
+        "group": "skin"
       }
     ],
     "cords": [
@@ -394,6 +487,30 @@
           ["chest", 780, 738],
           ["chest", 758, 720]
         ]
+      },
+      {
+        "id": "skTorso",
+        "color": "#171053",
+        "alpha": 1,
+        "group": "skin",
+        "pts": [
+          ["rump", 470, 662],
+          ["rump", 520, 676],
+          ["body", 570, 684],
+          ["chest", 640, 684],
+          ["chest", 700, 674],
+          ["neck", 790, 684],
+          ["head", 840, 680],
+          ["head", 848, 726],
+          ["neck", 800, 742],
+          ["chest", 790, 772],
+          ["chest", 762, 815],
+          ["chest", 700, 832],
+          ["body", 620, 834],
+          ["body", 570, 810],
+          ["rump", 525, 780],
+          ["rump", 482, 742]
+        ]
       }
     ]
   },
@@ -424,6 +541,17 @@
     "nmShoulder",
     "nmTriceps",
     "nmForearm",
+    "skTorso",
+    "skRump",
+    "nsThigh",
+    "nsCalf",
+    "nsHock",
+    "nsBackPaw",
+    "skHead",
+    "nsShoulder",
+    "nsUpperArm",
+    "nsForearm",
+    "nsFrontPaw",
     "nwArm",
     "nwF2",
     "nwF1"
@@ -510,7 +638,8 @@
     "boneAlpha": 1,
     "muscleAlpha": 0.85,
     "muscleSquash": 0.4,
-    "muscleBulge": 1
+    "muscleBulge": 1,
+    "skinAlpha": 1
   },
   "glitch": {
     "amount": 0,
@@ -539,6 +668,22 @@
         "mThigh": 4,
         "mCalf": 5,
         "mHock": 6
+      }
+    },
+    {
+      "sheet": "assets/images/critters/manticore_skin_puppet.png",
+      "cols": 5,
+      "parts": {
+        "sHead": 0,
+        "sShoulder": 1,
+        "sUpperArm": 2,
+        "sForearm": 3,
+        "sFrontPaw": 4,
+        "sRump": 5,
+        "sThigh": 6,
+        "sCalf": 7,
+        "sHock": 8,
+        "sBackPaw": 9
       }
     }
   ]
