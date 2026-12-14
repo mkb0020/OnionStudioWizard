@@ -129,7 +129,9 @@ const SLIDERS = {
     ['wingIdle', 'Idle wing (°)', 0, 15, 0.1, 'Slow wing breathing in the idle', 'wings']],
   'Layers': [
     ['boneAlpha', 'Bones', 0, 1, 0.01, 'Skeleton (bones + code-drawn spine / neck): 0 = hidden', 'muscles'],
-    ['muscleAlpha', 'Muscles', 0, 1, 0.01, 'Muscle layer (drawn muscles + code-drawn body muscles): 0 = hidden, lower = see the bones through them', 'muscles']],
+    ['muscleAlpha', 'Muscles', 0, 1, 0.01, 'Muscle layer (drawn muscles + code-drawn body muscles): 0 = hidden, lower = see the bones through them', 'muscles'],
+    ['muscleSquash', 'Muscle squash', 0, 1.5, 0.01, 'Drawn muscles get shorter as the joint they cross bends (the thigh as the knee bends...). 0 = off', 'muscles'],
+    ['muscleBulge', 'Muscle bulge', 0, 2, 0.01, 'How much fatter they get while squashed (1 = about as much as they shorten)', 'muscles']],
   'Wing webbing': [
     ['webAlpha', 'Webbing', 0, 1, 0.01, 'Webbing between the wing bones: 0 = hidden (see the bones), 1 = solid', 'wings'],
     ['webSag', 'Edge sag', -0.3, 0.6, 0.01, 'Trailing edge between finger tips curves in toward the wrist (- = bulges out)', 'wings'],

@@ -34,6 +34,8 @@
      RIDERS: bone { rider: true } = rides its parent with no turn of its own (a muscle on a bone); riders on a leg get far copies.
      SOFTS: skeleton.softs [{ id, color, alpha, group, pts: [[bone, x, y], ...] }] = a soft closed shape DRAWN IN CODE through
        points that each ride their own bone, so it stretches between bones (belly, lat, neck muscles). Its id can go in "layers".
+     FLEX: rider { flex: boneId, flexAmt } = squash and stretch: the more the joint between its bone and `flex` bends,
+       the shorter and fatter the muscle gets (along / across its own long axis, about its middle): muscleSquash / muscleBulge.
      GROUPS: bone / cord / soft { group: 'muscle' } fades with muscleAlpha, everything else with boneAlpha (both 1 = as before).
      DESPECK: cfg.despeck = drop stray islands smaller than this many px from each part (eraser crumbs that would orbit).
 
@@ -99,7 +101,7 @@
     chestRock: 0, rumpRock: 0, headSteady: 0,          // spine rock with the front / back legs; head keeps level (0..1)
     wingOpen: 0, wingSpread: 0, wingSway: 0, wingLag: 0.12, wingFlex: 0, wingRipple: 0.06, wingIdle: 0,
     wingFarDark: 0, wingFarDx: 0, wingFarDy: 0,        // far wing: 0 = none
-    webAlpha: 1, boneAlpha: 1, muscleAlpha: 1, webSag: 0.1, webLobes: 2, webLobeDepth: 6, webShade: 0.35, webEdge: 2.5, webInset: 0,
+    webAlpha: 1, boneAlpha: 1, muscleAlpha: 1, muscleSquash: 0, muscleBulge: 1, webSag: 0.1, webLobes: 2, webLobeDepth: 6, webShade: 0.35, webEdge: 2.5, webInset: 0,
   };
   const GLITCH_DEFAULTS = {
     amount: 1, fps: 10, every: [1.4, 3.8],
@@ -170,7 +172,7 @@
     R.sheetInfo = { w: im.naturalWidth, h: im.naturalHeight, cols, rows, cell };
     R.F = Math.round(cell);
     if (R.PIV && R.pivFrame && R.pivFrame !== R.F) { const k = R.F / R.pivFrame; for (const key in R.PIV) R.PIV[key] = mul(R.PIV[key], k); if (R.groundY != null) R.groundY *= k; }
-    R.pivFrame = R.F; R._px = null; R._wl = null;
+    R.pivFrame = R.F; R._px = null; R._wl = null; R._ax = null;
     cutParts(R, im, cols, cell);
     for (const sh of c.sheets || []) {   // extra sheets (muscles...): cut at their own cell size into the same 1-cell art space
       try { const im2 = await loadImg(base + sh.sheet + '?v=' + Date.now()), c2 = sh.cols || cols; cutParts(R, im2, c2, im2.naturalWidth / c2, sh.parts || {}, true); }
@@ -198,6 +200,19 @@
       const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext('2d').drawImage(c, -x0, -y0);
       R.PARTS[name] = { c: o, x: x0, y: y0 };
     }
+  }
+  /* a part's middle + long axis (art px), from its pixels: muscles squash along this */
+  function partAxis(R, name) {
+    R._ax = R._ax || {}; if (name in R._ax) return R._ax[name];
+    const P = partPixels(R, name); if (P.length < 10) return (R._ax[name] = null);
+    let cx = 0, cy = 0; for (const p of P) { cx += p[0]; cy += p[1]; } cx /= P.length; cy /= P.length;
+    let xx = 0, xy = 0, yy = 0; for (const p of P) { const dx = p[0] - cx, dy = p[1] - cy; xx += dx * dx; xy += dx * dy; yy += dy * dy; }
+    const a = 0.5 * Math.atan2(2 * xy, xx - yy); return (R._ax[name] = { c: [cx, cy], u: [Math.cos(a), Math.sin(a)] });
+  }
+  /* scale by `along` on axis u and `across` on its normal, keeping point c still (canvas matrix) */
+  function squashAbout(c, u, along, across) {
+    const v = [-u[1], u[0]], a = along * u[0] * u[0] + across * v[0] * v[0], b = along * u[0] * u[1] + across * v[0] * v[1], d = along * u[1] * u[1] + across * v[1] * v[1];
+    return [a, b, b, d, c[0] - (a * c[0] + b * c[1]), c[1] - (b * c[0] + d * c[1])];
   }
   /* clear every island of pixels (alpha > 8, 8-connected) smaller than minArea: stray eraser crumbs would orbit the joint */
   function despeck(x, F, minArea) {
@@ -296,7 +311,7 @@
         add({ id: d.id, part: s.part, parent: d.parent || s.parent, J: s.J, R0: mm(placeS(s.J, rr, sc, s.J), s.R0), z: (d.z != null ? s.z + d.z : s.z + 0.001), role: s.role, copyOf: s.id, dark: 0 }); return; }
       if (d.chain) { chainBones(R, d, zOf(d.id, i)).forEach(add); return; }
       const nb = add({ id: d.id, part: d.part, parent: d.parent || null, J: P[d.joint], R0: M_I, z: zOf(d.id, i), role: d.role || null, dark: 0, endKey: d.end || null });
-      if (d.k != null) nb.wk = d.k; if (d.rider) nb.rider = true; if (d.group) nb.grp = d.group;
+      if (d.k != null) nb.wk = d.k; if (d.rider) nb.rider = true; if (d.group) nb.grp = d.group; if (d.flex) { nb.flex = d.flex; nb.flexAmt = d.flexAmt ?? 1; }
     });
     // legs
     const legs = [];
@@ -312,7 +327,7 @@
       for (const nid of SK.far.from) { const Ln = legs.find(l => l.id === nid); if (!Ln) continue;
         const ids = [...(Ln.blade ? [Ln.blade] : []), ...Ln.ik, ...(Ln.foot ? [Ln.foot] : []), ...Ln.digits], inLeg = new Set(ids);
         for (let grew = true; grew;) { grew = false; for (const b of bones) if (b.rider && !b.far && !inLeg.has(b.id) && inLeg.has(b.parent)) { ids.push(b.id); inLeg.add(b.id); grew = true; } }   // muscles riding this leg
-        for (const id of ids) { const b = byId[id]; const fb = add({ id: mapId(id), part: b.part, parent: inLeg.has(b.parent) ? mapId(b.parent) : b.parent, J: add2(b.J, off), R0: mm(T, b.R0), z: b.z - 100000, role: null, dark: G.farDark, far: true, copyOf: b.copyOf ? mapId(b.copyOf) : null }); if (b.grp) fb.grp = b.grp; }
+        for (const id of ids) { const b = byId[id]; const fb = add({ id: mapId(id), part: b.part, parent: inLeg.has(b.parent) ? mapId(b.parent) : b.parent, J: add2(b.J, off), R0: mm(T, b.R0), z: b.z - 100000, role: null, dark: G.farDark, far: true, copyOf: b.copyOf ? mapId(b.copyOf) : null }); if (b.grp) fb.grp = b.grp; if (b.flex) { fb.flex = inLeg.has(b.flex) ? mapId(b.flex) : b.flex; fb.flexAmt = b.flexAmt; } }
         const Lf = { id: mapId(Ln.id), label: (Ln.label || Ln.id).replace(/^near/, 'far'), group: Ln.group, far: true, ik: Ln.ik.map(mapId), foot: Ln.foot ? mapId(Ln.foot) : null, digits: Ln.digits.map(mapId),
           blade: Ln.blade ? mapId(Ln.blade) : null, L: Ln.L, P0: add2(Ln.P0, off), E0: add2(Ln.E0, off), auto: true };
         legs.push(Lf);
@@ -470,6 +485,10 @@
       }
       for (const b of R.bones) fk(b);   // anything hanging off a leg bone
       for (const b of R.bones) { const w = W[b.id]; if (w) o.xf[b.id] = { W: w, M: mm(w, b.R0) }; }
+      if (G.muscleSquash > 0) for (const b of R.bones) { if (!b.flex || !o.xf[b.id] || !W[b.flex] || !W[b.parent]) continue;   // muscle squash: joint bend -> shorter + fatter
+        const th = Math.abs(wrapPI(Math.atan2(W[b.flex][1], W[b.flex][0]) - Math.atan2(W[b.parent][1], W[b.parent][0])));
+        const sq = clamp(G.muscleSquash * b.flexAmt * th * 0.5, 0, 0.4); if (sq < 1e-4) continue; const ax = partAxis(R, b.part); if (!ax) continue;
+        o.xf[b.id].M = mm(o.xf[b.id].M, squashAbout(ax.c, ax.u, 1 - sq, 1 + sq * G.muscleBulge)); }
       o.dots.push(mApply(W[root.id], root.J)); for (const b of R.bones) if (b.role && !b.chainK && W[b.id]) o.dots.push(mApply(W[b.id], b.J));
       return o;
     };
