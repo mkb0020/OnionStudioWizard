@@ -36,6 +36,7 @@
        points that each ride their own bone, so it stretches between bones (belly, lat, neck muscles). Its id can go in "layers".
      FLEX: rider { flex: boneId, flexAmt } = squash and stretch: the more the joint between its bone and `flex` bends,
        the shorter and fatter the muscle gets (along / across its own long axis, about its middle): muscleSquash / muscleBulge.
+       soft { far: true } also gets a darker copy riding the far legs.
      GROUPS: bone / cord / soft { group: 'muscle' } fades with muscleAlpha, { group: 'skin' } with skinAlpha, everything else with boneAlpha (both 1 = as before).
      DESPECK: cfg.despeck = drop stray islands smaller than this many px from each part (eraser crumbs that would orbit).
 
@@ -357,6 +358,9 @@
     const nb1 = nb0 + cords.length, softs = (SK.softs || []).map((sd, i) => ({ soft: true, id: sd.id, color: sd.color || '#a55aff', alpha: sd.alpha ?? 1, grp: sd.group || 'muscle',
       pts: (sd.pts || []).filter(q => byId[q[0]]).map(q => ({ bone: q[0], p: [q[1], q[2]] })), z: zOf(sd.id, nb1 + i) })).filter(sf => sf.pts.length >= 3);
     for (const c of cords) { const d = (SK.cords || []).find(q => q.id === c.id); if (d && d.group) c.grp = d.group; }
+    for (const [i, sd] of (SK.softs || []).entries()) { if (!sd.far) continue;   // far copy: points ride the far legs' copies, darker, behind the body
+      const sf = softs.find(q => q.id === sd.id); if (!sf) continue; const mapF = id => { const f = 'f' + id.slice(1); return byId[f] && byId[f].far ? f : id; };
+      softs.push(Object.assign({}, sf, { id: sf.id + '_far', far: true, color: mixHex(sf.color, '#170032', G.farDark), pts: sf.pts.map(q => ({ bone: mapF(q.bone), p: q.p })), z: sf.z - 100000 })); }
     R.softs = softs;
     R.drawList = (wings.length || cords.length || softs.length) ? [...R.drawOrder, ...wings.map(w => ({ web: w, z: w.z })), ...cords, ...softs].sort((a, b) => a.z - b.z) : R.drawOrder;
     R.root = bones.find(b => !b.parent) || bones[0];
