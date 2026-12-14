@@ -127,6 +127,9 @@ const SLIDERS = {
     ['wingFlex', 'Finger flex (°)', 0, 20, 0.1, 'Fingers open / close a little with each step (the webbing stretches with them)', 'wings'],
     ['wingRipple', 'Finger ripple', 0, 0.25, 0.005, 'Each finger moves this much later than the one before', 'wings'],
     ['wingIdle', 'Idle wing (°)', 0, 15, 0.1, 'Slow wing breathing in the idle', 'wings']],
+  'Layers': [
+    ['boneAlpha', 'Bones', 0, 1, 0.01, 'Skeleton (bones + code-drawn spine / neck): 0 = hidden', 'muscles'],
+    ['muscleAlpha', 'Muscles', 0, 1, 0.01, 'Muscle layer (drawn muscles + code-drawn body muscles): 0 = hidden, lower = see the bones through them', 'muscles']],
   'Wing webbing': [
     ['webAlpha', 'Webbing', 0, 1, 0.01, 'Webbing between the wing bones: 0 = hidden (see the bones), 1 = solid', 'wings'],
     ['webSag', 'Edge sag', -0.3, 0.6, 0.01, 'Trailing edge between finger tips curves in toward the wrist (- = bulges out)', 'wings'],
@@ -259,7 +262,7 @@ function slider(b, obj, baseObj, k, label, mn, mx, st, tip, onChange) {
   inp.oninput = () => { obj[k] = +inp.value; v.textContent = fmt(obj[k], st); if (onChange) onChange(); save(); };
   inp.ondblclick = () => { if (baseObj[k] === undefined) return; obj[k] = baseObj[k]; inp.value = obj[k]; v.textContent = fmt(obj[k], st); if (onChange) onChange(); save(); };
   b.append(r); return r; }
-const has = need => !need || (need === 'blade' ? R.legs.some(L => L.blade) : need === 'spine' ? R.SK.bones.some(b => b.role === 'chest' || b.role === 'rump') : need === 'head' ? R.roles.head.length > 0 :
+const has = need => !need || (need === 'muscles' ? R.bones.some(b => b.grp === 'muscle') || !!(R.softs && R.softs.length) : need === 'blade' ? R.legs.some(L => L.blade) : need === 'spine' ? R.SK.bones.some(b => b.role === 'chest' || b.role === 'rump') : need === 'head' ? R.roles.head.length > 0 :
   need === 'frontFoot' ? R.legs.some(L => L.group === 'front' && L.foot) : need === 'wings' ? !!(R.wings && R.wings.length) : need === 'chain' ? R.tailChain.length > 2 : need === 'farCopy' ? !!(R.SK.far && R.SK.far.from) : need === 'copies' ? R.SK.bones.some(b => b.copyOf) : need === 'frontDigits' ? R.legs.some(L => L.group === 'front' && !L.foot && L.digits.length) : true);
 function rederive() { PR.derive(R); }   // structural sliders (tail, far limbs, spread) re-lay the skeleton; cheap enough for every change
 function farKeySet() { const s = new Set(), defs = Object.fromEntries(R.SK.bones.map(b => [b.id, b]));

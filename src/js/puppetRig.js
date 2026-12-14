@@ -30,6 +30,11 @@
      CORDS: skeleton.cords [{ id, from, a, to, b, w0, w1, color, alpha, beads }] = a bendy stroke DRAWN IN CODE from pivot a
        (riding bone `from`) to pivot b (riding bone `to`); each end leaves along its bone's turn, so the spine / neck curve smoothly
        when the bones rock instead of looking like stiff sticks. beads = knobs along it (vertebrae). Its id can go in "layers".
+     SHEETS: cfg.sheets [{ sheet, cols, parts }] = extra art sheets (same cell size / in-place drawing as the main one), e.g. muscles.
+     RIDERS: bone { rider: true } = rides its parent with no turn of its own (a muscle on a bone); riders on a leg get far copies.
+     SOFTS: skeleton.softs [{ id, color, alpha, group, pts: [[bone, x, y], ...] }] = a soft closed shape DRAWN IN CODE through
+       points that each ride their own bone, so it stretches between bones (belly, lat, neck muscles). Its id can go in "layers".
+     GROUPS: bone / cord / soft { group: 'muscle' } fades with muscleAlpha, everything else with boneAlpha (both 1 = as before).
      DESPECK: cfg.despeck = drop stray islands smaller than this many px from each part (eraser crumbs that would orbit).
 
    ANGLES: radians in code, degrees in the JSON / sliders. Canvas convention: + = clockwise on screen.
@@ -94,7 +99,7 @@
     chestRock: 0, rumpRock: 0, headSteady: 0,          // spine rock with the front / back legs; head keeps level (0..1)
     wingOpen: 0, wingSpread: 0, wingSway: 0, wingLag: 0.12, wingFlex: 0, wingRipple: 0.06, wingIdle: 0,
     wingFarDark: 0, wingFarDx: 0, wingFarDy: 0,        // far wing: 0 = none
-    webAlpha: 1, webSag: 0.1, webLobes: 2, webLobeDepth: 6, webShade: 0.35, webEdge: 2.5, webInset: 0,
+    webAlpha: 1, boneAlpha: 1, muscleAlpha: 1, webSag: 0.1, webLobes: 2, webLobeDepth: 6, webShade: 0.35, webEdge: 2.5, webInset: 0,
   };
   const GLITCH_DEFAULTS = {
     amount: 1, fps: 10, every: [1.4, 3.8],
@@ -167,6 +172,10 @@
     if (R.PIV && R.pivFrame && R.pivFrame !== R.F) { const k = R.F / R.pivFrame; for (const key in R.PIV) R.PIV[key] = mul(R.PIV[key], k); if (R.groundY != null) R.groundY *= k; }
     R.pivFrame = R.F; R._px = null; R._wl = null;
     cutParts(R, im, cols, cell);
+    for (const sh of c.sheets || []) {   // extra sheets (muscles...): cut at their own cell size into the same 1-cell art space
+      try { const im2 = await loadImg(base + sh.sheet + '?v=' + Date.now()), c2 = sh.cols || cols; cutParts(R, im2, c2, im2.naturalWidth / c2, sh.parts || {}, true); }
+      catch (e) { console.warn('puppetRig: could not load sheet', sh.sheet); }
+    }
     if (c.ghost) try { const g = await loadImg(base + c.ghost + '?v=' + Date.now()); const v = document.createElement('canvas'); v.width = v.height = R.F; v.getContext('2d').drawImage(g, 0, 0, R.F, R.F); R.ghost = v; } catch (e) { R.ghost = null; }
     if (R.groundY == null) R.groundY = autoGround(R);
     if (!R.PIV) { R.PIV = guessPivots(R); R.pivotsSet = false; }
@@ -175,9 +184,9 @@
     if (R.cfg.anchorX == null) R.anchorX = restAnchorX(R);
     return R;
   }
-  function cutParts(R, im, cols, cell) {
-    R.PARTS = {}; R.tint = {}; const F = R.F;
-    for (const [name, idx] of Object.entries(R.cfg.parts)) {
+  function cutParts(R, im, cols, cell, parts = R.cfg.parts, keep = false) {
+    if (!keep) { R.PARTS = {}; R.tint = {}; } const F = R.F;
+    for (const [name, idx] of Object.entries(parts)) {
       const c = document.createElement('canvas'); c.width = c.height = F; const x = c.getContext('2d', { willReadFrequently: true });
       x.imageSmoothingQuality = 'high';
       x.drawImage(im, (idx % cols) * cell, Math.floor(idx / cols) * cell, cell, cell, 0, 0, F, F);
@@ -287,7 +296,7 @@
         add({ id: d.id, part: s.part, parent: d.parent || s.parent, J: s.J, R0: mm(placeS(s.J, rr, sc, s.J), s.R0), z: (d.z != null ? s.z + d.z : s.z + 0.001), role: s.role, copyOf: s.id, dark: 0 }); return; }
       if (d.chain) { chainBones(R, d, zOf(d.id, i)).forEach(add); return; }
       const nb = add({ id: d.id, part: d.part, parent: d.parent || null, J: P[d.joint], R0: M_I, z: zOf(d.id, i), role: d.role || null, dark: 0, endKey: d.end || null });
-      if (d.k != null) nb.wk = d.k;
+      if (d.k != null) nb.wk = d.k; if (d.rider) nb.rider = true; if (d.group) nb.grp = d.group;
     });
     // legs
     const legs = [];
@@ -302,7 +311,8 @@
       const off = [G.farDx, G.farDy], T = mT(off[0], off[1]), mapId = id => 'f' + id.slice(1);
       for (const nid of SK.far.from) { const Ln = legs.find(l => l.id === nid); if (!Ln) continue;
         const ids = [...(Ln.blade ? [Ln.blade] : []), ...Ln.ik, ...(Ln.foot ? [Ln.foot] : []), ...Ln.digits], inLeg = new Set(ids);
-        for (const id of ids) { const b = byId[id]; add({ id: mapId(id), part: b.part, parent: inLeg.has(b.parent) ? mapId(b.parent) : b.parent, J: add2(b.J, off), R0: mm(T, b.R0), z: b.z - 100000, role: null, dark: G.farDark, far: true, copyOf: b.copyOf ? mapId(b.copyOf) : null }); }
+        for (let grew = true; grew;) { grew = false; for (const b of bones) if (b.rider && !b.far && !inLeg.has(b.id) && inLeg.has(b.parent)) { ids.push(b.id); inLeg.add(b.id); grew = true; } }   // muscles riding this leg
+        for (const id of ids) { const b = byId[id]; const fb = add({ id: mapId(id), part: b.part, parent: inLeg.has(b.parent) ? mapId(b.parent) : b.parent, J: add2(b.J, off), R0: mm(T, b.R0), z: b.z - 100000, role: null, dark: G.farDark, far: true, copyOf: b.copyOf ? mapId(b.copyOf) : null }); if (b.grp) fb.grp = b.grp; }
         const Lf = { id: mapId(Ln.id), label: (Ln.label || Ln.id).replace(/^near/, 'far'), group: Ln.group, far: true, ik: Ln.ik.map(mapId), foot: Ln.foot ? mapId(Ln.foot) : null, digits: Ln.digits.map(mapId),
           blade: Ln.blade ? mapId(Ln.blade) : null, L: Ln.L, P0: add2(Ln.P0, off), E0: add2(Ln.E0, off), auto: true };
         legs.push(Lf);
@@ -329,7 +339,11 @@
     const nb0 = SK.bones.length, cords = (SK.cords || []).filter(c => byId[c.from] && byId[c.to] && P[c.a] && P[c.b])
       .map((c, i) => ({ cord: true, id: c.id, from: c.from, to: c.to, A: P[c.a], B: P[c.b], w0: c.w0 ?? 16, w1: c.w1 ?? c.w0 ?? 16, color: c.color || '#00ddf5', alpha: c.alpha ?? 1, beads: c.beads || 0, z: zOf(c.id, nb0 + i) }));
     R.cords = cords;
-    R.drawList = (wings.length || cords.length) ? [...R.drawOrder, ...wings.map(w => ({ web: w, z: w.z })), ...cords].sort((a, b) => a.z - b.z) : R.drawOrder;
+    const nb1 = nb0 + cords.length, softs = (SK.softs || []).map((sd, i) => ({ soft: true, id: sd.id, color: sd.color || '#a55aff', alpha: sd.alpha ?? 1, grp: sd.group || 'muscle',
+      pts: (sd.pts || []).filter(q => byId[q[0]]).map(q => ({ bone: q[0], p: [q[1], q[2]] })), z: zOf(sd.id, nb1 + i) })).filter(sf => sf.pts.length >= 3);
+    for (const c of cords) { const d = (SK.cords || []).find(q => q.id === c.id); if (d && d.group) c.grp = d.group; }
+    R.softs = softs;
+    R.drawList = (wings.length || cords.length || softs.length) ? [...R.drawOrder, ...wings.map(w => ({ web: w, z: w.z })), ...cords, ...softs].sort((a, b) => a.z - b.z) : R.drawOrder;
     R.root = bones.find(b => !b.parent) || bones[0];
     R.roles = { neck: bones.filter(b => b.role === 'neck'), head: bones.filter(b => b.role === 'head'), tail: bones.filter(b => b.role === 'tail' && !b.isTip || b.role === 'tail') };
     R.tailChain = bones.filter(b => b.role === 'tail');
@@ -504,15 +518,27 @@
   }
   const isFar = (R, b) => b.far || (R.legOf[b.id] && R.legOf[b.id].far);
   /* draw the whole puppet onto ctx (in art space). opts: { far: false hides far limbs, highlight: bone id, tint: '#hex' + tintAmt } */
+  const grpAlpha = (R, b) => { const a = b.grp === 'muscle' ? R.G.muscleAlpha : R.G.boneAlpha; return a == null ? 1 : a; };
   function draw(ctx, R, o, opts = {}) {
     for (const b of R.drawList || R.drawOrder) {
       if (b.web) { if (!(opts.far === false && b.web.far) && opts.web !== false) drawWeb(ctx, R, b.web, o); continue; }
-      if (b.cord) { drawCord(ctx, R, b, o, opts); continue; }
-      if (opts.far === false && isFar(R, b)) continue;
-      const x = o.xf[b.id]; if (!x) continue;
-      const p = opts.highlight && opts.highlight !== b.id ? tinted(R, b.part, '#170032', 0.55) : b.dark ? tinted(R, b.part, '#170032', b.dark) : R.PARTS[b.part]; if (!p) continue;
-      const M = x.M; ctx.save(); ctx.transform(M[0], M[1], M[2], M[3], M[4], M[5]); ctx.drawImage(p.c, p.x, p.y); ctx.restore();
+      const ga = grpAlpha(R, b); if (ga <= 0) continue;
+      if (ga !== 1) { ctx.save(); ctx.globalAlpha *= ga; }
+      if (b.cord) drawCord(ctx, R, b, o, opts);
+      else if (b.soft) drawSoft(ctx, R, b, o, opts);
+      else if (!(opts.far === false && isFar(R, b))) { const x = o.xf[b.id];
+        const p = !x ? null : opts.highlight && opts.highlight !== b.id ? tinted(R, b.part, '#170032', 0.55) : b.dark ? tinted(R, b.part, '#170032', b.dark) : R.PARTS[b.part];
+        if (p) { const M = x.M; ctx.save(); ctx.transform(M[0], M[1], M[2], M[3], M[4], M[5]); ctx.drawImage(p.c, p.x, p.y); ctx.restore(); } }
+      if (ga !== 1) ctx.restore();
     }
+  }
+  /* a soft (code-drawn muscle): smooth closed curve (Catmull-Rom) through points that each ride their own bone */
+  function drawSoft(ctx, R, sf, o, opts = {}) {
+    const P = []; for (const q of sf.pts) { const x = o.xf[q.bone]; if (!x) return; P.push(mApply(x.M, q.p)); }
+    const n = P.length; ctx.save(); ctx.globalAlpha *= sf.alpha * (opts.highlight ? 0.3 : 1); ctx.fillStyle = sf.color; ctx.beginPath(); ctx.moveTo(P[0][0], P[0][1]);
+    for (let i = 0; i < n; i++) { const p0 = P[(i - 1 + n) % n], p1 = P[i], p2 = P[(i + 1) % n], p3 = P[(i + 2) % n];
+      ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]); }
+    ctx.closePath(); ctx.fill(); ctx.restore();
   }
   /* ---------- wing webbing, drawn in code between the wing bones ---------- */
   const hexRgb = h => { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
@@ -570,7 +596,8 @@
   function drawRest(ctx, R, alpha = 0.85) {
     ctx.globalAlpha = alpha;
     const rx = { xf: Object.fromEntries(R.bones.map(b => [b.id, { M: b.R0 }])) };   // rest: every bone sits as drawn (cords need it)
-    for (const b of R.drawList || R.drawOrder) { if (b.web) continue; if (b.cord) { drawCord(ctx, R, b, rx); continue; }
+    for (const b of R.drawList || R.drawOrder) { if (b.web) continue; const ga = grpAlpha(R, b); if (ga <= 0) continue; ctx.globalAlpha = alpha * ga;
+      if (b.cord) { drawCord(ctx, R, b, rx); continue; } if (b.soft) { drawSoft(ctx, R, b, rx); continue; }
       const p = b.dark ? tinted(R, b.part, '#170032', b.dark) : R.PARTS[b.part]; if (!p) continue; const M = b.R0; ctx.save(); ctx.transform(M[0], M[1], M[2], M[3], M[4], M[5]); ctx.drawImage(p.c, p.x, p.y); ctx.restore(); }
     ctx.globalAlpha = 1;
   }
