@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../src/js/blockFill.js';
-const { fillRun, layBlocks, sheetRect, rng } = globalThis.BlockFill;
+const { fillRun, layBlocks, layRoom, sheetRect, rng } = globalThis.BlockFill;
 
 test('runs always add up exactly', () => {
   const r = rng(1);
@@ -28,5 +28,26 @@ test('sheet slots stay inside the 16 x 24 sheet', () => {
   for (const kind of ['floor', 'wall']) for (const w of [2, 3, 4]) for (let variant = 0; variant < 4; variant++) {
     const s = sheetRect({ kind, w, h: kind === 'floor' ? 3 : 2, variant });
     assert.ok(s.x + s.w <= 16 && s.y >= 0 && s.y + s.h <= 24);
+  }
+});
+
+const countCover = (C, R, m, list) => { const n = new Uint8Array(C * R * 4); for (const b of list) for (let y = Math.max(0, b.y); y < Math.min(R * 2, b.y + b.h); y++) for (let x = Math.max(0, b.x); x < Math.min(C * 2, b.x + b.w); x++) { assert.ok(m[y >> 1][x >> 1], 'piece over air'); n[y * C * 2 + x]++; } return n; };
+
+test('fancy room with a ledge and a doorway: every half tile covered exactly once', () => {
+  const C = 48, R = 27, m = Array.from({ length: R }, () => Array(C).fill(true)), air = (x, y, w, h) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) m[j][i] = false; };
+  air(5, 4, 38, 13); air(14, 17, 29, 5); air(43, 17, 5, 5);
+  for (let seed = 0; seed < 30; seed++) {
+    const list = layRoom(C, R, (x, y) => m[y][x], seed), n = countCover(C, R, m, list);
+    for (let y = 0; y < R * 2; y++) for (let x = 0; x < C * 2; x++) if (m[y >> 1][x >> 1]) assert.equal(n[y * C * 2 + x], 1, `${x},${y}`);
+    assert.ok(list.filter(b => b.sheet === 'dark').every(b => b.h === 2), 'fill rows are whole tiles');
+  }
+});
+
+test('fancy room: any scribble is fully covered and nothing lands on air', () => {
+  for (let seed = 0; seed < 150; seed++) {
+    const r = rng(seed), C = 36, R = 26, m = Array.from({ length: R }, () => Array(C).fill(true));
+    for (let k = 0; k < 4; k++) { const x = Math.floor(r() * 30), y = Math.floor(r() * 20), w = 1 + Math.floor(r() * 12), h = 1 + Math.floor(r() * 8); for (let j = y; j < Math.min(R, y + h); j++) for (let i = x; i < Math.min(C, x + w); i++) m[j][i] = false; }
+    const n = countCover(C, R, m, layRoom(C, R, (x, y) => m[y][x], seed));
+    for (let y = 0; y < R * 2; y++) for (let x = 0; x < C * 2; x++) if (m[y >> 1][x >> 1]) assert.ok(n[y * C * 2 + x] >= 1, `gap ${seed} ${x},${y}`);
   }
 });

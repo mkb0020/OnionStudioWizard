@@ -82,12 +82,16 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
     <div class="box">
       <h2>BLOCKS</h2>
       <button id="shuffle">SHUFFLE BLOCKS</button><button id="reload">RELOAD ART</button>
+      <label class="row"><input type="checkbox" id="fancy"> TRIM + DARK FILL</label>
+      <label class="row"><input type="checkbox" id="close"> CLOSE UP (FOLLOW NOVA, REAL GAME SIZE)</label>
       <label class="row"><input type="checkbox" id="grid"> SHOW THE COLLISION GRID</label>
     </div>
     <div class="box">
       <h2>TRY COLORS (PREVIEW ONLY)</h2>
       <div class="sl"><b>BLOCK BRIGHTNESS <i id="v_bb"></i></b><input type="range" id="bb" min="0.4" max="1.6" step="0.02"></div>
       <div class="sl"><b>BLOCK SATURATION <i id="v_bs"></i></b><input type="range" id="bs" min="0" max="1.6" step="0.02"></div>
+      <div class="sl"><b>TRIM BRIGHTNESS <i id="v_tb"></i></b><input type="range" id="tb" min="0.4" max="1.8" step="0.02"></div>
+      <div class="sl"><b>DARK FILL BRIGHTNESS <i id="v_fb"></i></b><input type="range" id="fb" min="0.2" max="1.8" step="0.02"></div>
       <div class="sl"><b>COLUMN BRIGHTNESS <i id="v_cb"></i></b><input type="range" id="cb" min="0.4" max="1.8" step="0.02"></div>
       <div class="sl"><b>COLUMN SATURATION <i id="v_cs"></i></b><input type="range" id="cs" min="0" max="1.6" step="0.02"></div>
       <div class="sl"><b>BACKGROUND HAZE <i id="v_hz"></i></b><input type="range" id="hz" min="0" max="0.8" step="0.02"></div>
@@ -102,8 +106,8 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
 'use strict';
 // ROOM LAB: A SMALL TEST ROOM FOR MK'S BLOCKS, COLUMNS AND BACKGROUND. THE GRID IS FOR COLLISION, js/blockFill.js LAYS THE BLOCK ART OVER IT.
 // WORLD UNITS = GAME PX AT 1920 x 1080, 40 PER TILE.
-const T = 40, COLS = 32, ROWS = 18, W = COLS * T, H = ROWS * T, KEY = 'roomLab_v1';
-const DIR = 'assets/images/map/roomTest/', SRC = { bg: DIR + 'bg.png', blocks: DIR + 'blocks.png', columns: DIR + 'columns.png', idle: 'assets/images/nova/sprites/idle.png', run: 'assets/images/nova/sprites/run.png', jump: 'assets/images/nova/sprites/jump.png' };
+const T = 40, COLS = 48, ROWS = 27, W = COLS * T, H = ROWS * T, KEY = 'roomLab_v2';
+const DIR = 'assets/images/map/roomTest/', SRC = { bg: DIR + 'bg.png', blocks: DIR + 'blocks.png', trim: DIR + 'fills_and_trim.png', columns: DIR + 'columns.png', idle: 'assets/images/nova/sprites/idle.png', run: 'assets/images/nova/sprites/run.png', jump: 'assets/images/nova/sprites/jump.png' };
 const COL_SCALE = 0.5;   // columns.png IS DRAWN AT 80 PX PER TILE. blocks.png WORKS AT ANY SIZE (IT IS ALWAYS 8 TILES WIDE)
 const MORTAR = '#1c1a4e', HAZE = '#8286e0';   // MORTAR SHOWS THROUGH THE ROUNDED BLOCK CORNERS
 // PIECES ON columns.png: [x, y, w, h]. hang = ANCHORED BY ITS TOP. tall = CAP + PLAIN SHAFT + BASE, STRETCHED FROM FLOOR TO CEILING BY REPEATING THE SHAFT
@@ -116,18 +120,18 @@ const PIECES = {
   rock: { name: 'Big rock', r: [800, 40, 160, 120] }, rubbleA: { name: 'Rubble A', r: [800, 240, 160, 80] }, rubbleB: { name: 'Rubble B', r: [800, 400, 160, 74] }, rubbleC: { name: 'Rubble C', r: [800, 565, 160, 75] },
   banner: { name: 'Banner', r: [1600, 0, 160, 160], hang: true },
 };
-const LOOK0 = { bb: 1, bs: 1, cb: 1, cs: 1, hz: 0, by: 0.5 };
+const LOOK0 = { bb: 1, bs: 1, tb: 1, fb: 1, cb: 1, cs: 1, hz: 0, by: 0.5 };
 
 function startRoom() {
   const m = Array.from({ length: ROWS }, () => Array(COLS).fill(0)), box = (x, y, w, h, v = 1) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) m[j][i] = v; };
-  box(0, 0, COLS, 2); box(0, 0, 3, ROWS); box(29, 0, 3, ROWS); box(0, 15, COLS, 3);   // CEILING, WALLS, FLOOR
-  box(3, 12, 6, 3);            // RAISED LEDGE
-  box(11, 9, 3, 1); box(15, 6, 9, 1);   // STEP, THEN A SLAB HELD UP BY TWO COLUMNS
-  box(29, 10, 3, 5, 0);        // DOORWAY
-  return { mask: m, seed: 3, look: { ...LOOK0 }, props: [['tall', 27, 15], ['lotus', 16.5, 15], ['lotus', 22.5, 15], ['ruin', 4.2, 12], ['rubbleA', 7.2, 12], ['banner', 19.5, 7], ['broken', 12.2, 15], ['rubbleB', 14, 15], ['rubbleC', 24.6, 15]] };
+  box(0, 0, COLS, 4); box(0, 0, 5, ROWS); box(43, 0, 5, ROWS); box(0, 22, COLS, 5);   // CEILING, WALLS, FLOOR (THICK ENOUGH FOR STONE + TRIM + FILL)
+  box(5, 17, 9, 5);            // RAISED LEDGE
+  box(18, 13, 11, 1); box(32, 10, 4, 1);   // A SLAB HELD UP BY TWO COLUMNS, THEN A FLOATING STEP
+  box(43, 17, 5, 5, 0);        // DOORWAY
+  return { mask: m, seed: 3, fancy: true, look: { ...LOOK0 }, props: [['tall', 39.5, 22], ['lotus', 19.5, 22], ['lotus', 27.5, 22], ['ruin', 6.5, 17], ['rubbleA', 11, 17], ['banner', 23.5, 14], ['broken', 15.7, 22], ['rubbleB', 17.3, 22], ['rubbleC', 33, 22]] };
 }
 function loadRoom() {
-  try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.mask.length === ROWS && r.mask[0].length === COLS) return { ...r, look: { ...LOOK0, ...r.look }, props: r.props.filter(p => PIECES[p[0]]) }; } catch (_) {}
+  try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.mask.length === ROWS && r.mask[0].length === COLS) return { fancy: true, ...r, look: { ...LOOK0, ...r.look }, props: r.props.filter(p => PIECES[p[0]]) }; } catch (_) {}
   return startRoom();
 }
 let R = loadRoom();
@@ -166,10 +170,15 @@ function bake() {
   }
   g.fillStyle = MORTAR;
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (R.mask[y][x]) g.fillRect(px(x * T), px(y * T), px(x * T + T) - px(x * T), px(y * T + T) - px(y * T));
-  const list = BlockFill.layBlocks(COLS, ROWS, (x, y) => !!R.mask[y][x], R.seed); nBlocks = list.length;
-  if (IMG.blocks) {
-    const u = IMG.blocks.width / 16, half = T / 2; g.filter = `brightness(${L.bb}) saturate(${L.bs})`;
-    for (const b of list) { const q = BlockFill.sheetRect(b); put(IMG.blocks, [q.x * u, q.y * u, q.w * u, q.h * u], b.x * half, b.y * half, b.w * half, b.h * half); }
+  const on = (x, y) => !!R.mask[y][x], half = T / 2, fancy = R.fancy && IMG.trim;
+  const list = fancy ? BlockFill.layRoom(COLS, ROWS, on, R.seed) : BlockFill.layBlocks(COLS, ROWS, on, R.seed).map(b => { const q = BlockFill.sheetRect(b); return { ...b, sheet: 'light', src: [q.x, q.y, q.w, q.h] }; });
+  nBlocks = list.length;
+  for (const [sheet, im, f] of [['dark', IMG.trim, `brightness(${L.fb})`], ['light', IMG.blocks, `brightness(${L.bb}) saturate(${L.bs})`], ['trim', IMG.trim, `brightness(${L.tb})`]]) {
+    if (!im) continue; const u = im.width / 16; g.filter = f;
+    for (const b of list) if (b.sheet === sheet) {
+      const src = b.src.map(v => v * u); if (!b.flip) { put(im, src, b.x * half, b.y * half, b.w * half, b.h * half); continue; }
+      g.save(); g.translate(px(b.x * half) + px((b.x + b.w) * half), 0); g.scale(-1, 1); put(im, src, b.x * half, b.y * half, b.w * half, b.h * half); g.restore();
+    }
     g.filter = 'none';
   }
 }
@@ -185,7 +194,7 @@ function pieceParts([id, tx, ty]) {
 
 /* ---------- NOVA ---------- */
 // BOX SMALLER THAN THE ART. JUMP CLEARS ABOUT 4.5 TILES. THIS IS NOT PLAY'S FULL CONTROLLER, JUST ENOUGH TO WALK ABOUT FOR SCALE
-const N = { x: 25 * T, y: 15 * T, vx: 0, vy: 0, w: 40, h: 148, ground: true, face: -1, t: 0 }, GRAV = 2400, JUMP = 940, SPEED = 320, keys = {};
+const N = { x: 35.5 * T, y: 22 * T, vx: 0, vy: 0, w: 40, h: 148, ground: true, face: -1, t: 0 }, GRAV = 2400, JUMP = 940, SPEED = 320, keys = {};
 const hits = (x, y) => { for (let j = Math.floor((y - N.h) / T); j <= Math.floor((y - 0.01) / T); j++) for (let i = Math.floor((x - N.w / 2) / T); i <= Math.floor((x + N.w / 2 - 0.01) / T); i++) if (solid(i, j)) return true; return false; };
 function step(dt) {
   const d = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0); N.vx = d * SPEED; if (d) N.face = d; N.t += dt;
@@ -204,10 +213,12 @@ function drawNova() {
 /* ---------- DRAWING ---------- */
 function resize() {
   const d = Math.min(devicePixelRatio || 1, 2), b = stage.getBoundingClientRect(); cv.width = Math.max(1, Math.round(b.width * d)); cv.height = Math.max(1, Math.round((b.height - 28) * d)); cv.style.height = (b.height - 28) + 'px';
-  const s = Math.min(cv.width / W, cv.height / H); view = { s, d, ox: Math.round((cv.width - W * s) / 2), oy: Math.round((cv.height - H * s) / 2) }; dirty = true;
+  const s = $('close').checked ? d : Math.min(cv.width / W, cv.height / H); view = { s, d, ox: Math.round((cv.width - W * s) / 2), oy: Math.round((cv.height - H * s) / 2) }; dirty = true;
 }
 function draw() {
   if (dirty) bake();
+  const cam = (size, full, at) => full <= size ? Math.round((size - full) / 2) : Math.round(Math.max(size - full, Math.min(0, size / 2 - at)));   // KEEPS NOVA IN THE MIDDLE, STOPS AT THE ROOM'S EDGES
+  view.ox = cam(cv.width, baked.width, N.x * view.s); view.oy = cam(cv.height, baked.height, (N.y - 80) * view.s);
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(baked, view.ox, view.oy);
   ctx.save(); ctx.beginPath(); ctx.rect(view.ox, view.oy, baked.width, baked.height); ctx.clip(); ctx.translate(view.ox, view.oy); ctx.scale(view.s, view.s); ctx.imageSmoothingQuality = 'high'; drawNova();
   if ($('grid').checked) { ctx.strokeStyle = 'rgba(0,255,255,.5)'; ctx.fillStyle = 'rgba(0,255,255,.12)'; ctx.lineWidth = 1; for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (R.mask[y][x]) { ctx.fillRect(x * T, y * T, T, T); ctx.strokeRect(x * T + .5, y * T + .5, T - 1, T - 1); } }
@@ -250,7 +261,7 @@ cv.onpointerup = cv.onpointercancel = () => { if (painting) { painting = null; s
 cv.onpointerleave = () => { hover = null; };
 for (const t of ['Solid', 'Erase', 'Prop', 'Del']) $('t' + t).onclick = () => { tool = t; for (const u of ['Solid', 'Erase', 'Prop', 'Del']) $('t' + u).classList.toggle('on', u === t); };
 $('prop').innerHTML = Object.entries(PIECES).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join(''); $('prop').onchange = () => $('tProp').click();
-const showLook = () => { for (const k in LOOK0) { $(k).value = R.look[k]; $('v_' + k).textContent = (+R.look[k]).toFixed(2); } };
+const showLook = () => { $('fancy').checked = R.fancy; for (const k in LOOK0) { $(k).value = R.look[k]; $('v_' + k).textContent = (+R.look[k]).toFixed(2); } };
 for (const k in LOOK0) $(k).oninput = () => { R.look[k] = +$(k).value; showLook(); dirty = true; save(); };
 const changed = () => { dirty = true; showLook(); freeNova(); save(); };
 $('undo').onclick = () => { if (undoStack.length) { R = JSON.parse(undoStack.pop()); changed(); } };
@@ -258,6 +269,7 @@ $('reset').onclick = () => { snap(); R = startRoom(); changed(); };
 $('shuffle').onclick = () => { snap(); R.seed = (R.seed % 9999) + 1; changed(); };
 $('asDrawn').onclick = () => { snap(); R.look = { ...LOOK0 }; changed(); };
 $('reload').onclick = loadArt;
+$('fancy').onchange = () => { snap(); R.fancy = $('fancy').checked; changed(); }; $('close').onchange = resize;
 addEventListener('keydown', e => { if (/INPUT|SELECT/.test(e.target.tagName) && e.target.type !== 'checkbox') return; if (/^Arrow|^Space$/.test(e.code)) e.preventDefault(); if (!e.repeat && /^(Space|ArrowUp|KeyW)$/.test(e.code)) keys.jump = true; keys[e.code] = true; });
 addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 new ResizeObserver(resize).observe(stage); resize(); showLook(); freeNova();

@@ -64,5 +64,85 @@
     return { x: b.variant * 4, y: row * 4 + 4 - b.h, w: b.w, h: b.h };
   }
 
-  root.BlockFill = { fillRun, layBlocks, sheetRect, rng };
+  /* ---------- FANCY ROOMS: LIGHT STONE -> TRIM -> DARK FILL ---------- */
+  // WORKS ON A HALF-TILE GRID, OUTWARD FROM THE AIR: LIGHT STONE (1.5 TILES ON FLOORS + CEILINGS, 1 ON WALLS), A 1.5-TILE TRIM BAND, THEN DARK FILL.
+  // FLOOR + TRIM = CEILING + TRIM = 3 WHOLE TILES, SO THE FILL ROWS ALWAYS LINE UP. WALL + TRIM = 2.5, AND THE 1.5-LONG FILL BLOCKS SOAK UP THE HALF.
+  // STONE TOO THIN TO HOLD A TRIM BAND (SLABS, STEPS) IS ALL LIGHT STONE.
+  const SKIN = { floor: 3, ceil: 3, wall: 2 }, BAND = 3, PAD = 14;   // PAD: HALF TILES WORKED OUT PAST THE ROOM, SO BLOCKS AND TRIM RUN OFF THE SCREEN INSTEAD OF STOPPING AT IT
+
+  // ANY LENGTH IN HALF TILES. A LONE HALF (ONLY IN ODD LITTLE CORNERS) COMES BACK AS 1
+  const runHalves = (n, rand) => n === 1 ? [1] : fillRun(n / 2, rand);
+
+  // RETURNS [{sheet:'light'|'dark'|'trim', x, y, w, h, src:[x, y, w, h]}], ALL IN HALF TILES. src IS THE SPOT ON THAT SHEET (BOTH SHEETS ARE 16 x 24).
+  function layRoom(cols, rows, solid, seed, variants = 4) {
+    const W = cols * 2 + PAD * 2, H = rows * 2 + PAD * 2, clamp = (v, n) => v < 0 ? 0 : v >= n ? n - 1 : v;
+    const grid = f => { const a = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a[y * W + x] = f(x, y) ? 1 : 0; const g = (x, y) => a[clamp(y, H) * W + clamp(x, W)]; g.a = a; return g; };
+    const near = (g, l, r, u, d) => {   // IS ANY CELL SET WITHIN l LEFT / r RIGHT / u UP / d DOWN
+      const across = grid((x, y) => { for (let i = -l; i <= r; i++) if (g(x + i, y)) return true; return false; });
+      return grid((x, y) => { for (let j = -u; j <= d; j++) if (across(x, y + j)) return true; return false; });
+    };
+    const air = grid((x, y) => !solid(clamp((x - PAD) >> 1, cols), clamp((y - PAD) >> 1, rows)));
+    const skin = near(air, SKIN.wall, SKIN.wall, SKIN.floor, SKIN.ceil), outer = near(skin, BAND, BAND, BAND, BAND);
+    const core = grid((x, y) => !outer(x, y)), banded = near(core, BAND, BAND, BAND, BAND), light = grid((x, y) => !air(x, y) && !banded(x, y));
+    const out = [], add = (sheet, x, y, w, h, src) => { x -= PAD; y -= PAD; if (x + w > 0 && y + h > 0 && x < cols * 2 && y < rows * 2) out.push({ sheet, x, y, w, h, src }); };
+
+    // STONE: TAKE EACH ROW'S RUN, SEE HOW FAR DOWN IT KEEPS THE SAME SHAPE, SPLIT THAT INTO COURSES, FILL EACH COURSE
+    const stone = (g, sheet) => {
+      const used = new Uint8Array(W * H), joints = new Map(), open = (x, y) => x >= 0 && y >= 0 && x < W && y < H && g(x, y) && !used[y * W + x];
+      const isRun = (x0, x1, y) => { if (y >= H || open(x0 - 1, y) || open(x1, y)) return false; for (let x = x0; x < x1; x++) if (!open(x, y) || (y > 0 && air(x, y - 1))) return false; return true; };
+      for (let y = 0; y < H; y++) for (let x0 = 0; x0 < W; x0++) {
+        if (!open(x0, y)) continue;
+        let x1 = x0, n = 1, top = false; while (open(x1, y)) { if (y > 0 && air(x1, y - 1)) top = true; x1++; }
+        while (isRun(x0, x1, y + n)) n++;
+        for (let yy = y; n > 0;) {
+          const h = sheet === 'dark' || n < 3 ? Math.min(n, 2) : n === 4 ? 2 : (x1 - x0 > SKIN.wall || top || n % 2) ? 3 : 2;   // DARK COURSES ARE ALWAYS 1 TILE. LIGHT: 1.5 ON FLOORS + CEILINGS, SQUARES UP THE WALLS
+          const rand = rng(mix(seed + (sheet === 'dark' ? 101 : 0), x0, yy)), above = joints.get(yy) || new Set(); let best = null, bestHits = Infinity;
+          for (let k = 0; k < 16 && bestHits > 0; k++) { const run = runHalves(x1 - x0, rand); let x = x0, hits = 0; for (let i = 0; i < run.length - 1; i++) { x += run[i]; if (above.has(x)) hits++; } if (hits < bestHits) { best = run; bestHits = hits; } }
+          const mine = joints.get(yy + h) || new Set(); joints.set(yy + h, mine);
+          let x = x0, last = -1;
+          for (const w of best) {
+            let v = Math.floor(rand() * variants); if (v === last && variants > 1) v = (v + 1) % variants; last = v;
+            const q = sheetRect({ kind: h === 3 ? 'floor' : 'wall', w: Math.max(2, w), h: h === 3 ? 3 : 2, variant: v }); if (sheet === 'dark') q.y -= 12;   // THE FILL ROWS ARE AT THE TOP OF THEIR SHEET
+            add(sheet, x, yy, w, h, [q.x, q.y, w, h]); x += w; if (x < x1) mine.add(x);
+          }
+          for (let j = yy; j < yy + h; j++) used.fill(1, j * W + x0, j * W + x1);
+          yy += h; n -= h;
+        }
+      }
+    };
+    stone(light, 'light'); stone(core, 'dark');
+
+    // TRIM: A CORNER PIECE AT EVERY TURN OF THE FILL'S OUTLINE, STRAIGHT PIECES BETWEEN
+    const E = 0.05, inset = (x, y, w, h) => [x + E, y + E, w - E * 2, h - E * 2];   // SKIPS THE ROUNDED PIXEL AT EACH PIECE'S CORNERS, SO JOINS CLOSE UP
+    const straight = (x, y, len, across) => {
+      if (len <= 0) return; const rand = rng(mix(seed + 55, x, y)), n = Math.floor(len / BAND), gaps = len % BAND; let p = 0;
+      const put = (w, src) => { across ? add('trim', x + p, y, w, BAND, src) : add('trim', x, y + p, BAND, w, src); p += w; };
+      const gap = () => put(1, across ? [8.05, 13 + E, 0.65, 3 - E * 2] : [8 + E, 17.05, 3 - E * 2, 0.5]);   // PLAIN HALF TILE, STRETCHED FROM THE BLANK END OF THE THIRD STRAIGHT PIECE
+      if (gaps === 2) gap();
+      for (let i = 0, last = -1; i < n; i++) { if (gaps === 1 && i === n >> 1) gap(); let v = Math.floor(rand() * variants); if (v === last) v = (v + 1) % variants; last = v; put(BAND, inset(v * 4, across ? 13 : 17, 3, 3)); }
+      if (gaps === 2 || (gaps === 1 && n === 0)) gap();
+    };
+    // CORNERS BY WHICH TWO SIDES THE BAND LEAVES THROUGH. up+left ISN'T ON THE SHEET YET (SLOT 4 REPEATS SLOT 3), SO IT IS SLOT 1 MIRRORED
+    const turn = { 'up,right': [0, false], 'down,right': [1, false], 'down,left': [2, false], 'up,left': [0, true] };
+    const corner = (x, y, dir) => { const [v, flip] = turn[dir]; add('trim', x, y, BAND, BAND, inset(v * 4, 21, 3, 3)); const b = out[out.length - 1]; if (flip && b && b.sheet === 'trim' && b.x === x - PAD && b.y === y - PAD) b.flip = true; };
+    for (let y = 1; y < H; y++) for (let x = 1; x < W; x++) {
+      const nw = core(x - 1, y - 1), ne = core(x, y - 1), sw = core(x - 1, y), se = core(x, y), n = nw + ne + sw + se; if (n !== 1 && n !== 3) continue;
+      const is = n === 1 ? 1 : 0, at = nw === is ? 'nw' : ne === is ? 'ne' : sw === is ? 'sw' : 'se';   // THE ODD ONE OUT OF THE FOUR
+      if (n === 1) corner(at[1] === 'w' ? x : x - BAND, at[0] === 'n' ? y : y - BAND, (at[0] === 'n' ? 'up' : 'down') + ',' + (at[1] === 'w' ? 'left' : 'right'));
+      else corner(at[1] === 'w' ? x - BAND : x, at[0] === 'n' ? y - BAND : y, (at[0] === 'n' ? 'up' : 'down') + ',' + (at[1] === 'w' ? 'left' : 'right'));
+    }
+    const edges = (across) => {   // EVERY STRAIGHT STRETCH OF THE OUTLINE. AT AN INSIDE CORNER THE CORNER PIECE TAKES ITS FIRST 3
+      const A = across ? W : H, B = across ? H : W, c = across ? core : (a, b) => core(b, a);
+      for (let b = 1; b < B; b++) for (const side of [0, 1]) for (let a = 0; a < A; a++) {
+        const on = i => i >= 0 && i < A && !!c(i, b) === !!side && !!c(i, b - 1) === !side; if (!on(a)) continue;
+        let e = a; while (on(e)) e++;
+        const a0 = a > 0 && c(a - 1, b) && c(a - 1, b - 1) ? a + BAND : a, e0 = e < A && c(e, b) && c(e, b - 1) ? e - BAND : e, o = side ? b - BAND : b;
+        across ? straight(a0, o, e0 - a0, true) : straight(o, a0, e0 - a0, false); a = e;
+      }
+    };
+    edges(true); edges(false);
+    return out;
+  }
+
+  root.BlockFill = { fillRun, layBlocks, layRoom, sheetRect, rng };
 })(typeof window !== 'undefined' ? window : globalThis);

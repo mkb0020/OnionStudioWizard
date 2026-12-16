@@ -522,6 +522,13 @@
 - **Art:** `assets/images/map/roomTest/`. `blocks.png` is read as 8 x 12 tiles whatever its pixel size (320 x 480 now, 640 x 960 would be the sharper 80 px per tile version): 4 variants across; rows = floor long / medium / small, wall long / medium / small, each on the bottom of a 2-tile row. `columns.png` is drawn at 0.5. Piece rectangles are in `PIECES`.
 - **Color sliders** are preview only and never change the art. The room saves to localStorage (`roomLab_v1`).
 
+### Step 21 as built (Room Lab: trim + dark fill, Dec 16 2026)
+- **Look:** air -> light stone -> carved trim -> dark fill. `BlockFill.layRoom` in `src/js/blockFill.js`; the room is now 48 x 27 tiles (one full 1920 x 1080 screen).
+- **Sizes:** floor and ceiling stone 1.5 tiles, wall stone 1, trim 1.5 everywhere. Floor or ceiling + trim = 3 whole tiles, so fill rows line up; wall + trim = 2.5, taken up by the 1.5-long fill blocks. Ceilings reuse the floor blocks. One trim thickness is enough, no 1-tile version needed.
+- **Trim lengths:** straight pieces are 1.5 long. Leftover half tiles get a plain spacer stretched from the blank end of the third straight piece (a drawn half-tile spacer could replace it).
+- **Sheet:** `roomTest/fills_and_trim.png`, 320 x 480: dark fill long / medium / small, trim across, trim up-down, corners (bottom-left, top-left, top-right, and slot 4 repeats top-right). The bottom-right corner is slot 1 mirrored in code (`turn` table).
+- **Limits:** solid areas need about 4 tiles of thickness before trim + fill appear; thinner slabs are all light stone. Steps only 1 tile high make two trim corners overlap.
+
 ### Rig Lab: hood, scarf and part visibility (Nov 24 2026)
 - Hood and scarf are their own parts (`ART_NAMES`, frames 1 and 2). Draw order at the top: head, then scarf, then hood (the scarf goes under the hood). The hood rides the head exactly; the scarf rides a blend of chest and head set by **Body → Scarf follows head** (`scarfFollow`, 0 = chest, 1 = head, default .5, saved in `shared.body`). **Body → Scarf tilt °** (`scarfTilt`, default 0) adds a fixed rotation about the scarf pivot. The chest/head angle blend wraps the short way round (chRot can be about -295° = +65°).
 - New pivots `hoodPivot` (owned by the hood) and `scarfPivot` (owned by the scarf): the point on that art that lands on the head pivot / neck base. Equal to `headPivot` / `neck` = drawn in place; move them in Pivots → Edit pivots to slide the hood or scarf on their own. Added to `rig_config.json`.
