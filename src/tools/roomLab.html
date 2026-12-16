@@ -74,10 +74,11 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
   <aside>
     <div class="box">
       <h2>BUILD</h2>
-      <button id="tSolid" class="on">STONE</button><button id="tErase">ERASE</button><button id="tProp">PLACE</button><button id="tDel">REMOVE</button>
+      <button id="tSolid" class="on">STONE</button><button id="tErase">ERASE</button><button id="tPlat">PLATFORM</button><button id="tProp">PLACE</button><button id="tDel">REMOVE</button>
       <div class="sl"><b>PIECE FOR PLACE</b><select id="prop"></select></div>
+      <div class="sl"><b>PLATFORM KIND</b><select id="pkind"><option value="long">Long (drag out any width)</option><option value="wide">Fixed, 4 tiles wide (click)</option></select></div>
       <button id="undo">UNDO</button><button id="reset">RESET ROOM</button>
-      <p class="hint">STONE / ERASE paint tiles. PLACE drops the piece on the floor under the pen (the banner hangs where you click). REMOVE takes a piece away. The room is remembered on this computer.</p>
+      <p class="hint">STONE / ERASE paint tiles. PLATFORM: press and drag sideways, 2 tiles or wider. PLACE drops the piece on the floor under the pen (the banner hangs where you click). REMOVE takes a piece or platform away. The room is remembered on this computer.</p>
     </div>
     <div class="box">
       <h2>BLOCKS</h2>
@@ -92,6 +93,7 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
       <div class="sl"><b>BLOCK SATURATION <i id="v_bs"></i></b><input type="range" id="bs" min="0" max="1.6" step="0.02"></div>
       <div class="sl"><b>TRIM BRIGHTNESS <i id="v_tb"></i></b><input type="range" id="tb" min="0.4" max="1.8" step="0.02"></div>
       <div class="sl"><b>DARK FILL BRIGHTNESS <i id="v_fb"></i></b><input type="range" id="fb" min="0.2" max="1.8" step="0.02"></div>
+      <div class="sl"><b>PLATFORM BRIGHTNESS <i id="v_pb"></i></b><input type="range" id="pb" min="0.4" max="1.8" step="0.02"></div>
       <div class="sl"><b>COLUMN BRIGHTNESS <i id="v_cb"></i></b><input type="range" id="cb" min="0.4" max="1.8" step="0.02"></div>
       <div class="sl"><b>COLUMN SATURATION <i id="v_cs"></i></b><input type="range" id="cs" min="0" max="1.6" step="0.02"></div>
       <div class="sl"><b>BACKGROUND HAZE <i id="v_hz"></i></b><input type="range" id="hz" min="0" max="0.8" step="0.02"></div>
@@ -107,9 +109,9 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
 // ROOM LAB: A SMALL TEST ROOM FOR MK'S BLOCKS, COLUMNS AND BACKGROUND. THE GRID IS FOR COLLISION, js/blockFill.js LAYS THE BLOCK ART OVER IT.
 // WORLD UNITS = GAME PX AT 1920 x 1080, 40 PER TILE.
 const T = 40, COLS = 48, ROWS = 27, W = COLS * T, H = ROWS * T, KEY = 'roomLab_v2';
-const DIR = 'assets/images/map/roomTest/', SRC = { bg: DIR + 'bg.png', blocks: DIR + 'blocks.png', trim: DIR + 'fills_and_trim.png', columns: DIR + 'columns.png', idle: 'assets/images/nova/sprites/idle.png', run: 'assets/images/nova/sprites/run.png', jump: 'assets/images/nova/sprites/jump.png' };
+const DIR = 'assets/images/map/roomTest/', SRC = { bg: DIR + 'bg.png', blocks: DIR + 'blocks.png', trim: DIR + 'fills_and_trim.png', plats: DIR + 'platforms.png', columns: DIR + 'columns.png', idle: 'assets/images/nova/sprites/idle.png', run: 'assets/images/nova/sprites/run.png', jump: 'assets/images/nova/sprites/jump.png' };
 const COL_SCALE = 0.5;   // columns.png IS DRAWN AT 80 PX PER TILE. blocks.png WORKS AT ANY SIZE (IT IS ALWAYS 8 TILES WIDE)
-const MORTAR = '#1c1a4e', HAZE = '#8286e0';   // MORTAR SHOWS THROUGH THE ROUNDED BLOCK CORNERS
+const MORTAR = '#100c33', HAZE = '#8286e0';   // MORTAR SHOWS THROUGH THE ROUNDED BLOCK CORNERS
 // PIECES ON columns.png: [x, y, w, h]. hang = ANCHORED BY ITS TOP. tall = CAP + PLAIN SHAFT + BASE, STRETCHED FROM FLOOR TO CEILING BY REPEATING THE SHAFT
 const PIECES = {
   // (CAP AND BASE ARE TRIMMED 6 PX SO THE NEIGHBOURING SHEET ROWS DON'T BLEED IN)
@@ -120,24 +122,32 @@ const PIECES = {
   rock: { name: 'Big rock', r: [800, 40, 160, 120] }, rubbleA: { name: 'Rubble A', r: [800, 240, 160, 80] }, rubbleB: { name: 'Rubble B', r: [800, 400, 160, 74] }, rubbleC: { name: 'Rubble C', r: [800, 565, 160, 75] },
   banner: { name: 'Banner', r: [1600, 0, 160, 160], hang: true },
 };
-const LOOK0 = { bb: 1, bs: 1, tb: 1, fb: 1, cb: 1, cs: 1, hz: 0, by: 0.5 };
+const LOOK0 = { bb: 1, bs: 1, tb: 1, fb: 1, pb: 1, cb: 1, cs: 1, hz: 0, by: 0.5 };
+
+// PLATFORMS = [KIND, LEFT x, TOP y, WIDTH] IN TILES, 1 TILE THICK. 'wide' = THE FIXED 4-WIDE ONE, 'long' = ANY WIDTH FROM 2 UP
+const PLATS0 = [['wide', 30, 19, 4], ['long', 34, 15, 5], ['long', 8, 10, 8]];
 
 function startRoom() {
   const m = Array.from({ length: ROWS }, () => Array(COLS).fill(0)), box = (x, y, w, h, v = 1) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) m[j][i] = v; };
   box(0, 0, COLS, 4); box(0, 0, 5, ROWS); box(43, 0, 5, ROWS); box(0, 22, COLS, 5);   // CEILING, WALLS, FLOOR (THICK ENOUGH FOR STONE + TRIM + FILL)
   box(5, 17, 9, 5);            // RAISED LEDGE
-  box(18, 13, 11, 1); box(32, 10, 4, 1);   // A SLAB HELD UP BY TWO COLUMNS, THEN A FLOATING STEP
+  box(18, 13, 11, 1);   // A SLAB HELD UP BY TWO COLUMNS
   box(43, 17, 5, 5, 0);        // DOORWAY
-  return { mask: m, seed: 3, fancy: true, look: { ...LOOK0 }, props: [['tall', 39.5, 22], ['lotus', 19.5, 22], ['lotus', 27.5, 22], ['ruin', 6.5, 17], ['rubbleA', 11, 17], ['banner', 23.5, 14], ['broken', 15.7, 22], ['rubbleB', 17.3, 22], ['rubbleC', 33, 22]] };
+  return { mask: m, seed: 3, fancy: true, look: { ...LOOK0 }, plats: PLATS0.map(p => [...p]), props: [['tall', 39.5, 22], ['lotus', 19.5, 22], ['lotus', 27.5, 22], ['ruin', 6.5, 17], ['rubbleA', 11, 17], ['banner', 23.5, 14], ['broken', 15.7, 22], ['rubbleB', 17.3, 22], ['rubbleC', 36.5, 22]] };
+}
+function addPlats(m) {   // A ROOM SAVED BEFORE PLATFORMS EXISTED: SWAP THE OLD STONE STEP FOR THE NEW ART AND ADD THE REST WHERE THERE IS AIR. EVERYTHING ELSE STAYS
+  if ([31, 32, 33, 34, 35, 36].every((x, i) => !!m[10][x] === (i > 0 && i < 5))) for (let x = 32; x < 36; x++) m[10][x] = 0;
+  return PLATS0.filter(([, x, y, w]) => m[y].slice(x, x + w).every(v => !v)).map(p => [...p]);
 }
 function loadRoom() {
-  try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.mask.length === ROWS && r.mask[0].length === COLS) return { fancy: true, ...r, look: { ...LOOK0, ...r.look }, props: r.props.filter(p => PIECES[p[0]]) }; } catch (_) {}
+  try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.mask.length === ROWS && r.mask[0].length === COLS) return { fancy: true, ...r, look: { ...LOOK0, ...r.look }, props: r.props.filter(p => PIECES[p[0]]), plats: r.plats || addPlats(r.mask) }; } catch (_) {}
   return startRoom();
 }
 let R = loadRoom();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(R)); } catch (_) {} };
 const $ = id => document.getElementById(id), cv = $('view'), ctx = cv.getContext('2d'), stage = $('stage'), IMG = {}, feet = {};
-const solid = (x, y) => x < 0 || x >= COLS ? true : y < 0 ? true : y >= ROWS ? true : !!R.mask[y][x];
+const platAt = (x, y) => R.plats.findIndex(([, px, py, w]) => y === py && x >= px && x < px + w);
+const solid = (x, y) => x < 0 || x >= COLS || y < 0 || y >= ROWS || !!R.mask[y][x] || platAt(x, y) >= 0;
 let view = { s: 1, ox: 0, oy: 0 }, baked = document.createElement('canvas'), dirty = true, tool = 'Solid', hover = null, undoStack = [], nBlocks = 0;
 
 /* ---------- LOADING ---------- */
@@ -175,18 +185,20 @@ function bake() {
   nBlocks = list.length;
   for (const [sheet, im, f] of [['dark', IMG.trim, `brightness(${L.fb})`], ['light', IMG.blocks, `brightness(${L.bb}) saturate(${L.bs})`], ['trim', IMG.trim, `brightness(${L.tb})`]]) {
     if (!im) continue; const u = im.width / 16; g.filter = f;
-    for (const b of list) if (b.sheet === sheet) {
-      const src = b.src.map(v => v * u); if (!b.flip) { put(im, src, b.x * half, b.y * half, b.w * half, b.h * half); continue; }
-      g.save(); g.translate(px(b.x * half) + px((b.x + b.w) * half), 0); g.scale(-1, 1); put(im, src, b.x * half, b.y * half, b.w * half, b.h * half); g.restore();
-    }
+    for (const b of list) if (b.sheet === sheet) put(im, b.src.map(v => v * u), b.x * half, b.y * half, b.w * half, b.h * half);
     g.filter = 'none';
   }
+  if (IMG.plats) { g.filter = `brightness(${L.pb})`; for (const p of R.plats) for (const [src, x, y, w, h] of platParts(p)) put(IMG.plats, src, x, y, w, h); g.filter = 'none'; }
+}
+function platParts([kind, x, y, w]) {
+  const u = IMG.plats.width / 4; if (kind === 'wide') return [[[0, 0, u * 4, u], x * T, y * T, T * 4, T]];
+  return BlockFill.layPlatform(w).map(([c, r], i) => [[c * u, r * u, u, u], (x + i) * T, y * T, T, T]);
 }
 // A PLACED PIECE = [id, MIDDLE x IN TILES, FLOOR y IN TILES (OR THE TOP, FOR hang)]. RETURNS ITS DRAWING PARTS IN WORLD PX
 function pieceParts([id, tx, ty]) {
   const P = PIECES[id], k = COL_SCALE;
   if (!P.tall) { const [, , w, h] = P.r; return [[P.r, tx * T - w * k / 2, P.hang ? ty * T : ty * T - h * k, w * k, h * k]]; }
-  let top = Math.ceil(ty) - 1; const cx = Math.max(0, Math.min(COLS - 1, Math.floor(tx))); while (top >= 0 && !R.mask[top][cx]) top--;   // UP TO THE CEILING
+  let top = Math.ceil(ty) - 1; const cx = Math.max(0, Math.min(COLS - 1, Math.floor(tx))); while (top >= 0 && !solid(cx, top)) top--;   // UP TO THE CEILING
   const x = tx * T - P.w * k / 2, y0 = (top + 1) * T, y1 = ty * T, ch = P.cap[3] * k, bh = P.base[3] * k, out = [];
   for (let y = y0 + ch; y < y1 - bh; y += P.shaft[3] * k) { const h = Math.min(P.shaft[3] * k, y1 - bh - y); out.push([[P.shaft[0], P.shaft[1], P.w, h / k], x, y, P.w * k, h]); }
   out.push([P.base, x, y1 - bh, P.w * k, bh], [P.cap, x, y0, P.w * k, ch]); return out;
@@ -225,7 +237,8 @@ function draw() {
   if (hover) {
     ctx.lineWidth = 2; ctx.strokeStyle = tool === 'Erase' || tool === 'Del' ? '#ff69b4' : '#00ffff';
     if (tool === 'Prop') { ctx.globalAlpha = .55; if (IMG.columns) for (const [r, ...q] of pieceParts(spot(hover))) ctx.drawImage(IMG.columns, ...r, ...q); ctx.globalAlpha = 1; }
-    else if (tool === 'Del') { const i = propAt(hover); if (i >= 0) for (const [, ...q] of pieceParts(R.props[i])) ctx.strokeRect(...q); }
+    else if (tool === 'Plat') { const p = platSpot(hover); ctx.globalAlpha = .6; if (IMG.plats) for (const [r, ...q] of platParts(p)) ctx.drawImage(IMG.plats, ...r, ...q); ctx.globalAlpha = 1; ctx.strokeRect(p[1] * T, p[2] * T, p[3] * T, T); }
+    else if (tool === 'Del') { const i = propAt(hover), j = platAt(Math.floor(hover.x), Math.floor(hover.y)); if (j >= 0) { const p = R.plats[j]; ctx.strokeRect(p[1] * T, p[2] * T, p[3] * T, T); } else if (i >= 0) for (const [, ...q] of pieceParts(R.props[i])) ctx.strokeRect(...q); }
     else ctx.strokeRect(Math.floor(hover.x) * T, Math.floor(hover.y) * T, T, T);
   }
   ctx.restore();
@@ -239,9 +252,14 @@ const snap = () => { undoStack.push(JSON.stringify(R)); if (undoStack.length > 6
 const toTile = e => { const b = cv.getBoundingClientRect(), x = ((e.clientX - b.left) * view.d - view.ox) / view.s / T, y = ((e.clientY - b.top) * view.d - view.oy) / view.s / T; return x >= 0 && y >= 0 && x < COLS && y < ROWS ? { x, y } : null; };
 function spot(p) {   // THE PIECE IN HAND, STANDING ON THE FIRST FLOOR UNDER THE PEN, MIDDLE SNAPPED TO HALF TILES
   const id = $('prop').value, x = Math.round(p.x * 2) / 2; if (PIECES[id].hang) return [id, x, Math.round(p.y * 2) / 2];
-  let y = Math.floor(p.y); const cx = Math.min(COLS - 1, Math.floor(x)); while (y > 0 && R.mask[y][cx]) y--; while (y < ROWS && !R.mask[y][cx]) y++; return [id, x, y];
+  let y = Math.floor(p.y); const cx = Math.min(COLS - 1, Math.floor(x)); while (y > 0 && solid(cx, y)) y--; while (y < ROWS && !solid(cx, y)) y++; return [id, x, y];
 }
 const propAt = p => { for (let i = R.props.length - 1; i >= 0; i--) if (pieceParts(R.props[i]).some(([, x, y, w, h]) => p.x * T >= x && p.x * T < x + w && p.y * T >= y && p.y * T < y + h)) return i; return -1; };
+let platFrom = null;   // WHERE THE PLATFORM DRAG STARTED
+function platSpot(p) {
+  const kind = $('pkind').value, x = Math.floor(p.x), y = Math.floor((platFrom || p).y); if (kind === 'wide') return [kind, Math.max(0, Math.min(COLS - 4, x - 1)), y, 4];
+  const a = platFrom ? Math.floor(platFrom.x) : x, w = Math.max(2, Math.abs(x - a) + 1); return [kind, Math.max(0, Math.min(COLS - w, Math.min(a, x))), y, w];
+}
 let painting = null;
 function paintTo(p) {   // FILLS IN THE CELLS BETWEEN TWO PEN READINGS
   const a = painting, n = Math.max(1, Math.ceil(Math.hypot(p.x - a.x, p.y - a.y) * 2)), v = tool === 'Solid' ? 1 : 0;
@@ -253,14 +271,17 @@ function respawn() { N.vx = N.vy = 0; for (let y = ROWS; y > 3; y--) for (let x 
 cv.onpointerdown = e => {
   const p = toTile(e); if (!p || e.button) return; document.activeElement.blur(); cv.setPointerCapture(e.pointerId); hover = p;
   if (tool === 'Solid' || tool === 'Erase') { snap(); painting = p; paintTo(p); }
+  else if (tool === 'Plat') platFrom = p;
   else if (tool === 'Prop') { snap(); R.props.push(spot(p)); dirty = true; save(); }
-  else { const i = propAt(p); if (i >= 0) { snap(); R.props.splice(i, 1); dirty = true; save(); } }
+  else { const i = propAt(p), j = platAt(Math.floor(p.x), Math.floor(p.y)); if (j >= 0) { snap(); R.plats.splice(j, 1); dirty = true; save(); } else if (i >= 0) { snap(); R.props.splice(i, 1); dirty = true; save(); } }
 };
 cv.onpointermove = e => { hover = toTile(e); if (painting && hover) paintTo(hover); };
-cv.onpointerup = cv.onpointercancel = () => { if (painting) { painting = null; save(); } };
+cv.onpointerup = cv.onpointercancel = e => {
+  if (platFrom) { const p = platSpot(hover || platFrom); platFrom = null; if (e.type === 'pointerup') { snap(); R.plats = R.plats.filter(([, x, y, w]) => y !== p[2] || x + w <= p[1] || x >= p[1] + p[3]); R.plats.push(p); dirty = true; freeNova(); save(); } }   // A NEW PLATFORM REPLACES ANY IT OVERLAPS
+  if (painting) { painting = null; save(); } };
 cv.onpointerleave = () => { hover = null; };
-for (const t of ['Solid', 'Erase', 'Prop', 'Del']) $('t' + t).onclick = () => { tool = t; for (const u of ['Solid', 'Erase', 'Prop', 'Del']) $('t' + u).classList.toggle('on', u === t); };
-$('prop').innerHTML = Object.entries(PIECES).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join(''); $('prop').onchange = () => $('tProp').click();
+for (const t of ['Solid', 'Erase', 'Plat', 'Prop', 'Del']) $('t' + t).onclick = () => { tool = t; for (const u of ['Solid', 'Erase', 'Plat', 'Prop', 'Del']) $('t' + u).classList.toggle('on', u === t); };
+$('prop').innerHTML = Object.entries(PIECES).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join(''); $('prop').onchange = () => $('tProp').click(); $('pkind').onchange = () => $('tPlat').click();
 const showLook = () => { $('fancy').checked = R.fancy; for (const k in LOOK0) { $(k).value = R.look[k]; $('v_' + k).textContent = (+R.look[k]).toFixed(2); } };
 for (const k in LOOK0) $(k).oninput = () => { R.look[k] = +$(k).value; showLook(); dirty = true; save(); };
 const changed = () => { dirty = true; showLook(); freeNova(); save(); };

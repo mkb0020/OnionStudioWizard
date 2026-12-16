@@ -117,14 +117,14 @@
     const straight = (x, y, len, across) => {
       if (len <= 0) return; const rand = rng(mix(seed + 55, x, y)), n = Math.floor(len / BAND), gaps = len % BAND; let p = 0;
       const put = (w, src) => { across ? add('trim', x + p, y, w, BAND, src) : add('trim', x, y + p, BAND, w, src); p += w; };
-      const gap = () => put(1, across ? [8.05, 13 + E, 0.65, 3 - E * 2] : [8 + E, 17.05, 3 - E * 2, 0.5]);   // PLAIN HALF TILE, STRETCHED FROM THE BLANK END OF THE THIRD STRAIGHT PIECE
+      const gap = () => put(1, across ? [5.25, 13 + E, 0.4, 3 - E * 2] : [12 + E, 17.95, 3 - E * 2, 0.45]);   // PLAIN HALF TILE, STRETCHED FROM THE BLANK STRIP BETWEEN TWO CARVINGS (ACROSS: PIECE 2, UP-DOWN: PIECE 4)
       if (gaps === 2) gap();
       for (let i = 0, last = -1; i < n; i++) { if (gaps === 1 && i === n >> 1) gap(); let v = Math.floor(rand() * variants); if (v === last) v = (v + 1) % variants; last = v; put(BAND, inset(v * 4, across ? 13 : 17, 3, 3)); }
       if (gaps === 2 || (gaps === 1 && n === 0)) gap();
     };
-    // CORNERS BY WHICH TWO SIDES THE BAND LEAVES THROUGH. up+left ISN'T ON THE SHEET YET (SLOT 4 REPEATS SLOT 3), SO IT IS SLOT 1 MIRRORED
-    const turn = { 'up,right': [0, false], 'down,right': [1, false], 'down,left': [2, false], 'up,left': [0, true] };
-    const corner = (x, y, dir) => { const [v, flip] = turn[dir]; add('trim', x, y, BAND, BAND, inset(v * 4, 21, 3, 3)); const b = out[out.length - 1]; if (flip && b && b.sheet === 'trim' && b.x === x - PAD && b.y === y - PAD) b.flip = true; };
+    // CORNERS BY WHICH TWO SIDES THE BAND LEAVES THROUGH
+    const turn = { 'up,right': 0, 'down,right': 1, 'down,left': 2, 'up,left': 3 };
+    const corner = (x, y, dir) => add('trim', x, y, BAND, BAND, inset(turn[dir] * 4, 21, 3, 3));
     for (let y = 1; y < H; y++) for (let x = 1; x < W; x++) {
       const nw = core(x - 1, y - 1), ne = core(x, y - 1), sw = core(x - 1, y), se = core(x, y), n = nw + ne + sw + se; if (n !== 1 && n !== 3) continue;
       const is = n === 1 ? 1 : 0, at = nw === is ? 'nw' : ne === is ? 'ne' : sw === is ? 'sw' : 'se';   // THE ODD ONE OUT OF THE FOUR
@@ -144,5 +144,15 @@
     return out;
   }
 
-  root.BlockFill = { fillRun, layBlocks, layRoom, sheetRect, rng };
+  /* ---------- LONG PLATFORMS ---------- */
+  // platforms.png IS 4 x 4 TILES. ROW 0 = THE FIXED 4-WIDE PLATFORM. ROW 2 = LEFT HALF: END, MIDDLE, MIDDLE, CENTER. ROW 3 = RIGHT HALF: CENTER, MIDDLE, MIDDLE, END.
+  // LEFT TILES ONLY EVER GO LEFT OF THE CENTER AND RIGHT TILES RIGHT OF IT (THE SHADING DEPENDS ON IT).
+  // RETURNS ONE [COLUMN, ROW] ON THE SHEET PER TILE, LEFT TO RIGHT. 2 AND 3 WIDE HAVE NO ROOM FOR THE CENTER, SO THEY ARE JUST THE ENDS (+ ONE MIDDLE).
+  function layPlatform(w) {
+    if (w < 4) return [[0, 2], ...Array(Math.max(0, w - 2)).fill([1, 2]), [3, 3]];
+    const l = Math.ceil(w / 2) - 2, r = Math.floor(w / 2) - 2, mid = (n, first, row) => Array.from({ length: n }, (_, i) => [first(i), row]);
+    return [[0, 2], ...mid(l, i => i === l - 1 && l > 1 ? 2 : 1, 2), [3, 2], [0, 3], ...mid(r, i => i === 0 ? 1 : 2, 3), [3, 3]];   // THE MIDDLE NEXT TO THE CENTER IS ITS DRAWN NEIGHBOUR, THE OTHER ONE REPEATS
+  }
+
+  root.BlockFill = { fillRun, layBlocks, layRoom, layPlatform, sheetRect, rng };
 })(typeof window !== 'undefined' ? window : globalThis);

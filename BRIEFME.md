@@ -525,9 +525,14 @@
 ### Step 21 as built (Room Lab: trim + dark fill, Dec 16 2026)
 - **Look:** air -> light stone -> carved trim -> dark fill. `BlockFill.layRoom` in `src/js/blockFill.js`; the room is now 48 x 27 tiles (one full 1920 x 1080 screen).
 - **Sizes:** floor and ceiling stone 1.5 tiles, wall stone 1, trim 1.5 everywhere. Floor or ceiling + trim = 3 whole tiles, so fill rows line up; wall + trim = 2.5, taken up by the 1.5-long fill blocks. Ceilings reuse the floor blocks. One trim thickness is enough, no 1-tile version needed.
-- **Trim lengths:** straight pieces are 1.5 long. Leftover half tiles get a plain spacer stretched from the blank end of the third straight piece (a drawn half-tile spacer could replace it).
-- **Sheet:** `roomTest/fills_and_trim.png`, 320 x 480: dark fill long / medium / small, trim across, trim up-down, corners (bottom-left, top-left, top-right, and slot 4 repeats top-right). The bottom-right corner is slot 1 mirrored in code (`turn` table).
+- **Trim lengths:** straight pieces are 1.5 long. Leftover half tiles get a plain spacer stretched from the blank strip between two carvings (across: piece 2, up-down: piece 4; `gap` in `layRoom`, re-measure if those pieces are redrawn) (a drawn half-tile spacer could replace it).
+- **Sheet:** `roomTest/fills_and_trim.png`, 320 x 480: dark fill long / medium / small, trim across, trim up-down, corners (bottom-left, top-left, top-right, bottom-right; `turn` table).
 - **Limits:** solid areas need about 4 tiles of thickness before trim + fill appear; thinner slabs are all light stone. Steps only 1 tile high make two trim corners overlap.
+
+### Step 22 as built (Room Lab: platforms, Dec 16 2026)
+- **Sheet:** `roomTest/platforms.png`, 320 x 320 = 4 x 4 tiles at 80 px per tile, drawn at 0.5. Row 0 = fixed 4-wide platform. Row 2 = left half (end, middle, middle, center), row 3 = right half (center, middle, middle, end).
+- **Long platforms:** `BlockFill.layPlatform(w)` returns the sheet tile for each tile across. Left art stays left of the center and right art right of it (shading). 4 wide and up get the center piece; odd widths have one more tile on the left; 2 and 3 wide are ends only.
+- **Room data:** `plats: [[kind, x, y, width]]`, 1 tile thick and solid on all sides (not one-way). They are not part of the stone grid, so they never get blocks or trim. Rooms saved before this get the default platforms added where there is air.
 
 ### Rig Lab: hood, scarf and part visibility (Nov 24 2026)
 - Hood and scarf are their own parts (`ART_NAMES`, frames 1 and 2). Draw order at the top: head, then scarf, then hood (the scarf goes under the hood). The hood rides the head exactly; the scarf rides a blend of chest and head set by **Body → Scarf follows head** (`scarfFollow`, 0 = chest, 1 = head, default .5, saved in `shared.body`). **Body → Scarf tilt °** (`scarfTilt`, default 0) adds a fixed rotation about the scarf pivot. The chest/head angle blend wraps the short way round (chRot can be about -295° = +65°).

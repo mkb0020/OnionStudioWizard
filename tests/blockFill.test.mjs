@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../src/js/blockFill.js';
-const { fillRun, layBlocks, layRoom, sheetRect, rng } = globalThis.BlockFill;
+const { fillRun, layBlocks, layRoom, layPlatform, sheetRect, rng } = globalThis.BlockFill;
 
 test('runs always add up exactly', () => {
   const r = rng(1);
@@ -50,4 +50,14 @@ test('fancy room: any scribble is fully covered and nothing lands on air', () =>
     const n = countCover(C, R, m, layRoom(C, R, (x, y) => m[y][x], seed));
     for (let y = 0; y < R * 2; y++) for (let x = 0; x < C * 2; x++) if (m[y >> 1][x >> 1]) assert.ok(n[y * C * 2 + x] >= 1, `gap ${seed} ${x},${y}`);
   }
+});
+
+test('long platforms: right width, ends at the ends, left art never right of right art', () => {
+  for (let w = 2; w <= 40; w++) {
+    const p = layPlatform(w), side = p.map(([, row]) => row);
+    assert.equal(p.length, w); assert.deepEqual(p[0], [0, 2]); assert.deepEqual(p[w - 1], [3, 3]);
+    assert.deepEqual(side, [...side].sort());
+    if (w >= 4) { const i = side.indexOf(3); assert.deepEqual([p[i - 1], p[i]], [[3, 2], [0, 3]]); assert.equal(p.filter(([c, r]) => (c === 3 && r === 2) || (c === 0 && r === 3)).length, 2); }
+  }
+  assert.deepEqual(layPlatform(8), [[0, 2], [1, 2], [2, 2], [3, 2], [0, 3], [1, 3], [2, 3], [3, 3]]);   // EXACTLY AS DRAWN
 });
