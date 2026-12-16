@@ -128,6 +128,7 @@
 - [x] Shaft Lab column: `shaft.png` wrapped round a cylinder through the middle (strip-slice curve, spin, edge shading). Tested in headless Chrome; needs a first look in the real app.
 - [x] Shaft Lab front wall bulge slider (segment warp, `warpU`). Tested in headless Chrome; needs a first look in the real app.
 - [x] Shaft Lab spiral band: `stairs.png` (walkway + rim strips) wrapped as a helix round the column, linked to the climb. Tested in headless Chrome; needs a first look in the real app.
+- [x] Room Lab first pass: paint solid tiles, big blocks lay themselves, columns / rubble / banner as pieces, walkable Nova (Step 20). Tested in headless Chrome; needs a first look in the real app
 - [ ] Shaft Lab next: tune the band art and sliders, check speed in the real app, then bring in Nova (player, collision path along the helix, `shaftSim.js`).
 - [ ] Pose guide next (after a first try with the pen): joint trails (dotted arc + frame ticks for a chosen joint), library parts riding on the bones, length check on painted limbs, hitbox export for PLAY. Decide whether Static Rig is still needed.
 - [x] PLAY head pats (C) with the aetherling: IK arm from `pet.png` (Step 19). Tested in headless Chrome; needs a first look in the real app.
@@ -514,6 +515,12 @@
 - **Separate upper / lower arm art (optional):** set `PET_ARM.upperSrc` and `lowerSrc` to two 400x400 images in the same space (rounded, overlapping elbow ends) and the code cut is skipped. Pivots stay the same.
 - Tested in headless Chrome: palm lands exactly on the head point every frame (reach about 87%, elbow bends 2-5 degrees with his head), arrival, hold / release / re-press, cancel on move, mirrored side. Needs a first look in the real app.
 - If the idle is redrawn, re-measure `shoulderBob`; if the head pat sheet is redrawn with his head somewhere else, move `headX` (`CRITTER_KINDS.aetherling.pat`).
+
+### Step 20 as built (Room Lab, Dec 15 2026)
+- **Files:** `src/tools/roomLab.html` (WORLD group, `bricks` icon) and `src/js/blockFill.js` (the block layer: no DOM or canvas, meant to be copied into the game repo). Tests: `tests/blockFill.test.mjs`.
+- **Idea:** collision is a plain solid / air grid (40 px tiles). Blocks are whole images laid over it, in lengths of 1 / 1.5 / 2 tiles, chosen so every run adds up exactly. Top surfaces at least 3 tiles deep get two rows of 1.5-tall floor blocks; everything else gets 1-tall wall blocks. Same seed = same layout; joints avoid lining up with the row above.
+- **Art:** `assets/images/map/roomTest/`. `blocks.png` is read as 8 x 12 tiles whatever its pixel size (320 x 480 now, 640 x 960 would be the sharper 80 px per tile version): 4 variants across; rows = floor long / medium / small, wall long / medium / small, each on the bottom of a 2-tile row. `columns.png` is drawn at 0.5. Piece rectangles are in `PIECES`.
+- **Color sliders** are preview only and never change the art. The room saves to localStorage (`roomLab_v1`).
 
 ### Rig Lab: hood, scarf and part visibility (Nov 24 2026)
 - Hood and scarf are their own parts (`ART_NAMES`, frames 1 and 2). Draw order at the top: head, then scarf, then hood (the scarf goes under the hood). The hood rides the head exactly; the scarf rides a blend of chest and head set by **Body → Scarf follows head** (`scarfFollow`, 0 = chest, 1 = head, default .5, saved in `shared.body`). **Body → Scarf tilt °** (`scarfTilt`, default 0) adds a fixed rotation about the scarf pivot. The chest/head angle blend wraps the short way round (chRot can be about -295° = +65°).
