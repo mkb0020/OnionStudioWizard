@@ -76,14 +76,16 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
       <h2>BUILD</h2>
       <button id="tSolid" class="on">STONE</button><button id="tErase">ERASE</button><button id="tPlat">PLATFORM</button><button id="tProp">PLACE</button><button id="tDel">REMOVE</button>
       <div class="sl"><b>PIECE FOR PLACE</b><select id="prop"></select></div>
-      <div class="sl"><b>PLATFORM KIND</b><select id="pkind"><option value="long">Long (drag out any width)</option><option value="wide">Fixed, 4 tiles wide (click)</option></select></div>
+      <div class="sl"><b>PLATFORM KIND</b><select id="pkind"><option value="cave">Cave (drag out any width)</option><option value="long">Tech (drag out any width)</option><option value="wide">Tech, fixed 4 tiles wide (click)</option></select></div>
       <button id="undo">UNDO</button><button id="reset">RESET ROOM</button>
+      <button id="swap">SWAP ALL PLATFORMS: CAVE / TECH</button>
       <p class="hint">STONE / ERASE paint tiles. PLATFORM: press and drag sideways, 2 tiles or wider. PLACE drops the piece on the floor under the pen (the banner hangs where you click). REMOVE takes a piece or platform away. The room is remembered on this computer.</p>
     </div>
     <div class="box">
       <h2>BLOCKS</h2>
       <button id="shuffle">SHUFFLE BLOCKS</button><button id="reload">RELOAD ART</button>
       <label class="row"><input type="checkbox" id="fancy"> TRIM + DARK FILL</label>
+      <label class="row"><input type="checkbox" id="oneWay"> JUMP UP THROUGH PLATFORMS</label>
       <label class="row"><input type="checkbox" id="close"> CLOSE UP (FOLLOW NOVA, REAL GAME SIZE)</label>
       <label class="row"><input type="checkbox" id="grid"> SHOW THE COLLISION GRID</label>
     </div>
@@ -94,8 +96,8 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
       <div class="sl"><b>TRIM BRIGHTNESS <i id="v_tb"></i></b><input type="range" id="tb" min="0.4" max="1.8" step="0.02"></div>
       <div class="sl"><b>DARK FILL BRIGHTNESS <i id="v_fb"></i></b><input type="range" id="fb" min="0.2" max="1.8" step="0.02"></div>
       <div class="sl"><b>PLATFORM BRIGHTNESS <i id="v_pb"></i></b><input type="range" id="pb" min="0.4" max="1.8" step="0.02"></div>
-      <div class="sl"><b>COLUMN BRIGHTNESS <i id="v_cb"></i></b><input type="range" id="cb" min="0.4" max="1.8" step="0.02"></div>
-      <div class="sl"><b>COLUMN SATURATION <i id="v_cs"></i></b><input type="range" id="cs" min="0" max="1.6" step="0.02"></div>
+      <div class="sl"><b>COLUMN / STATUE / STAIRS BRIGHTNESS <i id="v_cb"></i></b><input type="range" id="cb" min="0.4" max="1.8" step="0.02"></div>
+      <div class="sl"><b>COLUMN / STATUE / STAIRS SATURATION <i id="v_cs"></i></b><input type="range" id="cs" min="0" max="1.6" step="0.02"></div>
       <div class="sl"><b>BACKGROUND HAZE <i id="v_hz"></i></b><input type="range" id="hz" min="0" max="0.8" step="0.02"></div>
       <div class="sl"><b>BACKGROUND UP / DOWN <i id="v_by"></i></b><input type="range" id="by" min="0" max="1" step="0.01"></div>
       <button id="asDrawn">AS DRAWN</button>
@@ -109,7 +111,7 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
 // ROOM LAB: A SMALL TEST ROOM FOR MK'S BLOCKS, COLUMNS AND BACKGROUND. THE GRID IS FOR COLLISION, js/blockFill.js LAYS THE BLOCK ART OVER IT.
 // WORLD UNITS = GAME PX AT 1920 x 1080, 40 PER TILE.
 const T = 40, COLS = 48, ROWS = 27, W = COLS * T, H = ROWS * T, KEY = 'roomLab_v2';
-const DIR = 'assets/images/map/roomTest/', SRC = { bg: DIR + 'bg.png', blocks: DIR + 'blocks.png', trim: DIR + 'fills_and_trim.png', plats: DIR + 'platforms.png', columns: DIR + 'columns.png', idle: 'assets/images/nova/sprites/idle.png', run: 'assets/images/nova/sprites/run.png', jump: 'assets/images/nova/sprites/jump.png' };
+const DIR = 'assets/images/map/roomTest/', SRC = { bg: DIR + 'bg.png', blocks: DIR + 'blocks.png', trim: DIR + 'fills_and_trim.png', plats: DIR + 'platforms.png', cave: DIR + 'platforms_v2.png', stairs: DIR + 'stairs.png', statue: DIR + 'statue.png', obelisk: DIR + 'obelisk.png', columns: DIR + 'columns.png', idle: 'assets/images/nova/sprites/idle.png', run: 'assets/images/nova/sprites/run.png', jump: 'assets/images/nova/sprites/jump.png' };
 const COL_SCALE = 0.5;   // columns.png IS DRAWN AT 80 PX PER TILE. blocks.png WORKS AT ANY SIZE (IT IS ALWAYS 8 TILES WIDE)
 const MORTAR = '#100c33', HAZE = '#8286e0';   // MORTAR SHOWS THROUGH THE ROUNDED BLOCK CORNERS
 // PIECES ON columns.png: [x, y, w, h]. hang = ANCHORED BY ITS TOP. tall = CAP + PLAIN SHAFT + BASE, STRETCHED FROM FLOOR TO CEILING BY REPEATING THE SHAFT
@@ -120,27 +122,31 @@ const PIECES = {
   circles: { name: 'Circuit column, circles', r: [960, 0, 160, 640] }, diamonds: { name: 'Circuit column, diamonds', r: [1120, 0, 160, 640] },
   ruin: { name: 'Ruined column', r: [1600, 160, 160, 480] }, broken: { name: 'Broken column', r: [640, 340, 160, 300] }, stump: { name: 'Stump', r: [640, 165, 160, 155] },
   rock: { name: 'Big rock', r: [800, 40, 160, 120] }, rubbleA: { name: 'Rubble A', r: [800, 240, 160, 80] }, rubbleB: { name: 'Rubble B', r: [800, 400, 160, 74] }, rubbleC: { name: 'Rubble C', r: [800, 565, 160, 75] },
+  statue: { name: 'Cat statue', img: 'statue', r: [0, 0, 320, 320] }, obelisk: { name: 'Obelisk', img: 'obelisk', r: [0, 0, 320, 320] },
+  // THE TOP STEP IS DRAWN 10 PX BELOW THE TOP OF THE SHEET, SO THE EMPTY STRIP IS CUT AND THE REST FILLS THE FULL 2 x 2 TILES. THEN THE TOP STEP IS LEVEL WITH THE FLOOR IT LEADS TO
+  stairsR: { name: 'Stairs, up to the right', img: 'stairs', r: [0, 10, 160, 150], size: [80, 80], stairs: 1 }, stairsL: { name: 'Stairs, up to the left (mirrored)', img: 'stairs', r: [0, 10, 160, 150], size: [80, 80], stairs: -1, flip: true },
   banner: { name: 'Banner', r: [1600, 0, 160, 160], hang: true },
 };
+const STEPS = [[0, 66], [12, 53], [24, 40], [37, 26], [49, 13], [61, 0]];   // EACH STEP'S [LEFT, TOP] IN GAME PX INSIDE THE 80 x 80 STAIRS, MEASURED FROM THE ART
 const LOOK0 = { bb: 1, bs: 1, tb: 1, fb: 1, pb: 1, cb: 1, cs: 1, hz: 0, by: 0.5 };
 
-// PLATFORMS = [KIND, LEFT x, TOP y, WIDTH] IN TILES, 1 TILE THICK. 'wide' = THE FIXED 4-WIDE ONE, 'long' = ANY WIDTH FROM 2 UP
-const PLATS0 = [['wide', 30, 19, 4], ['long', 34, 15, 5], ['long', 8, 10, 8]];
+// PLATFORMS = [KIND, LEFT x, TOP y, WIDTH] IN TILES, 1 TILE THICK. 'cave' = RANDOM ROCKY MIDDLES, 'long' = THE TECH ONE, BOTH ANY WIDTH FROM 2 UP. 'wide' = THE FIXED 4-WIDE TECH ONE
+const PLATS0 = [['cave', 33, 16, 5], ['cave', 30, 9, 10], ['cave', 8, 10, 7]];
 
 function startRoom() {
   const m = Array.from({ length: ROWS }, () => Array(COLS).fill(0)), box = (x, y, w, h, v = 1) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) m[j][i] = v; };
   box(0, 0, COLS, 4); box(0, 0, 5, ROWS); box(43, 0, 5, ROWS); box(0, 22, COLS, 5);   // CEILING, WALLS, FLOOR (THICK ENOUGH FOR STONE + TRIM + FILL)
   box(5, 17, 9, 5);            // RAISED LEDGE
   box(18, 13, 11, 1);   // A SLAB HELD UP BY TWO COLUMNS
-  box(43, 17, 5, 5, 0);        // DOORWAY
-  return { mask: m, seed: 3, fancy: true, look: { ...LOOK0 }, plats: PLATS0.map(p => [...p]), props: [['tall', 39.5, 22], ['lotus', 19.5, 22], ['lotus', 27.5, 22], ['ruin', 6.5, 17], ['rubbleA', 11, 17], ['banner', 23.5, 14], ['broken', 15.7, 22], ['rubbleB', 17.3, 22], ['rubbleC', 36.5, 22]] };
+  box(36, 20, 12, 2); box(43, 15, 5, 5, 0);   // RAISED FLOOR ON THE RIGHT (THE STAIRS LEAD UP TO IT), DOORWAY
+  return { v: 3, oneWay: true, mask: m, seed: 3, fancy: true, look: { ...LOOK0 }, plats: PLATS0.map(p => [...p]), props: [['tall', 32, 22], ['lotus', 19.5, 22], ['lotus', 27.5, 22], ['ruin', 6.5, 17], ['rubbleA', 11, 17], ['banner', 23.5, 14], ['broken', 15.7, 22], ['rubbleB', 17.3, 22], ['rubbleC', 37.2, 20], ['stairsR', 35, 22], ['statue', 40.8, 20], ['obelisk', 23.5, 13]] };
 }
 function addPlats(m) {   // A ROOM SAVED BEFORE PLATFORMS EXISTED: SWAP THE OLD STONE STEP FOR THE NEW ART AND ADD THE REST WHERE THERE IS AIR. EVERYTHING ELSE STAYS
   if ([31, 32, 33, 34, 35, 36].every((x, i) => !!m[10][x] === (i > 0 && i < 5))) for (let x = 32; x < 36; x++) m[10][x] = 0;
   return PLATS0.filter(([, x, y, w]) => m[y].slice(x, x + w).every(v => !v)).map(p => [...p]);
 }
 function loadRoom() {
-  try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.mask.length === ROWS && r.mask[0].length === COLS) return { fancy: true, ...r, look: { ...LOOK0, ...r.look }, props: r.props.filter(p => PIECES[p[0]]), plats: r.plats || addPlats(r.mask) }; } catch (_) {}
+  try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.mask.length === ROWS && r.mask[0].length === COLS) return { fancy: true, oneWay: true, ...r, look: { ...LOOK0, ...r.look }, props: r.props.filter(p => PIECES[p[0]]), v: 3, plats: r.v === 3 ? r.plats : (r.plats || addPlats(r.mask)).map(([, ...p]) => ['cave', ...p]) }; } catch (_) {}
   return startRoom();
 }
 let R = loadRoom();
@@ -170,12 +176,12 @@ function footGaps(im) {   // EMPTY ROWS UNDER NOVA'S FEET IN EACH 400 PX FRAME
 function bake() {
   dirty = false; const s = view.s, g = baked.getContext('2d'); baked.width = Math.round(W * s); baked.height = Math.round(H * s); g.imageSmoothingQuality = 'high';
   const L = R.look, px = v => Math.round(v * s);   // WHOLE DEVICE PIXELS, SO BLOCKS NEVER SHOW A HAIRLINE GAP
-  const put = (im, r, x, y, w, h) => g.drawImage(im, ...r, px(x), px(y), px(x + w) - px(x), px(y + h) - px(y));
+  const put = (im, r, x, y, w, h, flip) => { if (!im) return; const X = px(x), Y = px(y), w2 = px(x + w) - X, h2 = px(y + h) - Y; if (!flip) return g.drawImage(im, ...r, X, Y, w2, h2); g.save(); g.translate(X * 2 + w2, 0); g.scale(-1, 1); g.drawImage(im, ...r, X, Y, w2, h2); g.restore(); };
   if (IMG.bg) { const k = Math.max(W / IMG.bg.width, H / IMG.bg.height), w = IMG.bg.width * k, h = IMG.bg.height * k; put(IMG.bg, [0, 0, IMG.bg.width, IMG.bg.height], (W - w) / 2, (H - h) * L.by, w, h); }
   if (L.hz > 0) { g.globalAlpha = L.hz; g.fillStyle = HAZE; g.fillRect(0, 0, baked.width, baked.height); g.globalAlpha = 1; }
-  if (IMG.columns) {
+  {
     g.filter = `brightness(${L.cb}) saturate(${L.cs})`;
-    for (const p of R.props) for (const [r, x, y, w, h] of pieceParts(p)) put(IMG.columns, r, x, y, w, h);
+    for (const p of R.props) for (const [r, x, y, w, h] of pieceParts(p)) put(pieceImg(p), r, x, y, w, h, PIECES[p[0]].flip);
     g.filter = 'none';
   }
   g.fillStyle = MORTAR;
@@ -188,17 +194,21 @@ function bake() {
     for (const b of list) if (b.sheet === sheet) put(im, b.src.map(v => v * u), b.x * half, b.y * half, b.w * half, b.h * half);
     g.filter = 'none';
   }
-  if (IMG.plats) { g.filter = `brightness(${L.pb})`; for (const p of R.plats) for (const [src, x, y, w, h] of platParts(p)) put(IMG.plats, src, x, y, w, h); g.filter = 'none'; }
+  g.filter = `brightness(${L.pb})`; for (const p of R.plats) for (const [src, x, y, w, h] of platParts(p)) put(platImg(p), src, x, y, w, h); g.filter = 'none';
 }
+const platImg = p => p[0] === 'cave' ? IMG.cave : IMG.plats, pieceImg = p => IMG[PIECES[p[0]].img || 'columns'];
 function platParts([kind, x, y, w]) {
+  if (!platImg([kind])) return [];
+  if (kind === 'cave') { const u = IMG.cave.width / 4, cut = u / 40; return BlockFill.layCave(w, R.seed * 1009 + x * 31 + y).map(([c, r], i) => [[c * u, r * u, u, u - cut], (x + i) * T, y * T, T, T - 1]); }   // cut: TILES 1 + 2 HAVE A FAINT STRAY LINE ALONG THE VERY BOTTOM
   const u = IMG.plats.width / 4; if (kind === 'wide') return [[[0, 0, u * 4, u], x * T, y * T, T * 4, T]];
   return BlockFill.layPlatform(w).map(([c, r], i) => [[c * u, r * u, u, u], (x + i) * T, y * T, T, T]);
 }
 // A PLACED PIECE = [id, MIDDLE x IN TILES, FLOOR y IN TILES (OR THE TOP, FOR hang)]. RETURNS ITS DRAWING PARTS IN WORLD PX
 function pieceParts([id, tx, ty]) {
   const P = PIECES[id], k = COL_SCALE;
+  if (P.size) return [[P.r, tx * T - P.size[0] / 2, ty * T - P.size[1], ...P.size]];
   if (!P.tall) { const [, , w, h] = P.r; return [[P.r, tx * T - w * k / 2, P.hang ? ty * T : ty * T - h * k, w * k, h * k]]; }
-  let top = Math.ceil(ty) - 1; const cx = Math.max(0, Math.min(COLS - 1, Math.floor(tx))); while (top >= 0 && !solid(cx, top)) top--;   // UP TO THE CEILING
+  let top = Math.ceil(ty) - 1; const cx = Math.max(0, Math.min(COLS - 1, Math.floor(tx))); while (top >= 0 && !R.mask[top][cx]) top--;   // UP TO THE CEILING
   const x = tx * T - P.w * k / 2, y0 = (top + 1) * T, y1 = ty * T, ch = P.cap[3] * k, bh = P.base[3] * k, out = [];
   for (let y = y0 + ch; y < y1 - bh; y += P.shaft[3] * k) { const h = Math.min(P.shaft[3] * k, y1 - bh - y); out.push([[P.shaft[0], P.shaft[1], P.w, h / k], x, y, P.w * k, h]); }
   out.push([P.base, x, y1 - bh, P.w * k, bh], [P.cap, x, y0, P.w * k, ch]); return out;
@@ -206,20 +216,38 @@ function pieceParts([id, tx, ty]) {
 
 /* ---------- NOVA ---------- */
 // BOX SMALLER THAN THE ART. JUMP CLEARS ABOUT 4.5 TILES. THIS IS NOT PLAY'S FULL CONTROLLER, JUST ENOUGH TO WALK ABOUT FOR SCALE
-const N = { x: 35.5 * T, y: 22 * T, vx: 0, vy: 0, w: 40, h: 148, ground: true, face: -1, t: 0 }, GRAV = 2400, JUMP = 940, SPEED = 320, keys = {};
-const hits = (x, y) => { for (let j = Math.floor((y - N.h) / T); j <= Math.floor((y - 0.01) / T); j++) for (let i = Math.floor((x - N.w / 2) / T); i <= Math.floor((x + N.w / 2 - 0.01) / T); i++) if (solid(i, j)) return true; return false; };
+const N = { x: 25 * T, y: 22 * T, vx: 0, vy: 0, w: 40, h: 148, from: 22 * T, ground: true, face: -1, t: 0 }, GRAV = 2400, JUMP = 940, SPEED = 320, keys = {};
+const hits = (x, y) => { for (let j = Math.floor((y - N.h) / T); j <= Math.floor((y - 0.01) / T); j++) for (let i = Math.floor((x - N.w / 2) / T); i <= Math.floor((x + N.w / 2 - 0.01) / T); i++) {
+  if (!solid(i, j)) continue; if (!R.oneWay || x < 0 || i < 0 || i >= COLS || j < 0 || j >= ROWS || R.mask[j][i]) return true;
+  if (N.from <= j * T + 0.01) return true;   // JUMP-THROUGH PLATFORM: ONLY SOLID IF HER FEET STARTED THIS STEP AT OR ABOVE ITS TOP
+} return onStairs(x, y); };
+const STEP_UP = 15;   // TALLEST LIP NOVA WALKS UP (AND DOWN) WITHOUT JUMPING. ONE STEP IS 13-14
+function onStairs(x, y) {   // EACH STEP IS A BOX FROM ITS TOP DOWN TO THE FLOOR AND BACK TO THE TALL END
+  const l = x - 8, r = x + 8;   // NARROWER THAN HER BOX, SO BOTH FEET STAY NEAR THE STEPS
+ 
+  for (const [id, tx, ty] of R.props) { const d = PIECES[id].stairs; if (!d) continue; const x0 = tx * T - 40, y0 = ty * T - 80; if (y - N.h >= y0 + 80 || y <= y0) continue;
+    for (const [sx, sy] of STEPS) if (y > y0 + sy && (d > 0 ? r > x0 + sx && l < x0 + 80 : l < x0 + 80 - sx && r > x0)) return true; }
+  return false;
+}
 function step(dt) {
   const d = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0); N.vx = d * SPEED; if (d) N.face = d; N.t += dt;
   if (keys.jump && N.ground) { N.vy = -JUMP; N.ground = false; } keys.jump = false;
   N.vy = Math.min(N.vy + GRAV * dt, 1100);
   const move = (ax, dist) => { const n = Math.ceil(Math.abs(dist)), s = dist / (n || 1); for (let i = 0; i < n; i++) { N[ax] += s; if (hits(N.x, N.y)) { N[ax] -= s; return true; } } return false; };
-  move('x', N.vx * dt); N.ground = false;
-  if (move('y', N.vy * dt)) { if (N.vy > 0) { N.ground = true; N.y = Math.round(N.y / T) * T; } N.vy = 0; }
+  N.from = N.y; const was = N.ground, y0 = N.y; let left = N.vx * dt;
+  for (let i = 0; i < 4 && left; i++) {   // WALK, AND CLIMB ANY LOW LIP IN THE WAY
+    const x0 = N.x; if (!move('x', left) || !was) break; left -= N.x - x0; const dir = Math.sign(left); let up = 0; while (++up <= STEP_UP && (hits(N.x, N.y - up) || hits(N.x + dir, N.y - up)));
+    if (up > STEP_UP) break; N.y = Math.floor(N.y - up); N.from = Math.min(N.from, N.y);
+    while (!hits(N.x, N.y + 1) && !hits(N.x + dir, N.y + 1) && N.y < y0) N.y++;
+  }
+  if (was && N.vy >= 0 && !hits(N.x, N.y + 1)) { let down = 1; while (down <= STEP_UP && !hits(N.x, N.y + down + 1)) down++; if (down <= STEP_UP) N.y += down; }   // AND STICK TO THE STEPS ON THE WAY DOWN
+  N.ease = (N.ease || 0) * 0.5 + (was ? y0 - N.y : 0); N.ground = false;   // ease: THE DRAWING GLIDES OVER EACH STEP INSTEAD OF POPPING
+  if (move('y', N.vy * dt)) { if (N.vy > 0) { N.ground = true; N.y = Math.ceil(N.y - 0.001); } N.vy = 0; }
 }
 function drawNova() {
   const k = !N.ground ? 'jump' : N.vx ? 'run' : 'idle', im = IMG[k]; if (!im) return;
   const f = k === 'jump' ? (N.vy < 0 ? 1 : 5) : Math.floor(N.t * (k === 'run' ? 11 : 7)) % (im.width / 400), drop = k === 'idle' ? (feet[k] || [])[f] || 0 : Math.min(...(feet[k] || [0]));
-  ctx.save(); ctx.translate(N.x, N.y); ctx.scale(N.face * 0.5, 0.5); ctx.drawImage(im, f * 400, 0, 400, 400, -200, -400 + drop, 400, 400); ctx.restore();
+  ctx.save(); ctx.translate(N.x, N.y + (N.ease || 0)); ctx.scale(N.face * 0.5, 0.5); ctx.drawImage(im, f * 400, 0, 400, 400, -200, -400 + drop, 400, 400); ctx.restore();
 }
 
 /* ---------- DRAWING ---------- */
@@ -236,8 +264,8 @@ function draw() {
   if ($('grid').checked) { ctx.strokeStyle = 'rgba(0,255,255,.5)'; ctx.fillStyle = 'rgba(0,255,255,.12)'; ctx.lineWidth = 1; for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (R.mask[y][x]) { ctx.fillRect(x * T, y * T, T, T); ctx.strokeRect(x * T + .5, y * T + .5, T - 1, T - 1); } }
   if (hover) {
     ctx.lineWidth = 2; ctx.strokeStyle = tool === 'Erase' || tool === 'Del' ? '#ff69b4' : '#00ffff';
-    if (tool === 'Prop') { ctx.globalAlpha = .55; if (IMG.columns) for (const [r, ...q] of pieceParts(spot(hover))) ctx.drawImage(IMG.columns, ...r, ...q); ctx.globalAlpha = 1; }
-    else if (tool === 'Plat') { const p = platSpot(hover); ctx.globalAlpha = .6; if (IMG.plats) for (const [r, ...q] of platParts(p)) ctx.drawImage(IMG.plats, ...r, ...q); ctx.globalAlpha = 1; ctx.strokeRect(p[1] * T, p[2] * T, p[3] * T, T); }
+    if (tool === 'Prop') { ctx.globalAlpha = .55; const p = spot(hover), im = pieceImg(p), flip = PIECES[p[0]].flip; if (im) for (const [r, x, y, w, h] of pieceParts(p)) { ctx.save(); if (flip) { ctx.translate(x * 2 + w, 0); ctx.scale(-1, 1); } ctx.drawImage(im, ...r, x, y, w, h); ctx.restore(); } ctx.globalAlpha = 1; }
+    else if (tool === 'Plat') { const p = platSpot(hover); ctx.globalAlpha = .6; for (const [r, ...q] of platParts(p)) ctx.drawImage(platImg(p), ...r, ...q); ctx.globalAlpha = 1; ctx.strokeRect(p[1] * T, p[2] * T, p[3] * T, T); }
     else if (tool === 'Del') { const i = propAt(hover), j = platAt(Math.floor(hover.x), Math.floor(hover.y)); if (j >= 0) { const p = R.plats[j]; ctx.strokeRect(p[1] * T, p[2] * T, p[3] * T, T); } else if (i >= 0) for (const [, ...q] of pieceParts(R.props[i])) ctx.strokeRect(...q); }
     else ctx.strokeRect(Math.floor(hover.x) * T, Math.floor(hover.y) * T, T, T);
   }
@@ -251,7 +279,8 @@ function frame(t) { acc = Math.min(acc + (t - last) / 1000, 0.1); last = t; whil
 const snap = () => { undoStack.push(JSON.stringify(R)); if (undoStack.length > 60) undoStack.shift(); };
 const toTile = e => { const b = cv.getBoundingClientRect(), x = ((e.clientX - b.left) * view.d - view.ox) / view.s / T, y = ((e.clientY - b.top) * view.d - view.oy) / view.s / T; return x >= 0 && y >= 0 && x < COLS && y < ROWS ? { x, y } : null; };
 function spot(p) {   // THE PIECE IN HAND, STANDING ON THE FIRST FLOOR UNDER THE PEN, MIDDLE SNAPPED TO HALF TILES
-  const id = $('prop').value, x = Math.round(p.x * 2) / 2; if (PIECES[id].hang) return [id, x, Math.round(p.y * 2) / 2];
+  const id = $('prop').value, x = PIECES[id].stairs ? Math.round(p.x) : Math.round(p.x * 2) / 2;   // STAIRS STAY ON THE TILE GRID
+  if (PIECES[id].hang) return [id, x, Math.round(p.y * 2) / 2];
   let y = Math.floor(p.y); const cx = Math.min(COLS - 1, Math.floor(x)); while (y > 0 && solid(cx, y)) y--; while (y < ROWS && !solid(cx, y)) y++; return [id, x, y];
 }
 const propAt = p => { for (let i = R.props.length - 1; i >= 0; i--) if (pieceParts(R.props[i]).some(([, x, y, w, h]) => p.x * T >= x && p.x * T < x + w && p.y * T >= y && p.y * T < y + h)) return i; return -1; };
@@ -266,7 +295,7 @@ function paintTo(p) {   // FILLS IN THE CELLS BETWEEN TWO PEN READINGS
   for (let i = 0; i <= n; i++) { const x = Math.floor(a.x + (p.x - a.x) * i / n), y = Math.floor(a.y + (p.y - a.y) * i / n); if (R.mask[y][x] !== v) { R.mask[y][x] = v; dirty = true; } }
   painting = p; freeNova();
 }
-function freeNova() { for (let i = 0; i < ROWS && hits(N.x, N.y); i++) N.y -= T; if (N.y < N.h || hits(N.x, N.y)) respawn(); }
+function freeNova() { N.from = N.y; for (let i = 0; i < ROWS && hits(N.x, N.y); i++) N.y -= T; if (N.y < N.h || hits(N.x, N.y)) respawn(); }
 function respawn() { N.vx = N.vy = 0; for (let y = ROWS; y > 3; y--) for (let x = COLS - 5; x > 0; x--) if (solid(x, y) && !hits((x + .5) * T, y * T)) { N.x = (x + .5) * T; N.y = y * T; return; } }
 cv.onpointerdown = e => {
   const p = toTile(e); if (!p || e.button) return; document.activeElement.blur(); cv.setPointerCapture(e.pointerId); hover = p;
@@ -282,15 +311,16 @@ cv.onpointerup = cv.onpointercancel = e => {
 cv.onpointerleave = () => { hover = null; };
 for (const t of ['Solid', 'Erase', 'Plat', 'Prop', 'Del']) $('t' + t).onclick = () => { tool = t; for (const u of ['Solid', 'Erase', 'Plat', 'Prop', 'Del']) $('t' + u).classList.toggle('on', u === t); };
 $('prop').innerHTML = Object.entries(PIECES).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join(''); $('prop').onchange = () => $('tProp').click(); $('pkind').onchange = () => $('tPlat').click();
-const showLook = () => { $('fancy').checked = R.fancy; for (const k in LOOK0) { $(k).value = R.look[k]; $('v_' + k).textContent = (+R.look[k]).toFixed(2); } };
+const showLook = () => { $('fancy').checked = R.fancy; $('oneWay').checked = R.oneWay; for (const k in LOOK0) { $(k).value = R.look[k]; $('v_' + k).textContent = (+R.look[k]).toFixed(2); } };
 for (const k in LOOK0) $(k).oninput = () => { R.look[k] = +$(k).value; showLook(); dirty = true; save(); };
 const changed = () => { dirty = true; showLook(); freeNova(); save(); };
 $('undo').onclick = () => { if (undoStack.length) { R = JSON.parse(undoStack.pop()); changed(); } };
 $('reset').onclick = () => { snap(); R = startRoom(); changed(); };
 $('shuffle').onclick = () => { snap(); R.seed = (R.seed % 9999) + 1; changed(); };
+$('swap').onclick = () => { snap(); const to = R.plats.some(p => p[0] === 'cave') ? 'long' : 'cave'; R.plats = R.plats.map(([, ...p]) => [to, ...p]); changed(); };
 $('asDrawn').onclick = () => { snap(); R.look = { ...LOOK0 }; changed(); };
 $('reload').onclick = loadArt;
-$('fancy').onchange = () => { snap(); R.fancy = $('fancy').checked; changed(); }; $('close').onchange = resize;
+$('fancy').onchange = () => { snap(); R.fancy = $('fancy').checked; changed(); }; $('close').onchange = resize; $('oneWay').onchange = () => { R.oneWay = $('oneWay').checked; changed(); };
 addEventListener('keydown', e => { if (/INPUT|SELECT/.test(e.target.tagName) && e.target.type !== 'checkbox') return; if (/^Arrow|^Space$/.test(e.code)) e.preventDefault(); if (!e.repeat && /^(Space|ArrowUp|KeyW)$/.test(e.code)) keys.jump = true; keys[e.code] = true; });
 addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 new ResizeObserver(resize).observe(stage); resize(); showLook(); freeNova();

@@ -532,7 +532,13 @@
 ### Step 22 as built (Room Lab: platforms, Dec 16 2026)
 - **Sheet:** `roomTest/platforms.png`, 320 x 320 = 4 x 4 tiles at 80 px per tile, drawn at 0.5. Row 0 = fixed 4-wide platform. Row 2 = left half (end, middle, middle, center), row 3 = right half (center, middle, middle, end).
 - **Long platforms:** `BlockFill.layPlatform(w)` returns the sheet tile for each tile across. Left art stays left of the center and right art right of it (shading). 4 wide and up get the center piece; odd widths have one more tile on the left; 2 and 3 wide are ends only.
-- **Room data:** `plats: [[kind, x, y, width]]`, 1 tile thick and solid on all sides (not one-way). They are not part of the stone grid, so they never get blocks or trim. Rooms saved before this get the default platforms added where there is air.
+- **Room data:** `plats: [[kind, x, y, width]]`, 1 tile thick and solid on all sides (not one-way). (Step 23 added a jump-through switch.) They are not part of the stone grid, so they never get blocks or trim. Rooms saved before this get the default platforms added where there is air.
+
+### Step 23 as built (Room Lab: cave platforms, stairs, statue, obelisk, Dec 17 2026)
+- **Cave platforms:** `platforms_v2.png`, 4 x 2 tiles, counted 1-8 like reading: 3 = left end, 8 = right end, 1 2 4 5 6 7 = middles in any order. `BlockFill.layCave(w, seed)`; if the sheet is rearranged, change only the `CAVE` numbers above it. The bottom 2 px of each tile are skipped (tiles 1 + 2 have a faint stray line there). Platform kind is `cave`; SWAP ALL flips a room between cave and tech.
+- **Stairs:** `stairs.png`, 2 x 2 tiles, rising right; the left version is mirrored. The empty 10 px above the top step are cut and the rest is stretched to 80 x 80, so the top step is level with the floor. `STEPS` holds each step's left + top; re-measure if the art changes. Nova climbs lips up to 15 px without jumping.
+- **Jump-through platforms** (`oneWay`, on by default, checkbox in the tool): solid only when her feet start at or above the top. Why: her jump clears about 4.5 tiles but walking under a 1-tile-thick platform needs about 4.7, so a solid platform she can jump onto also blocks the path below it.
+- **Pieces** can now have their own image (`img`), for `statue.png` and `obelisk.png` (4 x 4 tiles each).
 
 ### Rig Lab: hood, scarf and part visibility (Nov 24 2026)
 - Hood and scarf are their own parts (`ART_NAMES`, frames 1 and 2). Draw order at the top: head, then scarf, then hood (the scarf goes under the hood). The hood rides the head exactly; the scarf rides a blend of chest and head set by **Body → Scarf follows head** (`scarfFollow`, 0 = chest, 1 = head, default .5, saved in `shared.body`). **Body → Scarf tilt °** (`scarfTilt`, default 0) adds a fixed rotation about the scarf pivot. The chest/head angle blend wraps the short way round (chRot can be about -295° = +65°).

@@ -154,5 +154,14 @@
     return [[0, 2], ...mid(l, i => i === l - 1 && l > 1 ? 2 : 1, 2), [3, 2], [0, 3], ...mid(r, i => i === 0 ? 1 : 2, 3), [3, 3]];   // THE MIDDLE NEXT TO THE CENTER IS ITS DRAWN NEIGHBOUR, THE OTHER ONE REPEATS
   }
 
-  root.BlockFill = { fillRun, layBlocks, layRoom, layPlatform, sheetRect, rng };
+  // CAVE PLATFORMS (platforms_v2.png, 4 x 2 TILES, COUNTED 1-8 LIKE READING): 3 = LEFT END, 8 = RIGHT END, THE REST ARE MIDDLES THAT GO IN ANY ORDER.
+  // RANDOM MIDDLES, NEVER THE SAME ONE TWICE IN A ROW. SAME RETURN AS layPlatform
+  const CAVE = { left: 3, right: 8, middles: [1, 2, 4, 5, 6, 7] };
+  function layCave(w, seed) {
+    const rand = rng(mix(seed, w, 77)), n = [CAVE.left]; let last = 0;
+    for (let i = 0; i < w - 2; i++) { const pool = CAVE.middles.filter(m => m !== last); last = pool[Math.floor(rand() * pool.length)]; n.push(last); }
+    return [...n, CAVE.right].map(t => [(t - 1) % 4, (t - 1) >> 2]);
+  }
+
+  root.BlockFill = { fillRun, layBlocks, layRoom, layPlatform, layCave, sheetRect, rng };
 })(typeof window !== 'undefined' ? window : globalThis);

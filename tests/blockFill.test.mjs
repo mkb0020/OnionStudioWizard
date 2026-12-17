@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../src/js/blockFill.js';
-const { fillRun, layBlocks, layRoom, layPlatform, sheetRect, rng } = globalThis.BlockFill;
+const { fillRun, layBlocks, layRoom, layPlatform, layCave, sheetRect, rng } = globalThis.BlockFill;
 
 test('runs always add up exactly', () => {
   const r = rng(1);
@@ -60,4 +60,12 @@ test('long platforms: right width, ends at the ends, left art never right of rig
     if (w >= 4) { const i = side.indexOf(3); assert.deepEqual([p[i - 1], p[i]], [[3, 2], [0, 3]]); assert.equal(p.filter(([c, r]) => (c === 3 && r === 2) || (c === 0 && r === 3)).length, 2); }
   }
   assert.deepEqual(layPlatform(8), [[0, 2], [1, 2], [2, 2], [3, 2], [0, 3], [1, 3], [2, 3], [3, 3]]);   // EXACTLY AS DRAWN
+});
+
+test('cave platforms: right width, ends only at the ends, no middle twice in a row', () => {
+  for (let seed = 0; seed < 50; seed++) for (let w = 2; w <= 24; w++) {
+    const n = layCave(w, seed).map(([c, r]) => r * 4 + c + 1);
+    assert.equal(n.length, w); assert.equal(n[0], 3); assert.equal(n[w - 1], 8);
+    n.slice(1, -1).forEach((t, i, m) => { assert.ok(t !== 3 && t !== 8); assert.ok(i === 0 || t !== m[i - 1]); });
+  }
 });
