@@ -526,7 +526,7 @@
 - **Look:** air -> light stone -> carved trim -> dark fill. `BlockFill.layRoom` in `src/js/blockFill.js`; the room is now 48 x 27 tiles (one full 1920 x 1080 screen).
 - **Sizes:** floor and ceiling stone 1.5 tiles, wall stone 1, trim 1.5 everywhere. Floor or ceiling + trim = 3 whole tiles, so fill rows line up; wall + trim = 2.5, taken up by the 1.5-long fill blocks. Ceilings reuse the floor blocks. One trim thickness is enough, no 1-tile version needed.
 - **Trim lengths:** straight pieces are 1.5 long. Leftover half tiles get a half-tile spacer cut from the middle of straight piece 2 (`gap` in `layRoom`).
-- **Sheets (split in two Dec 18 2026):** `roomTest/fills.png`, 320 x 240: dark fill long / medium / small. `roomTest/trim.png`, 320 x 160: straight trim (across), then corners (bottom-left, top-left, top-right, bottom-right; `turn` table). There is no up-down row any more: the across pieces are drawn on their side for walls (`turn` on the piece, `putTurned` in Room Lab), so art that has a right way up (carvings) would need its own up-down row again.
+- **Sheets (split in two Dec 18 2026):** `roomTest/fills.png`, 320 x 240: dark fill long / medium / small. `roomTest/trim.png`, 320 x 240: trim across, trim up-down, corners (bottom-left, top-left, top-right, bottom-right; `turn` table).
 - **Limits:** solid areas need about 4 tiles of thickness before trim + fill appear; thinner slabs are all light stone. Steps only 1 tile high make two trim corners overlap.
 
 ### Step 22 as built (Room Lab: platforms, Dec 16 2026)

@@ -177,7 +177,6 @@ function bake() {
   dirty = false; const s = view.s, g = baked.getContext('2d'); baked.width = Math.round(W * s); baked.height = Math.round(H * s); g.imageSmoothingQuality = 'high';
   const L = R.look, px = v => Math.round(v * s);   // WHOLE DEVICE PIXELS, SO BLOCKS NEVER SHOW A HAIRLINE GAP
   const put = (im, r, x, y, w, h, flip) => { if (!im) return; const X = px(x), Y = px(y), w2 = px(x + w) - X, h2 = px(y + h) - Y; if (!flip) return g.drawImage(im, ...r, X, Y, w2, h2); g.save(); g.translate(X * 2 + w2, 0); g.scale(-1, 1); g.drawImage(im, ...r, X, Y, w2, h2); g.restore(); };
-  const putTurned = (im, r, x, y, w, h) => { const X = px(x), Y = px(y); g.save(); g.transform(0, 1, 1, 0, X, Y); g.drawImage(im, ...r, 0, 0, px(y + h) - Y, px(x + w) - X); g.restore(); };   // x AND y SWAPPED
   if (IMG.bg) { const k = Math.max(W / IMG.bg.width, H / IMG.bg.height), w = IMG.bg.width * k, h = IMG.bg.height * k; put(IMG.bg, [0, 0, IMG.bg.width, IMG.bg.height], (W - w) / 2, (H - h) * L.by, w, h); }
   if (L.hz > 0) { g.globalAlpha = L.hz; g.fillStyle = HAZE; g.fillRect(0, 0, baked.width, baked.height); g.globalAlpha = 1; }
   {
@@ -192,7 +191,7 @@ function bake() {
   nBlocks = list.length;
   for (const [sheet, im, f] of [['dark', IMG.fills, `brightness(${L.fb})`], ['light', IMG.blocks, `brightness(${L.bb}) saturate(${L.bs})`], ['trim', IMG.trim, `brightness(${L.tb})`]]) {
     if (!im) continue; const u = im.width / 16; g.filter = f;
-    for (const b of list) if (b.sheet === sheet) (b.turn ? putTurned : put)(im, b.src.map(v => v * u), b.x * half, b.y * half, b.w * half, b.h * half);
+    for (const b of list) if (b.sheet === sheet) put(im, b.src.map(v => v * u), b.x * half, b.y * half, b.w * half, b.h * half);
     g.filter = 'none';
   }
   g.filter = `brightness(${L.pb})`; for (const p of R.plats) for (const [src, x, y, w, h] of platParts(p)) put(platImg(p), src, x, y, w, h); g.filter = 'none';

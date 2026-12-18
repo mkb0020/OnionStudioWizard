@@ -73,8 +73,7 @@
   // ANY LENGTH IN HALF TILES. A LONE HALF (ONLY IN ODD LITTLE CORNERS) COMES BACK AS 1
   const runHalves = (n, rand) => n === 1 ? [1] : fillRun(n / 2, rand);
 
-  // RETURNS [{sheet:'light'|'dark'|'trim', x, y, w, h, src:[x, y, w, h], turn}], ALL IN HALF TILES. src IS THE SPOT ON THAT SHEET: light = blocks.png (16 x 24), dark = fills.png (16 x 12), trim = trim.png (16 x 8).
-  // turn: DRAW IT WITH x AND y SWAPPED (trim.png ONLY HAS ACROSS PIECES, SO THE UP-DOWN TRIM IS THE SAME ART ON ITS SIDE. SWAPPING KEEPS THE LIGHT COMING FROM THE TOP LEFT)
+  // RETURNS [{sheet:'light'|'dark'|'trim', x, y, w, h, src:[x, y, w, h]}], ALL IN HALF TILES. src IS THE SPOT ON THAT SHEET: light = blocks.png (16 x 24), dark = fills.png (16 x 12), trim = trim.png (16 x 12).
   function layRoom(cols, rows, solid, seed, variants = 4) {
     const W = cols * 2 + PAD * 2, H = rows * 2 + PAD * 2, clamp = (v, n) => v < 0 ? 0 : v >= n ? n - 1 : v;
     const grid = f => { const a = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a[y * W + x] = f(x, y) ? 1 : 0; const g = (x, y) => a[clamp(y, H) * W + clamp(x, W)]; g.a = a; return g; };
@@ -85,7 +84,7 @@
     const air = grid((x, y) => !solid(clamp((x - PAD) >> 1, cols), clamp((y - PAD) >> 1, rows)));
     const skin = near(air, SKIN.wall, SKIN.wall, SKIN.floor, SKIN.ceil), outer = near(skin, BAND, BAND, BAND, BAND);
     const core = grid((x, y) => !outer(x, y)), banded = near(core, BAND, BAND, BAND, BAND), light = grid((x, y) => !air(x, y) && !banded(x, y));
-    const out = [], add = (sheet, x, y, w, h, src, turn = false) => { x -= PAD; y -= PAD; if (x + w > 0 && y + h > 0 && x < cols * 2 && y < rows * 2) out.push({ sheet, x, y, w, h, src, turn }); };
+    const out = [], add = (sheet, x, y, w, h, src) => { x -= PAD; y -= PAD; if (x + w > 0 && y + h > 0 && x < cols * 2 && y < rows * 2) out.push({ sheet, x, y, w, h, src }); };
 
     // STONE: TAKE EACH ROW'S RUN, SEE HOW FAR DOWN IT KEEPS THE SAME SHAPE, SPLIT THAT INTO COURSES, FILL EACH COURSE
     const stone = (g, sheet) => {
@@ -117,15 +116,15 @@
     const E = 0.05, inset = (x, y, w, h) => [x + E, y + E, w - E * 2, h - E * 2];   // SKIPS THE ROUNDED PIXEL AT EACH PIECE'S CORNERS, SO JOINS CLOSE UP
     const straight = (x, y, len, across) => {
       if (len <= 0) return; const rand = rng(mix(seed + 55, x, y)), n = Math.floor(len / BAND), gaps = len % BAND; let p = 0;
-      const put = (w, src) => { across ? add('trim', x + p, y, w, BAND, src) : add('trim', x, y + p, BAND, w, src, true); p += w; };
-      const gap = () => put(1, [5.25, 1 + E, 1, 3 - E * 2]);   // HALF TILE, CUT FROM THE MIDDLE OF PIECE 2
+      const put = (w, src) => { across ? add('trim', x + p, y, w, BAND, src) : add('trim', x, y + p, BAND, w, src); p += w; };
+      const gap = () => put(1, across ? [5.25, 1 + E, 1, 3 - E * 2] : [4 + E, 6.25, 3 - E * 2, 1]);   // HALF TILE, CUT FROM THE MIDDLE OF PIECE 2
       if (gaps === 2) gap();
-      for (let i = 0, last = -1; i < n; i++) { if (gaps === 1 && i === n >> 1) gap(); let v = Math.floor(rand() * variants); if (v === last) v = (v + 1) % variants; last = v; put(BAND, inset(v * 4, 1, 3, 3)); }
+      for (let i = 0, last = -1; i < n; i++) { if (gaps === 1 && i === n >> 1) gap(); let v = Math.floor(rand() * variants); if (v === last) v = (v + 1) % variants; last = v; put(BAND, inset(v * 4, across ? 1 : 5, 3, 3)); }
       if (gaps === 2 || (gaps === 1 && n === 0)) gap();
     };
     // CORNERS BY WHICH TWO SIDES THE BAND LEAVES THROUGH
     const turn = { 'up,right': 0, 'down,right': 1, 'down,left': 2, 'up,left': 3 };
-    const corner = (x, y, dir) => add('trim', x, y, BAND, BAND, inset(turn[dir] * 4, 5, 3, 3));
+    const corner = (x, y, dir) => add('trim', x, y, BAND, BAND, inset(turn[dir] * 4, 9, 3, 3));
     for (let y = 1; y < H; y++) for (let x = 1; x < W; x++) {
       const nw = core(x - 1, y - 1), ne = core(x, y - 1), sw = core(x - 1, y), se = core(x, y), n = nw + ne + sw + se; if (n !== 1 && n !== 3) continue;
       const is = n === 1 ? 1 : 0, at = nw === is ? 'nw' : ne === is ? 'ne' : sw === is ? 'sw' : 'se';   // THE ODD ONE OUT OF THE FOUR
