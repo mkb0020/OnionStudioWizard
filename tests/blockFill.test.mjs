@@ -43,6 +43,15 @@ test('fancy room with a ledge and a doorway: every half tile covered exactly onc
   }
 });
 
+test('fancy room: every crop stays on its own sheet', () => {
+  const size = { light: [16, 24], dark: [16, 12], trim: [16, 8] }, seen = new Set();
+  for (let seed = 0; seed < 30; seed++) for (const b of layRoom(48, 27, (x, y) => x < 5 || x >= 43 || y < 4 || y >= 22 || (x < 14 && y >= 17), seed)) {
+    const [x, y, w, h] = b.src, [W, H] = size[b.sheet]; seen.add(b.sheet + b.turn);
+    assert.ok(x >= 0 && y >= 0 && x + w <= W && y + h <= H, `${b.sheet} ${b.src}`);
+  }
+  assert.deepEqual([...seen].sort(), ['darkfalse', 'lightfalse', 'trimfalse', 'trimtrue']);
+});
+
 test('fancy room: any scribble is fully covered and nothing lands on air', () => {
   for (let seed = 0; seed < 150; seed++) {
     const r = rng(seed), C = 36, R = 26, m = Array.from({ length: R }, () => Array(C).fill(true));

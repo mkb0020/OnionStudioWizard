@@ -111,7 +111,7 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
 // ROOM LAB: A SMALL TEST ROOM FOR MK'S BLOCKS, COLUMNS AND BACKGROUND. THE GRID IS FOR COLLISION, js/blockFill.js LAYS THE BLOCK ART OVER IT.
 // WORLD UNITS = GAME PX AT 1920 x 1080, 40 PER TILE.
 const T = 40, COLS = 48, ROWS = 27, W = COLS * T, H = ROWS * T, KEY = 'roomLab_v2';
-const DIR = 'assets/images/map/roomTest/', SRC = { bg: DIR + 'bg.png', blocks: DIR + 'blocks.png', trim: DIR + 'fills_and_trim.png', plats: DIR + 'platforms.png', cave: DIR + 'platforms_v2.png', stairs: DIR + 'stairs.png', statue: DIR + 'statue.png', obelisk: DIR + 'obelisk.png', columns: DIR + 'columns.png', idle: 'assets/images/nova/sprites/idle.png', run: 'assets/images/nova/sprites/run.png', jump: 'assets/images/nova/sprites/jump.png' };
+const DIR = 'assets/images/map/roomTest/', SRC = { bg: DIR + 'bg.png', blocks: DIR + 'blocks.png', fills: DIR + 'fills.png', trim: DIR + 'trim.png', plats: DIR + 'platforms.png', cave: DIR + 'platforms_v2.png', stairs: DIR + 'stairs.png', statue: DIR + 'statue.png', obelisk: DIR + 'obelisk.png', columns: DIR + 'columns.png', idle: 'assets/images/nova/sprites/idle.png', run: 'assets/images/nova/sprites/run.png', jump: 'assets/images/nova/sprites/jump.png' };
 const COL_SCALE = 0.5;   // columns.png IS DRAWN AT 80 PX PER TILE. blocks.png WORKS AT ANY SIZE (IT IS ALWAYS 8 TILES WIDE)
 const MORTAR = '#100c33', HAZE = '#8286e0';   // MORTAR SHOWS THROUGH THE ROUNDED BLOCK CORNERS
 // PIECES ON columns.png: [x, y, w, h]. hang = ANCHORED BY ITS TOP. tall = CAP + PLAIN SHAFT + BASE, STRETCHED FROM FLOOR TO CEILING BY REPEATING THE SHAFT
@@ -177,6 +177,7 @@ function bake() {
   dirty = false; const s = view.s, g = baked.getContext('2d'); baked.width = Math.round(W * s); baked.height = Math.round(H * s); g.imageSmoothingQuality = 'high';
   const L = R.look, px = v => Math.round(v * s);   // WHOLE DEVICE PIXELS, SO BLOCKS NEVER SHOW A HAIRLINE GAP
   const put = (im, r, x, y, w, h, flip) => { if (!im) return; const X = px(x), Y = px(y), w2 = px(x + w) - X, h2 = px(y + h) - Y; if (!flip) return g.drawImage(im, ...r, X, Y, w2, h2); g.save(); g.translate(X * 2 + w2, 0); g.scale(-1, 1); g.drawImage(im, ...r, X, Y, w2, h2); g.restore(); };
+  const putTurned = (im, r, x, y, w, h) => { const X = px(x), Y = px(y); g.save(); g.transform(0, 1, 1, 0, X, Y); g.drawImage(im, ...r, 0, 0, px(y + h) - Y, px(x + w) - X); g.restore(); };   // x AND y SWAPPED
   if (IMG.bg) { const k = Math.max(W / IMG.bg.width, H / IMG.bg.height), w = IMG.bg.width * k, h = IMG.bg.height * k; put(IMG.bg, [0, 0, IMG.bg.width, IMG.bg.height], (W - w) / 2, (H - h) * L.by, w, h); }
   if (L.hz > 0) { g.globalAlpha = L.hz; g.fillStyle = HAZE; g.fillRect(0, 0, baked.width, baked.height); g.globalAlpha = 1; }
   {
@@ -186,12 +187,12 @@ function bake() {
   }
   g.fillStyle = MORTAR;
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (R.mask[y][x]) g.fillRect(px(x * T), px(y * T), px(x * T + T) - px(x * T), px(y * T + T) - px(y * T));
-  const on = (x, y) => !!R.mask[y][x], half = T / 2, fancy = R.fancy && IMG.trim;
+  const on = (x, y) => !!R.mask[y][x], half = T / 2, fancy = R.fancy && IMG.trim && IMG.fills;
   const list = fancy ? BlockFill.layRoom(COLS, ROWS, on, R.seed) : BlockFill.layBlocks(COLS, ROWS, on, R.seed).map(b => { const q = BlockFill.sheetRect(b); return { ...b, sheet: 'light', src: [q.x, q.y, q.w, q.h] }; });
   nBlocks = list.length;
-  for (const [sheet, im, f] of [['dark', IMG.trim, `brightness(${L.fb})`], ['light', IMG.blocks, `brightness(${L.bb}) saturate(${L.bs})`], ['trim', IMG.trim, `brightness(${L.tb})`]]) {
+  for (const [sheet, im, f] of [['dark', IMG.fills, `brightness(${L.fb})`], ['light', IMG.blocks, `brightness(${L.bb}) saturate(${L.bs})`], ['trim', IMG.trim, `brightness(${L.tb})`]]) {
     if (!im) continue; const u = im.width / 16; g.filter = f;
-    for (const b of list) if (b.sheet === sheet) put(im, b.src.map(v => v * u), b.x * half, b.y * half, b.w * half, b.h * half);
+    for (const b of list) if (b.sheet === sheet) (b.turn ? putTurned : put)(im, b.src.map(v => v * u), b.x * half, b.y * half, b.w * half, b.h * half);
     g.filter = 'none';
   }
   g.filter = `brightness(${L.pb})`; for (const p of R.plats) for (const [src, x, y, w, h] of platParts(p)) put(platImg(p), src, x, y, w, h); g.filter = 'none';
