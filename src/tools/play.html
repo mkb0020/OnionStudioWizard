@@ -10,7 +10,8 @@
 <script src="js/audio.js"></script>  <!-- SFX (WEB AUDIO). PLAIN FILE, NO DOM: REUSABLE IN THE GAME -->
 <script src="js/musicEngine.js"></script>  <!-- THE LAYERED SECTION MUSIC (SAME ENGINE AS THE DJ BOOTH AND THE GAME) -->
 <script src="js/puppetRig.js"></script>  <!-- LIVE CODE PUPPETS (THE SPINDLER, SWARM): SAME CORE AS THE PUPPET RIG TOOL -->
-<script src="js/flySwarm.js"></script>  <!-- SWARM'S FLIES + DISSOLVING GHOST: SAME CODE AS SWARM LAB -->
+<script src="js/flySwarm.js"></script>
+<script src="js/critterLimbs.js"></script>  <!-- MANTICORE WING + TAIL: CHAINED FROM DRAWN PIECES IN CODE -->  <!-- SWARM'S FLIES + DISSOLVING GHOST: SAME CODE AS SWARM LAB -->
 <title>PLAY - Sprite Playground</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#030013}
@@ -625,9 +626,10 @@ async function loadAssets() {
   try { IMG.arcade = await loadImg(ARCADE.src); buildArcade(); } catch (e) { console.warn('[play] no arcade backdrop (' + e.message + ')'); }      // OPTIONAL: PLAY RUNS WITHOUT THEM
   try { IMG.bgBottom = await loadImg(BG_BOTTOM.src); } catch (e) { console.warn('[play] no floor strip (' + e.message + ')'); }
   for (const [kind, K] of Object.entries(CRITTER_KINDS)) {
-    for (const st of ['idle', 'walk', 'smash']) if (K[st] && K[st].src) IMG['critter_' + kind + '_' + st] = await loadImg(CRITTER_DIR + K[st].src);   // NO walk SHEET = IDLE-ONLY CRITTER. NO src = DRAWN IN CODE (SWARM)
+    for (const st of ['idle', 'walk', 'sit', 'smash']) if (K[st] && K[st].src) IMG['critter_' + kind + '_' + st] = await loadImg(CRITTER_DIR + K[st].src);   // NO walk SHEET = IDLE-ONLY CRITTER. NO src = DRAWN IN CODE (SWARM)
     if (K.swarm) try { IMG['critter_' + kind + '_flies'] = await loadImg(CRITTER_DIR + K.swarm.src); } catch (e) { console.warn('[play] ' + kind + ': no fly sprites (' + e.message + ')'); }
     if (K.pat) try { const im = await loadImg(CRITTER_DIR + K.pat.src); IMG['critter_' + kind + '_pat'] = im; K.pat.tops = measureHeadTops(im, K.pat); } catch (e) { console.warn('[play] ' + kind + ': no head pat sheet (' + e.message + ')'); }
+    if (K.limbs) try { await loadLimbs(kind, K); } catch (e) { console.warn('[play] ' + kind + ': wing / tail off (' + e.message + ')'); }   // OPTIONAL: THE BODY STILL WALKS WITHOUT THEM
     if (K.puppet) try { await loadPuppet(kind, K); } catch (e) { console.warn('[play] ' + kind + ': puppet off, using the sheets (' + e.message + ')'); }   // OPTIONAL
   }
   try { IMG.worm = await loadImg(CRITTER_DIR + WORM.src); IMG.wormRocks = await loadImg(WORM_FX.rockSrc); IMG.wormSmoke = await loadImg(WORM_FX.smokeSrc); } catch (e) { console.warn('[play] worm off: ' + e.message); worm.on = false; }   // OPTIONAL
@@ -1137,6 +1139,55 @@ const CRITTER_KINDS = {
     // (PUPPET RIG TOOL OR THE JSON). UNTIL THEN, OR IF THE RIG FAILS TO LOAD, THE idle / walk SHEETS + head TWITCH ABOVE ARE USED. on: false = SHEETS
     puppet: { on: true, rig: 'json_files/critters/spindler_rig.json', store: 'puppetRig_spindler_v1' },
   },
+  manticore: {   // WINGED LION WITH THE SCORPION TAIL. LOOKS ONLY FOR NOW (NO DAMAGE, NO COLLISION). WING + TAIL ARE BUILT IN CODE: SEE limbs BELOW
+    // ALL THREE SHEETS: 600 PX CELLS IN A GRID (cols), FACING RIGHT, FEET ON THE CELL BOTTOM. THEY HOLD ONLY THE WING BASE + TAIL BASE
+    idle: { src: 'manticore_idle.png', frames: 8, cols: 4, fps: 6 },
+    // stepPx 22: THE PLANTED FRONT FOOT SLIDES ~22 ART PX PER FRAME (370 -> 344 -> 323 -> 301). THE 16 FRAMES = THE SAME STRIDE TWICE (walkCycles 2 BELOW)
+    walk: { src: 'manticore_walk.png', frames: 16, cols: 4, fps: 10 },
+    // SIT: A LOOP HE DROPS INTO FROM IDLE NOW AND THEN (sitChance), FOR sitTime SECONDS. FRONT PAWS SIT 27 PX FURTHER RIGHT THAN WHEN STANDING, SO ITS OWN anchorX
+    sit: { src: 'manticore_sit.png', frames: 6, cols: 6, fps: 5, anchorX: 327 },
+    frame: 600, scale: 1, anchorX: 300, stepPx: 22, hitW: 230, hitH: 170, stepUp: 14,   // scale 1 = BODY ~175 PX TALL ON SCREEN, ~230 LONG (BIGGER THAN NOVA)
+    idleTime: [2, 4.5], walkTime: [2, 4.5], turnChance: 0.4, pauseAfterTurn: [0.8, 1.8], leash: 550,
+    sitChance: 0.35, sitTime: [4, 9],
+    limbs: {   // js/critterLimbs.js. ALL NUMBERS = ART PX IN THE 600 CELL (FACING RIGHT) OR DEGREES. EVERYTHING HERE IS SAFE TO TUNE BY HAND
+      src: 'manticore_wing_and_tail.png', cell: 600,
+      // WHERE THE WING / TAIL ATTACH ON FRAME 0 OF EACH SHEET (WING = MIDDLE OF THE DARK WING BASE, TAIL = MIDDLE OF THE TAIL STUB, A LITTLE IN FROM ITS POINT).
+      // THE OTHER FRAMES ARE FOUND BY TRACKING THESE POINTS THROUGH THE SHEET AT LOAD. REDREW A SHEET AND THE BASE MOVED? MOVE ITS SEED (F1 SHOWS THE DOTS)
+      colors: { wing: '#1a165e' },   // THE WING BASE IS FOUND BY ITS COLOUR (THE WING BONE COLOUR) RATHER THAN ITS SHAPE
+      seeds: { idle: { wing: [344, 392], tail: [140, 392] }, walk: { wing: [344, 392], tail: [140, 392] }, sit: { wing: [317, 421], tail: [226, 574] } },
+      wing: {
+        // PIECES AS DRAWN ON THE PARTS SHEET [col, row]: ARM (shoulder = MIDDLE OF THE BULB, wrist = WHERE THE FINGERS MEET), FINGERS TOP -> BOTTOM (tip = END OF EACH)
+        arm: { cell: [1, 0], shoulder: [312, 372], wrist: [396, 243] },
+        fingers: [{ cell: [4, 0], tip: [50, 231] }, { cell: [3, 0], tip: [100, 323] }, { cell: [2, 0], tip: [183, 421] }],
+        scale: 1, mount: [-12, -6],   // mount = SHOULDER OFFSET FROM THE WING BASE (ART PX). scale 1 = AS DRAWN
+        walkCycles: 2, bobs: 2, lag: 0.7,   // WALK: STRIDES IN THE SHEET, WING BOBS PER STRIDE; lag = HOW FAR EACH FINGER TRAILS THE ARM (RADIANS OF THE SWAY)
+        // PER STATE (DEGREES, FACING RIGHT; + = CLOCKWISE ON SCREEN): arm = TURN ROUND THE SHOULDER (- = WRIST TIPS BACK), hand = ALL FINGERS ROUND THE WRIST
+        // (- = TIPS DOWN, + = TIPS UP), *Sway = HOW FAR IT RIDES THE BOB / BREATH, spread 1 = FINGERS AS DRAWN, < 1 = CLOSED ONTO THE LOWEST FINGER (FOLDED),
+        // > 1 = FANNED UP. period = SECONDS PER BREATH (IDLE / SIT)
+        pose: {
+          idle: { arm: 0, armSway: 2.5, hand: 0, handSway: 3, spread: 1, spreadSway: 0.03, fingerSway: 2, period: 2.6 },
+          walk: { arm: -2, armSway: 2.5, hand: -4, handSway: 3, spread: 0.9, spreadSway: 0.04, fingerSway: 2 },
+          sit:  { arm: -16, armSway: 1.5, hand: -4, handSway: 2, spread: 0.55, spreadSway: 0.02, fingerSway: 1.5, period: 3.2 },
+        },
+        stretch: { every: [6, 14], time: [0.45, 0.7, 0.8], arm: -8, hand: 12, spread: 1.2 },   // IDLE / SIT: NOW AND THEN THE WING OPENS WIDE (arm / hand / spread AT FULL STRETCH), HOLDS, FOLDS
+        web: { color: '#2c1d7c', light: '#8a6cf0', shade: 0.35, edge: '#1a165e', edgeW: 3, alpha: 0.82, sag: 0.12, lobes: 2, lastLobes: 3, lobeDepth: 7 },   // WEBBING, DRAWN IN CODE
+        far: { on: true, dx: -26, dy: -14, dark: 0.45, tint: '#170032', lag: 0.12, arm: -6, spread: 0.95 },   // FAR WING: DARKER COPY BEHIND THE BODY, NUDGED UP / BACK, A HAIR LATE
+      },
+      tail: {
+        // seg = ONE SEGMENT [col, row]: root = MIDDLE OF ITS ROUND (BODY-SIDE) END, axis = DIRECTION IT POINTS FROM THERE (TOWARD ITS SPIKE).
+        // tip = THE STINGER: joint / axis = THE CHAIN END + HEADING IT WAS DRAWN AGAINST (FROM THE FULL TAIL REFERENCE). scale = x ON TOP OF THE CHAIN'S
+        seg: { cell: [1, 1], root: [296, 410], axis: 166 },
+        tip: { cell: [2, 1], joint: [256, 180], axis: 10, scale: 1 },
+        // count SEGMENTS spacing PX APART, EACH TURNED curl + curlStep x i DEGREES MORE (A TIGHTER CURL AT THE BASE), THE LAST taper.count SHRINKING x ratio EACH.
+        // THESE WERE FITTED TO THE FULL TAIL DRAWING. scale = WHOLE TAIL
+        count: 10, spacing: 46.7, curl: 26.4, curlStep: -1.33, taper: { count: 4, ratio: 0.85 }, scale: 1,
+        walkCycles: 2,
+        wave: { amp: 5, lag: 0.55, period: 3, walkSpeed: 1 },   // SWAY: A WAVE RUNNING DOWN THE TAIL (DEGREES PER SEGMENT, BIGGER TOWARD THE TIP)
+        // PER STATE: angle = DIRECTION THE FIRST SEGMENT LEAVES THE BODY (180 = STRAIGHT BACK, MORE = TILTED UP), curl = x THE CURL, waveAmp = SWAY OVERRIDE
+        pose: { idle: { angle: 200, curl: 1 }, walk: { angle: 198, curl: 0.97, waveAmp: 7 }, sit: { angle: 190, curl: 1, waveAmp: 4 } },
+      },
+    },
+  },
   swarm: {   // "WE ARE SWARM": A DEMON MADE OF FLIES. NO SHEETS: A LIVE PUPPET SKELETON (swarm_rig.json) THAT THE FLIES SETTLE ONTO. SEE SWARM BELOW
     // idle / walk = PLACEHOLDERS: ON LOAD THE RIG'S HELD POSES REPLACE THEM (frames, fps, stepPx), SAME AS THE SPINDLER'S PUPPET
     idle: { frames: 8, fps: 2.7 }, walk: { frames: 12, fps: 5.5 },
@@ -1160,7 +1211,7 @@ const CRITTER_KINDS = {
     },
   },
 };
-const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 4300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }, { kind: 'swarm', x: 5400 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }, { kind: 'swarm', cells: 32 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
+const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 4300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }, { kind: 'swarm', x: 5400 }, { kind: 'manticore', x: 2250 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }, { kind: 'swarm', cells: 32 }, { kind: 'manticore', cells: 18 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
 const critters = [];
 let crittersOn = true;
 const critRand = ([a, b]) => a + Math.random() * (b - a);
@@ -1194,6 +1245,8 @@ function stepCritter(c, dt) {
   if (c.t <= 0) {
     if (!K.walk) { c.t = critRand(K.idleTime); }   // IDLE-ONLY: KEEP CHILLING (animT KEEPS RUNNING SO THE LOOP NEVER RESTARTS)
     else if (c.state === 'idle' && K.smash && IMG['critter_' + c.kind + '_smash'] && Math.random() < (K.smashChance || 0)) startCritterSmash(c);
+    else if (c.state === 'idle' && K.sit && IMG['critter_' + c.kind + '_sit'] && Math.random() < (K.sitChance || 0)) { c.state = 'sit'; c.t = critRand(K.sitTime); }   // SIT FOR A WHILE, THEN BACK TO IDLE
+    else if (c.state === 'sit') { c.state = 'idle'; c.t = critRand(K.idleTime); }
     else if (c.state === 'idle') { c.state = 'walk'; c.t = critRand(K.walkTime); if (Math.abs(c.x - c.home) > K.leash) c.dir = Math.sign(c.home - c.x); else if (Math.random() < K.turnChance) c.dir = -c.dir; }
     else { c.state = 'idle'; c.t = critRand(K.idleTime); }
     if (K.walk && c.state !== 'smash') c.animT = 0;
@@ -1364,7 +1417,7 @@ function setCreepLevel(v) { creepLevel = Math.max(0, Math.min(2, +v || 0)); try 
 try { const v = localStorage.getItem('playCreep_v1'); if (v != null) creepLevel = Math.max(0, Math.min(2, +v || 0)); } catch (e) { /* IGNORE */ }
 { const el = document.getElementById('creepAmt'); if (el) { el.value = Math.round(creepLevel * 100); el.oninput = e => setCreepLevel(e.target.value / 100); el.onchange = () => { el.blur(); cv.focus(); }; } }
 
-function stepCritters(dt) { stepWormParts(dt, critterParts); if (crittersOn) for (const c of critters) { stepCritter(c, dt); const K = CRITTER_KINDS[c.kind]; if (K.timeSnail) stepSnailSim(c, K, dt); if (K.swarm) stepSwarmCritter(c, K, dt); } }
+function stepCritters(dt) { stepWormParts(dt, critterParts); if (crittersOn) for (const c of critters) { stepCritter(c, dt); const K = CRITTER_KINDS[c.kind]; if (K._limbs) { c.lb = c.lb || CritterLimbs.newState(); c.limbT = (c.limbT || Math.random() * 10) + dt; CritterLimbs.step(K._limbs, c.lb, dt, c.state); } if (K.timeSnail) stepSnailSim(c, K, dt); if (K.swarm) stepSwarmCritter(c, K, dt); } }
 function drawCritters(alpha) {
   if (!crittersOn) return;
   for (const c of critters) {
@@ -1372,18 +1425,44 @@ function drawCritters(alpha) {
     if (K.swarm) { drawSwarmCritter(c, K); continue; }   // SWARM: FLIES + A GLIMPSE OF THE SKELETON (SEE SWARM BELOW)
     if (puppetOn(K) && (st === 'walk' || st === 'idle')) { drawPuppetCritter(c, K, st, A, alpha); continue; }   // LIVE PUPPET (SEE BELOW)
     if (!im) continue;
-    const x = c.px + (c.x - c.px) * alpha, y = c.py + (c.y - c.py) * alpha, cw = im.naturalWidth / A.frames, ch = im.naturalHeight;
+    const cols = A.cols || A.frames, cw = im.naturalWidth / cols, ch = im.naturalHeight / Math.ceil(A.frames / cols);   // ONE ROW, OR A GRID (cols) READ LEFT -> RIGHT, TOP -> BOTTOM
+    const x = c.px + (c.x - c.px) * alpha, y = c.py + (c.y - c.py) * alpha;
     const f = K.creep && c.cSt === st ? c.cf % A.frames : A.once ? Math.min(A.frames - 1, Math.floor(c.animT * A.fps)) : Math.floor(c.animT * A.fps) % A.frames, s = SCALE * K.scale * (K.frame / ch), footY = (A.footY ?? K.footY ?? K.frame) * ch / K.frame, ax = A.anchorX ?? K.anchorX;
     const [ssx, ssy] = stompScale(c, K, st);   // HEAVY WALK: SCALED FROM THE FEET (THE ORIGIN), SO THEY STAY PLANTED
     ctx.save(); ctx.translate(x + (c.jx || 0), y + (c.jy || 0)); ctx.scale(c.dir * s * ssx, s * ssy);
     if (K.head && c.hA) {   // HEAD TWITCH: BODY WITH THE HEAD CUT OUT, THEN THE HEAD TURNED AROUND THE NECK
       const L = headLayers(c, K, st, im, f, cw, ch), k = ch / K.frame, ox = -ax * k, [hx, hy] = K.head.pivot;
       ctx.drawImage(L.body, ox, -footY); ctx.save(); ctx.translate(ox + hx * k, -footY + hy * k); ctx.rotate(c.hA * Math.PI / 180); ctx.drawImage(L.head, -hx * k, -hy * k); ctx.restore();
-    } else ctx.drawImage(im, f * cw, 0, cw, ch, -ax * ch / K.frame, -footY, cw, ch);
+    } else if (K._limbs && K._limbAt[st]) {   // WING + TAIL (SEE MANTICORE LIMBS BELOW): FAR WING + TAIL BEHIND THE BODY, NEAR WING IN FRONT
+      const li = limbInfo(c, K, st, f), k = ch / K.frame; ctx.save(); ctx.translate(-ax * k, -footY); ctx.scale(k, k);
+      CritterLimbs.drawBack(ctx, K._limbs, c.lb, li); ctx.drawImage(im, (f % cols) * cw, Math.floor(f / cols) * ch, cw, ch, 0, 0, K.frame, K.frame); CritterLimbs.drawFront(ctx, K._limbs, c.lb, li);
+      if (showHitboxes) { ctx.fillStyle = '#00ffff'; ctx.fillRect(li.wing[0] - 4, li.wing[1] - 4, 8, 8); ctx.fillStyle = '#ff69b4'; ctx.fillRect(li.tail[0] - 4, li.tail[1] - 4, 8, 8); }
+      ctx.restore();
+    } else ctx.drawImage(im, (f % cols) * cw, Math.floor(f / cols) * ch, cw, ch, -ax * ch / K.frame, -footY, cw, ch);
     if (K.timeSnail) drawSnailHands(c, f, ax * ch / K.frame, footY);   // CLOCK HANDS ON THE SHELL, IN THE SAME (FLIPPED) ART SPACE
     ctx.restore();
     if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = c.watched ? '#ff69b4' : c.stalking ? '#00ffff' : '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }   // STALKERS: PINK = WATCHED (FROZEN), CYAN = CREEPING UP
   }
+}
+
+/* ---------- MANTICORE LIMBS (WING + TAIL, js/critterLimbs.js) ----------
+   KINDS WITH limbs: { ... } GET A WING AND A TAIL BUILT IN CODE FROM THE PIECES ON limbs.src (SEE THE TOP OF js/critterLimbs.js FOR THE SHEET LAYOUT).
+   AT LOAD: THE PIECES ARE CUT, AND THE WING / TAIL SEEDS ARE TRACKED THROUGH EVERY FRAME OF EACH BODY SHEET (K._limbAt[state] = [{ wing, tail }] PER FRAME).
+   EACH CRITTER KEEPS ITS OWN WING-STRETCH TIMER (c.lb) AND CLOCK (c.limbT). F1 = CYAN / PINK DOTS ON THE TRACKED POINTS.
+   TEST HOOKS window.__play.limbs(kind) / limbsOn(kind, on). */
+async function loadLimbs(kind, K) {
+  if (!window.CritterLimbs) throw new Error('js/critterLimbs.js not loaded');
+  const parts = await loadImg(CRITTER_DIR + K.limbs.src), L = CritterLimbs.build(parts, K.limbs), at = {};
+  for (const st of Object.keys(K.limbs.seeds)) {
+    const im = IMG['critter_' + kind + '_' + st], A = K[st]; if (!im || !A) continue;
+    const tr = CritterLimbs.track(im, { frames: A.frames, cols: A.cols, cell: K.frame }, K.limbs.seeds[st], K.limbs.colors);
+    at[st] = Array.from({ length: A.frames }, (_, f) => ({ wing: tr.wing && tr.wing[f], tail: tr.tail && tr.tail[f] }));
+  }
+  K._limbs = L; K._limbAt = at; K._limbsSaved = L;
+}
+function limbInfo(c, K, st, f) {
+  const A = K[st], p = K._limbAt[st][f % A.frames];
+  return { st, phase: f / A.frames, t: c.limbT || 0, wing: p.wing, tail: p.tail };
 }
 
 /* ---------- LIVE PUPPETS (THE SPINDLER) ----------
@@ -3499,7 +3578,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, stepSwarmCritter, drawSwarmCritter, novaHits, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { limbs: k => (CRITTER_KINDS[k] || {})._limbs, limbsOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K._limbsSaved) return false; if (on != null) K._limbs = on ? K._limbsSaved : null; return !!K._limbs; }, limbInfo, CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, stepSwarmCritter, drawSwarmCritter, novaHits, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
