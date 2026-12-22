@@ -562,6 +562,7 @@
 - **Late zone change:** crossing in the last 2.5 s of a loop replayed the old loop while the sweep opened on it. One section of the other mood is now always decoded (`standby`), and `sweepToNext` aims at the boundary where the new mood really starts.
 - **Reverb space change:** swapping the convolver's buffer cut the tail dead. Now one convolver per space (`reverbFor`) with gated inputs, so old tails ring out; they are built just after start instead of mid-game (was a ~100 ms hitch).
 - **Also:** tempo changes (time snail) move a waiting cut and a running sweep; sweeps open just before the downbeat; a late start joins on the grid; a cut on a section boundary no longer lands at the end of the file (rounding); `music.resume()` works again (a field of the same name hid it, which broke PLAY's MUSIC button and returning to the window).
+- **Worm music off for now:** `MUSIC.worm.on: false` in `play.html` (no tension cut, Tension mix or drum boost). He surfaces and dives too fast for the music to settle; set it to `true` to bring it back.
 - If the game repo has its own copy of `musicEngine.js`, copy this version over.
 
 ### Things to watch

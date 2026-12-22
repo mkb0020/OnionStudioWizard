@@ -2228,7 +2228,7 @@ function physics(dt) {
                 LAST 2 BARS AND THE NEW MOOD STARTS ON THE NEXT SECTION (sweep: null = NO SWEEP)
      intensity  AUTO DJ'S DRUM ENERGY FOLLOWS NOVA: idle / move / fight TARGETS, EASED (up / down PER SECOND); fight STAYS fightHold s AFTER THE LAST HIT / DASH / SPELL
      snail      THE TIME SNAIL'S FIELD SLOWS + LOWERS THE MUSIC (TIME_SNAIL.music.minRate); PAST slowAt THE MIX GOES TO 'TimeSlow', BACK BELOW releaseAt
-     worm       WORM UP (TUNNEL / RUMBLE / BREACH) WITHIN range PX OF NOVA: CUTS TO A TENSION-DRUM SECTION AT THE NEXT BAR (cutAtBar) + 'Tension' MIX
+     worm       OFF FOR NOW (worm.on). WHEN ON: WORM UP (TUNNEL / RUMBLE / BREACH) WITHIN range PX OF NOVA: CUTS TO A TENSION-DRUM SECTION AT THE NEXT BAR (cutAtBar) + 'Tension' MIX
                 (LEAD COMES IN), HELD hold s AFTER HE GOES BACK UNDER
    SNAPSHOT PRIORITY: TimeSlow > Tension > THE ZONE'S. M = MUSIC ON / OFF. HUD LINE 'audio'. TEST HOOKS window.__play.music() / mus. */
 const MUSIC = {
@@ -2237,7 +2237,7 @@ const MUSIC = {
   sweep: { kind: 'lp', hz: 350 },
   intensity: { idle: 0.2, move: 0.45, fight: 0.9, up: 0.35, down: 0.05, fightHold: 4, moveSpeed: 60 },
   snail: { slowAt: 0.45, releaseAt: 0.2 },
-  worm: { range: 900, hold: 8, cutAtBar: true },
+  worm: { on: false, range: 900, hold: 8, cutAtBar: true },   // on: false = THE WORM LEAVES THE MUSIC ALONE (HE DIVES BACK IN BEFORE TENSION CAN SETTLE; MK, DEC 22 2026)
   fades: { TimeSlow: 0.8, Tension: 1.2, other: 3 },
 };
 const SFX_DIR = 'assets/audio/sfx/';
@@ -2308,7 +2308,7 @@ function stepMusic(dt) {   // REAL TIME, ONCE PER FRAME: ZONE -> MOOD, NOVA -> I
   mus.intensity += (target - mus.intensity) * Math.min(1, dt * (target > mus.intensity ? I.up : I.down));
   music.setIntensity(mus.intensity);
   // WORM
-  const wn = wormNear();
+  const wn = MUSIC.worm.on && wormNear();
   if (wn) {
     if (!mus.wormWas && MUSIC.worm.cutAtBar && music.playing) {   // HE JUST SHOWED UP: TENSION DRUMS AT THE NEXT BAR
       const cur = music.now().id, pool = music.sections.filter((s) => s.mood === music.mood && s.drums === 'D_tension' && s.id !== cur);
