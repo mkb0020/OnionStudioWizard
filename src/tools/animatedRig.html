@@ -41,29 +41,29 @@
    ====================================================================== */
 const R2D = Math.PI / 180, FPS = 24;
 /* ======================= CHARACTER ART =======================
-   SHEET_URL (assets/images/nova/mannequins/sideView.png) is a sheet of thirteen 1000x1000 frames (13000x1000; the first sheet was twelve 800x800 frames): 0 full mannequin (ghost), then each part drawn IN PLACE on the mannequin:
-   1 hood, 2 scarf, 3 head, 4 chest, 5 pelvis, 6 upperArm, 7 lowerArm (forearm), 8 near hand (handR), 9 far hand (handL), 10 thigh, 11 calf, 12 shoe. ART_FRAME maps each part name to its frame.
+   SHEET_URL (assets/images/nova/mannequins/sideView.png) is a sheet of fourteen 1000x1000 frames (14000x1000; Dec 22 2026 redesign): 0 full mannequin with the hood, 1 full mannequin without the hood and scarf (both are pivot-editor ghosts), then each part drawn IN PLACE on the mannequin:
+   2 hood, 3 scarf (the top of the cloak, where it meets the hood), 4 head, 5 chest, 6 pelvis, 7 upperArm, 8 lowerArm (forearm), 9 near hand (handR), 10 far hand (handL), 11 thigh, 12 calf (with the boot shaft), 13 shoe. ART_FRAME maps each part name to its frame.
    (Hood and scarf frames were added Nov 24 2026. The hood rides the head; the scarf rides a blend of chest and head, set by the "Scarf follows head" slider.)
    (The bag frame was removed Oct 28 2026: the bag comes from accessories.png. The blue filler disc frame was removed Nov 4 2026 with the 1000px redraw: draw it in code if it is still needed.)
    The page loads that file on start (so redrawing the sheet updates the rig); it must be served over http.
    Pivots are positions inside the 1000x1000 frame (FRAME), taken from the green joint dots on the redrawn art; the rig maps each
    part's own pivot-to-pivot axis onto the matching skeleton bone (rotating and stretching it along the bone). */
-const FRAME=1000, SHEET_FRAMES=13;   // art frame size in px, and frames per sheet
-const SHEET_URL='assets/images/nova/mannequins/sideView.png', SHEET_W=FRAME*SHEET_FRAMES;   // frame 0 of this sheet is the full mannequin
+const FRAME=1000, SHEET_FRAMES=14;   // art frame size in px, and frames per sheet
+const SHEET_URL='assets/images/nova/mannequins/sideView.png', SHEET_W=FRAME*SHEET_FRAMES;   // frames 0 and 1 of this sheet are the full mannequin (hood on / hood off)
 const ART_NAMES=["hood", "scarf", "head", "chest", "pelvis", "upperArm", "forearm", "handR", "handL", "thigh", "calf", "shoe"];
-const ART_FRAME={"hood": 1, "scarf": 2, "head": 3, "chest": 4, "pelvis": 5, "upperArm": 6, "forearm": 7, "handR": 8, "handL": 9, "thigh": 10, "calf": 11, "shoe": 12};   // frame index of each part in the sheet
-const ART_BOX={"hood": [431, 245, 176, 220], "scarf": [453, 381, 137, 87], "head": [467, 285, 142, 137], "chest": [498, 407, 109, 146], "pelvis": [498, 509, 92, 121], "upperArm": [487, 419, 47, 125], "forearm": [482, 515, 47, 118], "handR": [483, 609, 62, 67], "handL": [483, 609, 61, 58], "thigh": [497, 543, 92, 201], "calf": [486, 702, 96, 228], "shoe": [492, 898, 129, 98]};   // [x,y,w,h] crop of each frame (bbox + 4px margin; specks under 30px or 5% of the part ignored; Nov 24 2026 sheet)
+const ART_FRAME={"hood": 2, "scarf": 3, "head": 4, "chest": 5, "pelvis": 6, "upperArm": 7, "forearm": 8, "handR": 9, "handL": 10, "thigh": 11, "calf": 12, "shoe": 13};   // frame index of each part in the sheet
+const ART_BOX={"hood": [371, 231, 201, 215], "scarf": [401, 420, 142, 80], "head": [405, 281, 173, 155], "chest": [430, 404, 119, 173], "pelvis": [467, 547, 75, 105], "upperArm": [452, 438, 47, 133], "forearm": [439, 519, 59, 137], "handR": [440, 632, 59, 78], "handL": [440, 634, 63, 76], "thigh": [462, 616, 74, 159], "calf": [407, 736, 101, 199], "shoe": [405, 884, 137, 116]};   // [x,y,w,h] crop of each frame (bbox + 4px margin of the largest connected shape, so stray specks are ignored; Dec 22 2026 sheet)
 const ART_PIV={
-  hip:[539.1,589.4], knee:[545.2,729.1], ankle:[535.6,895.9],        // hip = centre of the thigh's top cap; knee = centre of the thigh/calf overlap; ankle = centre of the calf/shoe overlap (sole 93px below, heel 42px behind; Nov 11 2026 redraw)
-  shoulder:[512.3,441.6], elbow:[504.1,524.6], wrist:[510.3,613],    // shoulder = centre of the upper arm's top cap; elbow / wrist = centres of the part overlaps
-  rib:[548.2,535.9],                                               // waist joint: centre of the chest/pelvis overlap
-  neck:[522,408], headPivot:[530,392],                       // neck = top centre of the chest; head turns about the skull base, where the neck enters the hood (eyeballed)
-  neckFrom:[522,412], neckTo:[530,385],                          // neck line: inside the chest top / inside the skull (estimates)
-  stomachFrom:[545,565], stomachTo:[548,530],                    // stomach fill: just inside the pelvis top / just inside the chest bottom (estimates)
-  bagHip:[521.5,547.5],                                              // crossbody bag: where its two strap loops hang on the near hip (estimate)
-  strapTop:[538,437.5],                                            // crossbody strap: the apex over the far shoulder (estimate)
-  hoodPivot:[530,392],                                             // the point on the HOOD art that lands on the head pivot (same as headPivot = drawn in place; move it to slide the hood)
-  scarfPivot:[522,408]                                             // the point on the SCARF art that lands on the neck base (same as neck = drawn in place; move it to slide the scarf)
+  hip:[504,638], knee:[485.5,754], ankle:[453.5,909],                // hip = inside the thigh's top cap, where it overlaps the pelvis; knee / ankle = centres of the thigh/calf and calf/shoe overlaps (sole 91px below the ankle, heel 45px behind; Dec 22 2026 redesign)
+  shoulder:[477,460], elbow:[472.8,545], wrist:[468.5,643],          // shoulder = centre of the upper arm's round top; elbow / wrist = centres of the part overlaps
+  rib:[501,560],                                                   // waist joint: in the chest/pelvis overlap, toward the back so the chest corner stays tucked in when she leans
+  neck:[486,446], headPivot:[492,398],                       // neck = middle of the collar on the chest art; head turns about the skull base, behind the jaw (eyeballed)
+  neckFrom:[488,444], neckTo:[494,394],                          // neck line: inside the collar / inside the skull (hidden unless the head stretches away)
+  stomachFrom:[511,582], stomachTo:[511,532],                    // stomach fill: just inside the pelvis top / just inside the chest bottom
+  bagHip:[487,596],                                                  // crossbody bag: where its two strap loops hang on the near hip (estimate)
+  strapTop:[512,452],                                              // crossbody strap: the apex over the far shoulder (estimate)
+  hoodPivot:[492,398],                                             // the point on the HOOD art that lands on the head pivot (same as headPivot = drawn in place; move it to slide the hood)
+  scarfPivot:[486,446]                                             // the point on the SCARF art that lands on the neck base (same as neck = drawn in place; move it to slide the scarf)
 };
 /* Pivot edits made in the Pivots menu are remembered in this browser (localStorage). They are discarded automatically if the
    defaults change. The defaults come from json_files/rig_config.json ("pivots"); the block above holds the built-in defaults. */
@@ -113,15 +113,15 @@ const BASE = { chestDepth:40, neckLen:26, headR:30,   // chestDepth / neckLen / 
   stomach:true, stomachWChest:45, stomachWPelvis:45, stomachColor:'#000000',
   bag:true, bagOverArm:false, bagScale:.5, bagSwing:1, bagSurge:.1, bagLean:.6, bagHold:1.2, bagLen:1, bagZ:.25, charmZ:.12,
   strap:true, strapW:10, strapSlack:.08, strapColor:'#37025a', strapEdge:'#170032' };
-/* Measured from the shoe frame of sideView.png (redrawn Nov 11 2026, 1000px frames): sole 93px below the ankle pivot, heel back corner 42px behind it,
-   toe front corner 81px ahead (contact length 123, heel fraction .34). Bare mannequin foot (not re-measured, no bare foot in the sheet): sole 39px below, 90px long, heel .22. */
-const FOOT_PRESET={ boot:{soleOff:93,footLen:123,heelFrac:.34}, bare:{soleOff:39,footLen:90,heelFrac:.22} };
+/* Measured from the shoe frame of sideView.png (Dec 22 2026 redesign, 1000px frames): sole 91px below the ankle pivot, heel back corner 45px behind it,
+   toe front corner 84px ahead (contact length 129, heel fraction .349). Bare mannequin foot (not re-measured, no bare foot in the sheet): sole 39px below, 90px long, heel .22. */
+const FOOT_PRESET={ boot:{soleOff:91,footLen:129,heelFrac:.349}, bare:{soleOff:39,footLen:90,heelFrac:.22} };
 const CYCLE_DEFAULTS = {
   run: { spineAngle:45, chestAngle:47, cycleSec:2,  airtime:15, twist:14, hipTwist:10, headBob:2,   headJut:3, neckAngle:44, ssAmt:1 },
   walk:{ spineAngle:84, chestAngle:86, cycleSec:1.1, airtime:0,  twist:8,  hipTwist:6,  headBob:1.5, headJut:1, neckAngle:6,  ssAmt:1 }
 };
 // stride = floor px per cycle that keeps the stance foot roughly planted; phases line up twist / lift with the poses
-const CYC = { run:{stride:1183,strideBoot:1628,twistPh:0,liftPh:0}, walk:{stride:611,strideBoot:640,twistPh:.25,liftPh:.125} };
+const CYC = { run:{stride:1040,strideBoot:1430,twistPh:0,liftPh:0}, walk:{stride:555,strideBoot:585,twistPh:.25,liftPh:.125} };
 const strideNow=()=>CYC[S.cycle][P.bootOn?'strideBoot':'stride'];
 const P = {};
 const S = { cycle:'run', speed:1, playing:true, T:0, edit:false };
@@ -624,7 +624,7 @@ const PIV_INFO=[
  ['hoodPivot','Hood pivot','the point on the hood art that lands on the head pivot (equal to Head pivot = drawn in place; move it to slide the hood)'],['scarfPivot','Scarf pivot','the point on the scarf art that lands on the neck base (equal to Neck base = drawn in place; move it to slide the scarf)']];
 const PIV_COL={hip:'#cc0000',knee:'#cc0000',ankle:'#cc0000',shoulder:'#c71585',elbow:'#c71585',wrist:'#c71585',rib:'#830cde',neck:'#ff6200',headPivot:'#ff6200',neckFrom:'#2f9e2a',neckTo:'#2f9e2a',stomachFrom:'#fecd39',stomachTo:'#fecd39',bagHip:'#0092b3',strapTop:'#764ba2',hoodPivot:'#0303ff',scarfPivot:'#4b69f3'};
 const PIV_LINES=[['hip','knee'],['knee','ankle'],['shoulder','elbow'],['elbow','wrist'],['hip','rib'],['rib','shoulder'],['neck','headPivot'],['neckFrom','neckTo'],['stomachFrom','stomachTo']];
-const E={z:1,cx:FRAME/2,cy:FRAME*.52,sel:null,hover:null,drag:null,pan:null,ghost:true,grid:true,ghostImg:null,map:{s:1,tx:0,ty:0},inputs:{},rows:{},txt:null,editBtn:null};
+const E={z:1,cx:FRAME/2,cy:FRAME*.52,sel:null,hover:null,drag:null,pan:null,ghost:true,grid:true,ghosts:null,map:{s:1,tx:0,ty:0},inputs:{},rows:{},txt:null,editBtn:null};
 function pivSave(){if(LIB.on){libSaveSoon();return;}   // library art: pivots go to the part sidecars, not this browser's localStorage
   try{localStorage.setItem(PIV_KEY,JSON.stringify({base:PIV_DEFAULT,cur:ART_PIV}));}catch(e){}}
 const pivF=v=>+(+v).toFixed(2);
@@ -677,7 +677,7 @@ function buildPivotPanel(pn){
   nt.textContent='Pivots are positions in the 1000×1000 art frame (y down). The pivot is the point on a drawing that lands on the joint, so raising x by 5 slides the art 5px left. Bone lengths come from these points, so moving a joint also changes bone length. Edits apply live and are remembered in this browser; paste the copied block over ART_PIV in the file to make them permanent. With library art selected they are saved into the library entries of the parts instead (meta.pivots). In the editor: drag a crosshair, arrow keys nudge 0.5px (Shift 2px, Alt 0.1px), wheel zooms, drag the background to pan.';
   pn.appendChild(nt);
 }
-function loadGhost(){const im=new Image();im.onload=()=>{if(im.naturalWidth===SHEET_W){const c=document.createElement('canvas');c.width=c.height=FRAME;c.getContext('2d').drawImage(im,0,0,FRAME,FRAME,0,0,FRAME,FRAME);E.ghostImg=c;}};im.src=SHEET_URL;}
+function loadGhost(){const im=new Image();im.onload=()=>{if(im.naturalWidth===SHEET_W){E.ghosts=[0,1].map(f=>{const c=document.createElement('canvas');c.width=c.height=FRAME;c.getContext('2d').drawImage(im,f*FRAME,0,FRAME,FRAME,0,0,FRAME,FRAME);return c;});}};im.src=SHEET_URL;}   // 0 = hood on, 1 = hood off
 function drawPivotEditor(r){
   const barH=40, availH=H-barH, s=(availH-30)/(FRAME-20)*E.z, tx=W/2-E.cx*s, ty=barH+availH/2-E.cy*s;
   E.map={s,tx,ty,barH,availH};
@@ -686,7 +686,7 @@ function drawPivotEditor(r){
   ctx.fillStyle='#C4C3D0';ctx.fillRect(0,0,FRAME,FRAME);
   if(partsReady) for(const n of ['thigh','calf','shoe','pelvis','chest','head','scarf','hood','upperArm','forearm','handL','handR']){
     if(SHOW[n]===false) continue; const p=PARTS[n], [im,sx,sy]=partSrc(p); ctx.drawImage(im,sx,sy,p.bw,p.bh,p.bx,p.by,p.bw,p.bh);}
-  if(E.ghost&&E.ghostImg){ctx.globalAlpha=.5;ctx.drawImage(E.ghostImg,0,0,FRAME,FRAME);ctx.globalAlpha=1;}
+  if(E.ghost&&E.ghosts){ctx.globalAlpha=.5;ctx.drawImage(E.ghosts[SHOW.hood?0:1],0,0,FRAME,FRAME);ctx.globalAlpha=1;}
   if(E.grid){
     ctx.lineWidth=1/s;
     for(let g=0;g<=FRAME;g+=50){ctx.strokeStyle=g%100===0?'rgba(23,0,50,.28)':'rgba(23,0,50,.12)';ctx.beginPath();ctx.moveTo(g,0);ctx.lineTo(g,FRAME);ctx.moveTo(0,g);ctx.lineTo(FRAME,g);ctx.stroke();}

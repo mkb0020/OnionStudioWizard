@@ -10,20 +10,20 @@
       "neckLen": 35,
       "headR": 27,
       "neckW": 21,
-      "neckTrim": 34,
-      "waistTrim": 3,
+      "neckTrim": 0,
+      "waistTrim": 0,
       "pelvisTilt": 1,
       "headFollow": 0.55,
-      "scarfFollow": 0.5,
+      "scarfFollow": 0.25,
       "scarfTilt": 0,
       "stomach": true,
-      "stomachWChest": 44,
-      "stomachWPelvis": 63,
-      "stomachColor": "#1c0142"
+      "stomachWChest": 36,
+      "stomachWPelvis": 44,
+      "stomachColor": "#291f89"
     },
     "motion": { "range": 0.4, "lag": 1.2, "footLag": 0 },
     "poseSpeed": { "spPassing": 1.2, "spTakeoff": 0.6, "spUp": 0, "spContact": 0.35, "spDown": 0.4 },
-    "feet": { "bootOn": true, "soleOff": 93, "footLen": 123, "heelFrac": 0.34 },
+    "feet": { "bootOn": true, "soleOff": 91, "footLen": 129, "heelFrac": 0.349 },
     "art": { "art": true, "skel": false, "farTint": 0.6, "nearLegOver": true },
     "view": {
       "bgLight": true,
@@ -70,8 +70,8 @@
         "headJut": 1,
         "ssAmt": 1.4
       },
-      "stride": 1183,
-      "strideBoot": 1628,
+      "stride": 1040,
+      "strideBoot": 1430,
       "twistPhase": 0,
       "liftPhase": 0
     },
@@ -88,14 +88,14 @@
         "headJut": 1,
         "ssAmt": 1
       },
-      "stride": 611,
-      "strideBoot": 640,
+      "stride": 555,
+      "strideBoot": 585,
       "twistPhase": 0.25,
       "liftPhase": 0.125
     }
   },
   "footPresets": {
-    "boot": { "soleOff": 93, "footLen": 123, "heelFrac": 0.34 },
+    "boot": { "soleOff": 91, "footLen": 129, "heelFrac": 0.349 },
     "bare": { "soleOff": 39, "footLen": 90, "heelFrac": 0.22 }
   },
   "squashStretch": {
@@ -143,22 +143,22 @@
     }
   },
   "pivots": {
-    "hip": [555.5, 590.5],
-    "knee": [546, 725],
-    "ankle": [522, 899],
-    "shoulder": [522.5, 422.5],
-    "elbow": [499.5, 525],
-    "wrist": [504.5, 597],
-    "rib": [553.5, 511.5],
-    "neck": [516, 424.5],
-    "headPivot": [519.5, 376],
-    "neckFrom": [543, 423.5],
-    "neckTo": [537, 377],
-    "stomachFrom": [552.5, 569],
-    "stomachTo": [570.5, 471],
-    "bagHip": [800.5, 574],
-    "strapTop": [824, 431.5],
-    "hoodPivot": [530, 372],
-    "scarfPivot": [522, 419.5]
+    "hip": [504, 638],
+    "knee": [485.5, 754],
+    "ankle": [453.5, 909],
+    "shoulder": [477, 460],
+    "elbow": [472.8, 545],
+    "wrist": [468.5, 643],
+    "rib": [501, 560],
+    "neck": [486, 446],
+    "headPivot": [492, 398],
+    "neckFrom": [488, 444],
+    "neckTo": [494, 394],
+    "stomachFrom": [511, 582],
+    "stomachTo": [511, 532],
+    "bagHip": [487, 596],
+    "strapTop": [512, 452],
+    "hoodPivot": [492, 398],
+    "scarfPivot": [486, 446]
   }
 }

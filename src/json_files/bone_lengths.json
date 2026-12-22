@@ -8,82 +8,82 @@
     },
     "method": "Each length is the straight-line distance between two art pivots (the pivots block of rig_config.json, positions in the 1000x1000 art frame). The rig recomputes these from the pivots at load, so the two files stay in step as long as both are updated together.",
     "symmetry": "Left and right bones are identical. One value is stored per bone.",
-    "notes": "Measured 2026-11-11 from the redrawn 11000x1000 side-view sheet. Hip and shoulder are the centres of the rounded tops of the thigh and upper arm; elbow, wrist, rib (waist), knee and ankle are the centres of the overlap between neighbouring parts; neck is the top centre of the chest piece; headPivot is the skull base where the neck enters the hood (eyeballed). neckToChest = neck to rib, chestToPelvis = rib to hip, shoulderToNeck = shoulder to neck."
+    "notes": "Measured 2026-12-22 from the redesigned 14000x1000 side-view sheet. Shoulder is the centre of the rounded top of the upper arm; hip is inside the thigh top, where it overlaps the pelvis; rib (waist) is in the chest/pelvis overlap, toward the back; elbow, wrist, knee and ankle are the centres of the overlap between neighbouring parts; neck is the middle of the collar on the chest piece; headPivot is the skull base behind the jaw (eyeballed). neckToChest = neck to rib, chestToPelvis = rib to hip, shoulderToNeck = shoulder to neck."
   },
   "bones": {
     "thigh": {
-      "length": 160,
+      "length": 117.5,
       "from": "hip",
       "to": "knee",
       "angleKey": "thigh"
     },
     "shin": {
-      "length": 170,
+      "length": 158.3,
       "from": "knee",
       "to": "ankle",
       "angleKey": "shin"
     },
     "upperArm": {
-      "length": 83.4,
+      "length": 85.1,
       "from": "shoulder",
       "to": "elbow",
       "angleKey": "upperArm"
     },
     "forearm": {
-      "length": 88.6,
+      "length": 98.1,
       "from": "elbow",
       "to": "wrist",
       "angleKey": "forearm"
     }
   },
   "derived": {
-    "legLength": 330,
-    "armLength": 172.0,
-    "shinToThighRatio": 1.2,
-    "forearmToUpperArmRatio": 1.06
+    "legLength": 275.8,
+    "armLength": 183.2,
+    "shinToThighRatio": 1.35,
+    "forearmToUpperArmRatio": 1.15
   },
   "torso": {
-    "neckToChest": 130.6,
-    "chestToPelvis": 54.3,
-    "shoulderToNeck": 35.0
+    "neckToChest": 115.0,
+    "chestToPelvis": 78.1,
+    "shoulderToNeck": 16.6
   },
   "referenceJoints": {
     "note": "Side-view joint centres of the standing art, in px in the 1000x1000 frame (same numbers as rig_config.json pivots).",
     "neck": {
-      "x": 522.0,
-      "y": 408.0
+      "x": 486,
+      "y": 446
     },
     "rib": {
-      "x": 548.2,
-      "y": 535.9
+      "x": 501,
+      "y": 560
     },
     "shoulder": {
-      "x": 512.3,
-      "y": 441.6
+      "x": 477,
+      "y": 460
     },
     "elbow": {
-      "x": 504.1,
-      "y": 524.6
+      "x": 472.8,
+      "y": 545
     },
     "wrist": {
-      "x": 510.3,
-      "y": 613.0
+      "x": 468.5,
+      "y": 643
     },
     "hip": {
-      "x": 539.1,
-      "y": 589.4
+      "x": 504,
+      "y": 638
     },
     "knee": {
-      "x": 545.2,
-      "y": 729.1
+      "x": 485.5,
+      "y": 754
     },
     "ankle": {
-      "x": 535.6,
-      "y": 895.9
+      "x": 453.5,
+      "y": 909
     },
     "headPivot": {
-      "x": 530.0,
-      "y": 392.0
+      "x": 492,
+      "y": 398
     }
   }
 }

@@ -7,353 +7,9 @@
       "type": "part",
       "name": "nova side calf",
       "file": "parts/nova_side_calf.png",
-      "w": 148,
-      "h": 546,
-      "bytes": 21236,
-      "tags": [
-        "nova",
-        "side"
-      ],
-      "meta": {
-        "character": "nova",
-        "source": "sideView.png",
-        "frame": 11,
-        "canvas": [
-          1000,
-          1000
-        ],
-        "origin": [
-          469,
-          444
-        ],
-        "slot": "calf",
-        "view": "side",
-        "pivots": {
-          "ankle": [
-            522,
-            899
-          ]
-        }
-      },
-      "created": "2026-10-26T01:44:58.672Z",
-      "updated": "2026-11-25T04:18:54.263Z"
-    },
-    {
-      "id": "nova_side_chest",
-      "type": "part",
-      "name": "nova side chest",
-      "file": "parts/nova_side_chest.png",
-      "w": 394,
-      "h": 282,
-      "bytes": 7645,
-      "tags": [
-        "nova",
-        "side"
-      ],
-      "meta": {
-        "character": "nova",
-        "source": "sideView.png",
-        "frame": 4,
-        "canvas": [
-          1000,
-          1000
-        ],
-        "origin": [
-          341,
-          269
-        ],
-        "slot": "chest",
-        "view": "side",
-        "pivots": {
-          "rib": [
-            553.5,
-            511.5
-          ],
-          "shoulder": [
-            508.5,
-            427
-          ],
-          "neck": [
-            516,
-            424.5
-          ],
-          "neckFrom": [
-            521,
-            424.5
-          ],
-          "strapTop": [
-            824,
-            431.5
-          ],
-          "stomachTo": [
-            570.5,
-            471
-          ]
-        }
-      },
-      "created": "2026-10-26T01:44:58.207Z",
-      "updated": "2026-11-25T04:18:52.858Z"
-    },
-    {
-      "id": "nova_side_far_hand",
-      "type": "part",
-      "name": "nova side far hand",
-      "file": "parts/nova_side_far_hand.png",
-      "w": 57,
-      "h": 53,
-      "bytes": 5636,
-      "tags": [
-        "nova",
-        "side"
-      ],
-      "meta": {
-        "character": "nova",
-        "source": "sideView.png",
-        "frame": 9,
-        "canvas": [
-          1000,
-          1000
-        ],
-        "origin": [
-          485,
-          611
-        ],
-        "slot": "handL",
-        "view": "side"
-      },
-      "created": "2026-10-26T01:44:58.523Z",
-      "updated": "2026-11-25T04:18:53.857Z"
-    },
-    {
-      "id": "nova_side_head",
-      "type": "part",
-      "name": "nova side head",
-      "file": "parts/nova_side_head.png",
-      "w": 394,
-      "h": 179,
-      "bytes": 29032,
-      "tags": [
-        "nova",
-        "side"
-      ],
-      "meta": {
-        "character": "nova",
-        "source": "sideView.png",
-        "frame": 3,
-        "canvas": [
-          1000,
-          1000
-        ],
-        "origin": [
-          341,
-          269
-        ],
-        "slot": "head",
-        "view": "side",
-        "pivots": {
-          "headPivot": [
-            519.5,
-            376
-          ],
-          "neckTo": [
-            552,
-            381.5
-          ]
-        }
-      },
-      "created": "2026-10-26T01:44:58.123Z",
-      "updated": "2026-11-25T04:18:52.648Z"
-    },
-    {
-      "id": "nova_side_hood",
-      "type": "part",
-      "name": "nova side hood",
-      "file": "parts/nova_side_hood.png",
-      "w": 394,
-      "h": 214,
-      "bytes": 10989,
-      "tags": [
-        "nova",
-        "side"
-      ],
-      "meta": {
-        "character": "nova",
-        "source": "sideView.png",
-        "frame": 1,
-        "canvas": [
-          1000,
-          1000
-        ],
-        "origin": [
-          341,
-          248
-        ],
-        "slot": "hood",
-        "view": "side",
-        "pivots": {
-          "hoodPivot": [
-            530,
-            372
-          ]
-        }
-      },
-      "created": "2026-11-25T02:06:59.196Z",
-      "updated": "2026-11-25T04:18:52.262Z"
-    },
-    {
-      "id": "nova_side_lower_arm",
-      "type": "part",
-      "name": "nova side lower arm",
-      "file": "parts/nova_side_lower_arm.png",
-      "w": 293,
-      "h": 272,
-      "bytes": 13521,
-      "tags": [
-        "nova",
-        "side"
-      ],
-      "meta": {
-        "character": "nova",
-        "source": "sideView.png",
-        "frame": 7,
-        "canvas": [
-          1000,
-          1000
-        ],
-        "origin": [
-          236,
-          386
-        ],
-        "slot": "forearm",
-        "view": "side",
-        "pivots": {
-          "wrist": [
-            504.5,
-            597
-          ]
-        }
-      },
-      "created": "2026-10-26T01:44:58.392Z",
-      "updated": "2026-11-25T04:18:53.445Z"
-    },
-    {
-      "id": "nova_side_near_hand",
-      "type": "part",
-      "name": "nova side near hand",
-      "file": "parts/nova_side_near_hand.png",
-      "w": 57,
-      "h": 61,
-      "bytes": 6188,
-      "tags": [
-        "nova",
-        "side"
-      ],
-      "meta": {
-        "character": "nova",
-        "source": "sideView.png",
-        "frame": 8,
-        "canvas": [
-          1000,
-          1000
-        ],
-        "origin": [
-          486,
-          612
-        ],
-        "slot": "handR",
-        "view": "side"
-      },
-      "created": "2026-10-26T01:44:58.445Z",
-      "updated": "2026-11-25T04:18:53.661Z"
-    },
-    {
-      "id": "nova_side_pelvis",
-      "type": "part",
-      "name": "nova side pelvis",
-      "file": "parts/nova_side_pelvis.png",
-      "w": 92,
-      "h": 112,
-      "bytes": 5676,
-      "tags": [
-        "nova",
-        "side"
-      ],
-      "meta": {
-        "character": "nova",
-        "source": "sideView.png",
-        "frame": 5,
-        "canvas": [
-          1000,
-          1000
-        ],
-        "origin": [
-          496,
-          515
-        ],
-        "slot": "pelvis",
-        "view": "side",
-        "pivots": {
-          "hip": [
-            555.5,
-            590.5
-          ],
-          "bagHip": [
-            800.5,
-            574
-          ],
-          "stomachFrom": [
-            552.5,
-            569
-          ]
-        }
-      },
-      "created": "2026-10-26T01:44:58.260Z",
-      "updated": "2026-11-25T04:18:53.043Z"
-    },
-    {
-      "id": "nova_side_scarf",
-      "type": "part",
-      "name": "nova side scarf",
-      "file": "parts/nova_side_scarf.png",
-      "w": 227,
-      "h": 231,
-      "bytes": 12337,
-      "tags": [
-        "nova",
-        "side"
-      ],
-      "meta": {
-        "character": "nova",
-        "source": "sideView.png",
-        "frame": 2,
-        "canvas": [
-          1000,
-          1000
-        ],
-        "origin": [
-          443,
-          281
-        ],
-        "slot": "scarf",
-        "view": "side",
-        "pivots": {
-          "scarfPivot": [
-            522,
-            419.5
-          ]
-        }
-      },
-      "created": "2026-11-25T02:06:59.441Z",
-      "updated": "2026-11-25T04:18:52.460Z"
-    },
-    {
-      "id": "nova_side_shoe",
-      "type": "part",
-      "name": "nova side shoe",
-      "file": "parts/nova_side_shoe.png",
-      "w": 394,
-      "h": 725,
-      "bytes": 29972,
+      "w": 97,
+      "h": 195,
+      "bytes": 8854,
       "tags": [
         "nova",
         "side"
@@ -367,23 +23,85 @@
           1000
         ],
         "origin": [
-          276,
-          269
+          409,
+          738
         ],
-        "slot": "shoe",
-        "view": "side"
+        "slot": "calf",
+        "view": "side",
+        "pivots": {
+          "ankle": [
+            453.5,
+            909
+          ]
+        }
       },
-      "created": "2026-10-26T01:44:58.761Z",
-      "updated": "2026-11-25T04:18:54.507Z"
+      "created": "2026-10-26T01:44:58.672Z",
+      "updated": "2026-12-22T07:15:00.000Z"
     },
     {
-      "id": "nova_side_thigh",
+      "id": "nova_side_chest",
       "type": "part",
-      "name": "nova side thigh",
-      "file": "parts/nova_side_thigh.png",
-      "w": 110,
-      "h": 298,
-      "bytes": 4914,
+      "name": "nova side chest",
+      "file": "parts/nova_side_chest.png",
+      "w": 115,
+      "h": 169,
+      "bytes": 10061,
+      "tags": [
+        "nova",
+        "side"
+      ],
+      "meta": {
+        "character": "nova",
+        "source": "sideView.png",
+        "frame": 5,
+        "canvas": [
+          1000,
+          1000
+        ],
+        "origin": [
+          432,
+          406
+        ],
+        "slot": "chest",
+        "view": "side",
+        "pivots": {
+          "rib": [
+            501,
+            560
+          ],
+          "shoulder": [
+            477,
+            460
+          ],
+          "neck": [
+            486,
+            446
+          ],
+          "neckFrom": [
+            488,
+            444
+          ],
+          "strapTop": [
+            512,
+            452
+          ],
+          "stomachTo": [
+            511,
+            532
+          ]
+        }
+      },
+      "created": "2026-10-26T01:44:58.207Z",
+      "updated": "2026-12-22T07:15:00.000Z"
+    },
+    {
+      "id": "nova_side_far_hand",
+      "type": "part",
+      "name": "nova side far hand",
+      "file": "parts/nova_side_far_hand.png",
+      "w": 59,
+      "h": 72,
+      "bytes": 4874,
       "tags": [
         "nova",
         "side"
@@ -397,29 +115,165 @@
           1000
         ],
         "origin": [
-          477,
-          444
+          442,
+          636
         ],
-        "slot": "thigh",
+        "slot": "handL",
+        "view": "side"
+      },
+      "created": "2026-10-26T01:44:58.523Z",
+      "updated": "2026-12-22T07:15:00.000Z"
+    },
+    {
+      "id": "nova_side_head",
+      "type": "part",
+      "name": "nova side head",
+      "file": "parts/nova_side_head.png",
+      "w": 169,
+      "h": 151,
+      "bytes": 25601,
+      "tags": [
+        "nova",
+        "side"
+      ],
+      "meta": {
+        "character": "nova",
+        "source": "sideView.png",
+        "frame": 4,
+        "canvas": [
+          1000,
+          1000
+        ],
+        "origin": [
+          407,
+          283
+        ],
+        "slot": "head",
         "view": "side",
         "pivots": {
-          "knee": [
-            546,
-            725
+          "headPivot": [
+            492,
+            398
+          ],
+          "neckTo": [
+            494,
+            394
           ]
         }
       },
-      "created": "2026-10-26T01:44:58.579Z",
-      "updated": "2026-11-25T04:18:54.077Z"
+      "created": "2026-10-26T01:44:58.123Z",
+      "updated": "2026-12-22T07:15:00.000Z"
     },
     {
-      "id": "nova_side_upper_arm",
+      "id": "nova_side_hood",
       "type": "part",
-      "name": "nova side upper arm",
-      "file": "parts/nova_side_upper_arm.png",
-      "w": 44,
-      "h": 121,
-      "bytes": 8334,
+      "name": "nova side hood",
+      "file": "parts/nova_side_hood.png",
+      "w": 197,
+      "h": 211,
+      "bytes": 9187,
+      "tags": [
+        "nova",
+        "side"
+      ],
+      "meta": {
+        "character": "nova",
+        "source": "sideView.png",
+        "frame": 2,
+        "canvas": [
+          1000,
+          1000
+        ],
+        "origin": [
+          373,
+          233
+        ],
+        "slot": "hood",
+        "view": "side",
+        "pivots": {
+          "hoodPivot": [
+            492,
+            398
+          ]
+        }
+      },
+      "created": "2026-11-25T02:06:59.196Z",
+      "updated": "2026-12-22T07:15:00.000Z"
+    },
+    {
+      "id": "nova_side_lower_arm",
+      "type": "part",
+      "name": "nova side lower arm",
+      "file": "parts/nova_side_lower_arm.png",
+      "w": 55,
+      "h": 133,
+      "bytes": 4547,
+      "tags": [
+        "nova",
+        "side"
+      ],
+      "meta": {
+        "character": "nova",
+        "source": "sideView.png",
+        "frame": 8,
+        "canvas": [
+          1000,
+          1000
+        ],
+        "origin": [
+          441,
+          521
+        ],
+        "slot": "forearm",
+        "view": "side",
+        "pivots": {
+          "wrist": [
+            468.5,
+            643
+          ]
+        }
+      },
+      "created": "2026-10-26T01:44:58.392Z",
+      "updated": "2026-12-22T07:15:00.000Z"
+    },
+    {
+      "id": "nova_side_near_hand",
+      "type": "part",
+      "name": "nova side near hand",
+      "file": "parts/nova_side_near_hand.png",
+      "w": 55,
+      "h": 74,
+      "bytes": 3752,
+      "tags": [
+        "nova",
+        "side"
+      ],
+      "meta": {
+        "character": "nova",
+        "source": "sideView.png",
+        "frame": 9,
+        "canvas": [
+          1000,
+          1000
+        ],
+        "origin": [
+          442,
+          634
+        ],
+        "slot": "handR",
+        "view": "side"
+      },
+      "created": "2026-10-26T01:44:58.445Z",
+      "updated": "2026-12-22T07:15:00.000Z"
+    },
+    {
+      "id": "nova_side_pelvis",
+      "type": "part",
+      "name": "nova side pelvis",
+      "file": "parts/nova_side_pelvis.png",
+      "w": 71,
+      "h": 101,
+      "bytes": 3396,
       "tags": [
         "nova",
         "side"
@@ -433,20 +287,166 @@
           1000
         ],
         "origin": [
-          488,
-          421
+          469,
+          549
+        ],
+        "slot": "pelvis",
+        "view": "side",
+        "pivots": {
+          "hip": [
+            504,
+            638
+          ],
+          "bagHip": [
+            487,
+            596
+          ],
+          "stomachFrom": [
+            511,
+            582
+          ]
+        }
+      },
+      "created": "2026-10-26T01:44:58.260Z",
+      "updated": "2026-12-22T07:15:00.000Z"
+    },
+    {
+      "id": "nova_side_scarf",
+      "type": "part",
+      "name": "nova side scarf",
+      "file": "parts/nova_side_scarf.png",
+      "w": 138,
+      "h": 76,
+      "bytes": 8509,
+      "tags": [
+        "nova",
+        "side"
+      ],
+      "meta": {
+        "character": "nova",
+        "source": "sideView.png",
+        "frame": 3,
+        "canvas": [
+          1000,
+          1000
+        ],
+        "origin": [
+          403,
+          422
+        ],
+        "slot": "scarf",
+        "view": "side",
+        "pivots": {
+          "scarfPivot": [
+            486,
+            446
+          ]
+        }
+      },
+      "created": "2026-11-25T02:06:59.441Z",
+      "updated": "2026-12-22T07:15:00.000Z"
+    },
+    {
+      "id": "nova_side_shoe",
+      "type": "part",
+      "name": "nova side shoe",
+      "file": "parts/nova_side_shoe.png",
+      "w": 133,
+      "h": 114,
+      "bytes": 13675,
+      "tags": [
+        "nova",
+        "side"
+      ],
+      "meta": {
+        "character": "nova",
+        "source": "sideView.png",
+        "frame": 13,
+        "canvas": [
+          1000,
+          1000
+        ],
+        "origin": [
+          407,
+          886
+        ],
+        "slot": "shoe",
+        "view": "side"
+      },
+      "created": "2026-10-26T01:44:58.761Z",
+      "updated": "2026-12-22T07:15:00.000Z"
+    },
+    {
+      "id": "nova_side_thigh",
+      "type": "part",
+      "name": "nova side thigh",
+      "file": "parts/nova_side_thigh.png",
+      "w": 70,
+      "h": 155,
+      "bytes": 3093,
+      "tags": [
+        "nova",
+        "side"
+      ],
+      "meta": {
+        "character": "nova",
+        "source": "sideView.png",
+        "frame": 11,
+        "canvas": [
+          1000,
+          1000
+        ],
+        "origin": [
+          464,
+          618
+        ],
+        "slot": "thigh",
+        "view": "side",
+        "pivots": {
+          "knee": [
+            485.5,
+            754
+          ]
+        }
+      },
+      "created": "2026-10-26T01:44:58.579Z",
+      "updated": "2026-12-22T07:15:00.000Z"
+    },
+    {
+      "id": "nova_side_upper_arm",
+      "type": "part",
+      "name": "nova side upper arm",
+      "file": "parts/nova_side_upper_arm.png",
+      "w": 43,
+      "h": 129,
+      "bytes": 2896,
+      "tags": [
+        "nova",
+        "side"
+      ],
+      "meta": {
+        "character": "nova",
+        "source": "sideView.png",
+        "frame": 7,
+        "canvas": [
+          1000,
+          1000
+        ],
+        "origin": [
+          454,
+          440
         ],
         "slot": "upperArm",
         "view": "side",
         "pivots": {
           "elbow": [
-            499.5,
-            525
+            472.8,
+            545
           ]
         }
       },
       "created": "2026-10-26T01:44:58.317Z",
-      "updated": "2026-11-25T04:18:53.245Z"
+      "updated": "2026-12-22T07:15:00.000Z"
     },
     {
       "id": "nova_side_bag",
@@ -485,7 +485,7 @@
       "file": "characters/nova/views/right.png",
       "w": 1000,
       "h": 1000,
-      "bytes": 169317,
+      "bytes": 82609,
       "tags": [],
       "meta": {
         "character": "nova",
@@ -499,7 +499,7 @@
         "note": "full mannequin, facing right"
       },
       "created": "2026-10-26T01:44:58.000Z",
-      "updated": "2026-11-25T04:18:51.990Z",
+      "updated": "2026-12-22T07:15:00.000Z",
       "character": "nova",
       "view": "right"
     }
