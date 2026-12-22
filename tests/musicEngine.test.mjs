@@ -86,3 +86,19 @@ test('fx: every layer has wobble / mod / duck, bad values fall back, built-in sn
   assert.equal(s.Sanctum.layers.arp.mod.mode, 'flanger');
   assert.equal(s.Explore.layers.midbass.wob.on, false);
 });
+
+test('engine: resume() is callable (a field of the same name used to hide it)', () => {
+  assert.equal(typeof globalThis.MusicEngine.create().resume, 'function');
+});
+
+test('engine: a cut landing on a section boundary counts as 0 s in, however far along the music is', () => {
+  const e = globalThis.MusicEngine.create(); e.sectionSeconds = S; const bar = S / 8;
+  let start = 0;
+  for (let k = 0; k < 500; k++) {
+    for (let i = 1; i <= 8; i++) {
+      const barPos = Math.ceil((start + (i - 0.5) * bar) / bar - 1e-6) * bar;
+      near(e.intoSection(barPos, start), i === 8 ? 0 : i * bar, 1e-6);
+    }
+    start += S;
+  }
+});

@@ -180,8 +180,12 @@
   const LOOKAHEAD = 2.5;        // SECONDS AHEAD A SECTION IS SCHEDULED (A THROTTLED TIMER STILL MAKES IT)
   const TICK_MS = 150;
   const CACHE_MAX = 40;         // DECODED BUFFERS KEPT (~5.3 MB EACH: 40 = ~210 MB; ALL 155 WOULD BE ~820 MB)
-  const SWITCH_FADE = 0.05;
-  const LOAD_TIMEOUT_MS = 20000;     // FADE WHEN A SECTION IS CUT AT A BAR
+  const SWITCH_FADE = 0.05;     // FADE-OUT OF A STOPPED SECTION
+  const LOAD_TIMEOUT_MS = 20000;
+  // CUT AT A BAR: SECONDS EACH LAYER OF THE NEW SECTION TAKES TO FADE IN. HITS NEED TO BE NEARLY INSTANT OR THE DOWNBEAT LOSES ITS PUNCH; ONLY THE PAD GETS A REAL CROSSFADE
+  const CUT_IN = { drums: 0.002, '808': 0.003, midbass: 0.008, arp: 0.008, lead: 0.008, pad: 0.05 };
+  const CUT_OUT = 0.012;        // THE OLD SECTION'S HITS ARE GONE BY THE BAR LINE (THE PAD FADES ACROSS IT)
+  const REV_SWAP = 0.05;        // NEW NOTES MOVE TO THE NEW REVERB SPACE OVER THIS LONG; THE OLD TAIL RINGS OUT
 
   class Engine {
     constructor(opts = {}) {
@@ -191,7 +195,8 @@
       this.mix = defaultMix(); this.snapshots = defaultSnapshots(); this.snapshotName = 'Explore';
       this.solo = new Set();
       this.mood = 'Lunar'; this.intensity = 0.4; this.auto = true; this.breakEvery = 6;
-      this.history = []; this.sinceBreak = 0; this.nextId = null; this.queued = null; this.resume = null;
+      this.history = []; this.sinceBreak = 0; this.nextId = null; this.queued = null; this._resume = null;
+      this.standby = {}; this.dying = []; this._plan = null;   // standby: A DECODED OPENER FOR EACH OTHER MOOD. dying: SECTIONS BEING CUT AT A COMING BAR. _plan: THE RUNNING sweepToNext
       this.playing = false; this.clock = null; this.live = []; this.rate = 1; this.triggers = new Set();
       this.cache = new Map(); this.loading = new Map(); this.errors = []; this.listeners = {};
       this.rng = opts.rng || Math.random; this.volume = opts.volume == null ? 1 : opts.volume; this._sweepUntil = 0;
@@ -223,9 +228,10 @@
       n.bus = c.createGain(); n.bus.connect(n.hp); n.hp.connect(n.lp); n.lp.connect(n.master);
       n.meter = c.createAnalyser(); n.meter.fftSize = 1024; n.master.connect(n.meter);
       // REVERB
-      n.revIn = c.createGain(); n.conv = c.createConvolver(); n.revRet = c.createGain();
-      n.revIn.connect(n.conv); n.conv.connect(n.revRet); n.revRet.connect(n.bus);
-      this._impulses = {};
+      // ONE CONVOLVER PER SPACE, EACH BEHIND ITS OWN INPUT GATE. (SWAPPING THE BUFFER OF A SINGLE CONVOLVER CUT ITS TAIL DEAD: AN AUDIBLE HOLE)
+      n.revIn = c.createGain(); n.revRet = c.createGain(); n.revs = {}; n.revSpace = '';
+      n.revRet.connect(n.bus);
+      Object.keys(REVERBS).forEach((k, i) => setTimeout(() => this.reverbFor(k), 600 + i * 400));   // BUILT EARLY: MAKING THE 8 s TAIL TAKES ~100 ms, A VISIBLE HITCH MID-GAME
       // ECHO (FEEDBACK LOOP WITH A DARKENING FILTER SO REPEATS FADE INTO THE DISTANCE)
       n.echoIn = c.createGain(); n.delay = c.createDelay(4); n.fb = c.createGain(); n.fbLp = c.createBiquadFilter(); n.fbLp.type = 'lowpass'; n.fbLp.frequency.value = 3500;
       n.echoRet = c.createGain();
@@ -249,6 +255,13 @@
       }
       this.applyMix(this.mix, 0);
       return c;
+    }
+    reverbFor(space) {
+      const n = this.nodes; if (n.revs[space]) return n.revs[space];
+      const c = this.ctx, r = n.revs[space] = { gate: c.createGain(), conv: c.createConvolver() };
+      r.gate.gain.value = 0; r.conv.buffer = makeImpulse(c, REVERBS[space], 7);
+      n.revIn.connect(r.gate); r.gate.connect(r.conv); r.conv.connect(n.revRet);
+      return r;
     }
     unlockOn(target) {
       const go = () => { try { this.ensureCtx(); if (this.ctx.state !== 'running') this.ctx.resume(); } catch (e) { /* NO AUDIO */ } };
@@ -288,7 +301,7 @@
       if (this.cache.size <= CACHE_MAX) return;
       const keep = new Set();
       for (const s of this.live) this.pathsFor(s.id).forEach((p) => keep.add(p));
-      [this.nextId, this.queued && this.queued.id].forEach((id) => id && this.pathsFor(id).forEach((p) => keep.add(p)));
+      [this.nextId, this.queued && this.queued.id, ...Object.values(this.standby)].forEach((id) => id && this.pathsFor(id).forEach((p) => keep.add(p)));
       const old = [...this.cache.entries()].filter(([p]) => !keep.has(p)).sort((a, b) => a[1].used - b[1].used);
       while (this.cache.size > CACHE_MAX && old.length) this.cache.delete(old.shift()[0]);
     }
@@ -301,7 +314,7 @@
       await this.load(first);
       const t0 = this.ctx.currentTime + 0.08;
       this.clock = new RateClock(t0, 0, this.rate);
-      this.playing = true; this.queued = null; this.nextId = null;
+      this.playing = true; this.queued = null; this.nextId = null; this.dying = []; this._plan = null;
       this.nodes.master.gain.cancelScheduledValues(t0); this.nodes.master.gain.setValueAtTime(this.mix.master, t0);
       this.startSection(first, 0, 0);
       this.prepareNext();
@@ -313,39 +326,45 @@
       this.playing = false; clearInterval(this._timer); this._timer = null;
       const c = this.ctx, t = c.currentTime, g = this.nodes.master.gain;
       g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + fade);
-      for (const s of this.live) this.killSection(s, t + fade);
-      this.live = [];
+      for (const s of [...this.live, ...this.dying]) this.killSection(s, t + fade);
+      this.live = []; this.dying = []; this._plan = null;
       setTimeout(() => { if (!this.playing) { g.cancelScheduledValues(c.currentTime); g.setValueAtTime(this.mix.master, c.currentTime); } }, fade * 1000 + 80);
       this.emit('stop', {});
     }
     // SCHEDULE SECTION id SO ITS BEAT 1 SITS AT MUSIC POSITION startPos; offset = MUSIC SECONDS INTO THE SECTION TO START FROM
     startSection(id, startPos, offset) {
-      const c = this.ctx, s = this.byId.get(id), when = this.clock.timeAt(startPos + offset);
+      const c = this.ctx, s = this.byId.get(id); let when = this.clock.timeAt(startPos + offset);
+      if (when < c.currentTime) {   // TOO LATE (A LONG FREEZE): JOIN PARTWAY IN, ON THE GRID, INSTEAD OF STARTING FROM THE TOP OFF THE BEAT
+        const pos = this.clock.pos(c.currentTime + 0.02);
+        offset = Math.min(pos - startPos, this.sectionSeconds - 0.01); when = this.clock.timeAt(startPos + offset);
+      }
       const sec = { id, startPos, offset, when, srcs: [], prevSinceBreak: this.sinceBreak };
       LAYERS.forEach((l, i) => {
         const e = this.cache.get(this.pathsFor(id)[i]); if (!e) return;
         e.used = performance.now();
         const src = c.createBufferSource(); src.buffer = e.buf;
-        const env = c.createGain(), trim = (l === 'pad' && s.mood === 'Sanctum') ? SANCTUM_PAD_TRIM : 1;
+        const env = c.createGain(), cut = c.createGain(), trim = (l === 'pad' && s.mood === 'Sanctum') ? SANCTUM_PAD_TRIM : 1;
         env.gain.value = trim;
-        if (offset > 0) { env.gain.setValueAtTime(0, when); env.gain.linearRampToValueAtTime(trim, when + SWITCH_FADE); }
-        src.connect(env); env.connect(this.nodes.ch[l].in);
+        if (offset > 0) { cut.gain.value = 0; cut.gain.setValueAtTime(0, when); cut.gain.linearRampToValueAtTime(1, when + CUT_IN[l]); }   // OWN NODE, SO THE KICK DUCKING ON env NEVER DISTURBS A CUT
+        src.connect(env); env.connect(cut); cut.connect(this.nodes.ch[l].in);
         this.applyRateTo(src.playbackRate, when);
         src.start(Math.max(when, c.currentTime), offset);
-        src.onended = () => { try { env.disconnect(); } catch (er) { /* GONE */ } };
-        sec.srcs.push({ src, env, layer: l, trim });
+        src.onended = () => { try { env.disconnect(); cut.disconnect(); } catch (er) { /* GONE */ } };
+        sec.srcs.push({ src, env, cut, layer: l, trim });
       });
       this.live.push(sec);
-      this.scheduleDucks(sec, when + (offset > 0 ? SWITCH_FADE + 0.005 : 0));
+      this.scheduleDucks(sec, when);
       for (const l of LAYERS) if (this.mix.layers[l].wob.on) this.startWobble(l, offset > 0 ? this.nextBeatTime(when) : when);   // LFO PHASE LOCKED TO BEAT 1
       this.history.push(id); if (this.history.length > 32) this.history.shift();
       this.sinceBreak = s.drums === 'E_breakdown' ? 0 : this.sinceBreak + 1;
       this.emit('scheduled', { id, when });
       return sec;
     }
-    killSection(sec, at) {
-      for (const { src, env } of sec.srcs) {
-        try { env.gain.cancelScheduledValues(at - SWITCH_FADE); env.gain.setValueAtTime(env.gain.value, Math.max(this.ctx.currentTime, at - SWITCH_FADE)); env.gain.linearRampToValueAtTime(0, at); src.stop(at + 0.01); } catch (e) { /* ALREADY STOPPED */ }
+    killSection(sec, at, onBar = false) {   // FADE OUT + STOP. onBar: at IS A BAR LINE WHERE ANOTHER SECTION COMES IN (SAFE TO CALL AGAIN WITH A NEW TIME)
+      const now = this.ctx.currentTime;
+      for (const { src, cut, layer } of sec.srcs) {
+        const pad = layer === 'pad', from = Math.max(now, !onBar ? at - SWITCH_FADE : pad ? at : at - CUT_OUT), to = Math.max(from + 0.002, onBar && pad ? at + CUT_IN.pad : at);
+        try { const g = cut.gain; g.cancelScheduledValues(now); g.setValueAtTime(1, from); g.linearRampToValueAtTime(0, to); src.stop(to + 0.01); } catch (e) { /* ALREADY STOPPED */ }
       }
     }
     applyRateTo(param, from) {   // COPY THE CLOCK'S RATE CURVE ONTO A SOURCE'S playbackRate
@@ -357,8 +376,24 @@
     prepareNext() {   // CHOOSE WHAT COMES NEXT EARLY SO ITS FILES DECODE WHILE THE CURRENT SECTION PLAYS
       if (this.queued) { this.load(this.queued.id).catch(() => {}); return; }
       this.nextId = this.auto ? pickNext(this.sections, this.djState(), this.rng) : (this.history[this.history.length - 1]);
+      this.prepareStandby();
       this.load(this.nextId).catch(() => {});
       this.emit('next', { id: this.nextId });
+    }
+    // KEEP ONE SECTION OF EVERY OTHER MOOD DECODED, SO A MOOD CHANGE IN THE LAST SECONDS OF A SECTION STILL MAKES THE NEXT BOUNDARY
+    prepareStandby() {
+      if (!this.auto) return;
+      const recent = this.history.slice(-4);
+      for (const m of MOODS) {
+        if (m === this.mood) { delete this.standby[m]; continue; }
+        const s = this.byId.get(this.standby[m]);
+        if (!s || recent.includes(s.id) || Math.abs(PATTERN_ENERGY[s.drums] - this.intensity) > 0.4) this.standby[m] = pickNext(this.sections, Object.assign(this.djState(), { mood: m }), this.rng);
+        this.load(this.standby[m]).catch(() => {});
+      }
+    }
+    intoSection(pos, startPos) {   // MUSIC SECONDS INTO A SECTION; A ROUNDING HAIR BEFORE ITS END COUNTS AS 0 (ELSE A CUT RIGHT ON THE BOUNDARY STARTED AT THE VERY END OF THE FILE)
+      const S = this.sectionSeconds, x = (((pos - startPos) % S) + S) % S;
+      return x < 1e-6 || S - x < 1e-6 ? 0 : x;
     }
     tick() {
       if (!this.playing) return;
@@ -370,7 +405,7 @@
       const last = this.live[this.live.length - 1];
       if (!last) {   // NOTHING LEFT (SHOULD NOT HAPPEN): PICK UP AGAIN ON THE NEXT BAR SO THE MUSIC NEVER JUST STOPS
         const id = [this.nextId, this.history[this.history.length - 1]].find((x) => x && this.isReady(x)); if (!id) return;
-        const b = this.barSeconds, barPos = Math.ceil(this.clock.pos(now + 0.1) / b) * b, into = barPos % this.sectionSeconds;
+        const b = this.barSeconds, barPos = Math.ceil(this.clock.pos(now + 0.1) / b) * b, into = this.intoSection(barPos, 0);
         this.startSection(id, barPos - into, into); this.prepareNext(); return;
       }
       const endPos = last.startPos + this.sectionSeconds;
@@ -386,14 +421,16 @@
       const bar = this.barSeconds, cur = this.live.filter((s) => s.startPos <= pos).pop() || this.live[0];
       if (!cur) { this.queued = null; return; }
       const barPos = Math.ceil(pos / bar - 1e-6) * bar;           // NEXT BAR LINE (MUSIC SECONDS)
-      const inSection = (barPos - cur.startPos) % this.sectionSeconds;
+      const inSection = this.intoSection(barPos, cur.startPos);
       const at = this.clock.timeAt(barPos);
       this.cancelPending(false);                                  // A NEXT SECTION ALREADY LINED UP IS DROPPED
-      for (const s of this.live) this.killSection(s, at + SWITCH_FADE / 2);
+      this.dying = this.live;                                     // KEPT SO A TEMPO CHANGE BEFORE THE BAR MOVES THE CUT TOO
+      for (const s of this.dying) { s.cutPos = barPos; this.killSection(s, at, true); }
       this.live = [];
+      if (this._plan && this._plan.endPos > barPos) { this._plan.endPos = barPos; this.runSweepPlan(); }   // A RUNNING SWEEP OPENS ON THE CUT
       this.queued = null;
       const startPos = barPos - inSection;
-      if (inSection > 1e-6) this.startSection(id, startPos, inSection); else this.startSection(id, barPos, 0);
+      if (inSection > 0) this.startSection(id, startPos, inSection); else this.startSection(id, barPos, 0);
       this.prepareNext();
     }
     queue(id, opts = {}) {
@@ -408,21 +445,23 @@
     cancelPending(keep) {
       const now = this.ctx.currentTime;
       // A BAR CUT WAITING FOR ITS BAR (offset > 0) IS A DELIBERATE PICK: ONLY A RE-TIME (keep) MAY TAKE IT BACK, AND THEN IT IS PUT BACK AT ONCE
-      const pending = this.live.filter((s) => s.when > now + 0.03 && (keep || !(s.offset > 0)));
+      const sounding = this.live.some((s) => s.when <= now + 0.03);   // RIGHT AFTER play() THE FIRST SECTION IS STILL WAITING: IT STAYS
+      const pending = this.live.filter((s) => s.when > now + 0.03 && (keep || (sounding && !(s.offset > 0))));
       for (const s of pending) {
         for (const { src, env } of s.srcs) { try { src.stop(); env.disconnect(); } catch (e) { /* */ } }
         this.history.pop(); this.sinceBreak = s.prevSinceBreak;
       }
       this.live = this.live.filter((s) => !pending.includes(s));
-      if (keep && pending.length) this.resume = pending.map((s) => ({ id: s.id, startPos: s.startPos, offset: s.offset }));
+      if (keep && pending.length) this._resume = pending.map((s) => ({ id: s.id, startPos: s.startPos, offset: s.offset }));
       return pending;
     }
     setMood(mood, opts = {}) {
       if (!MOODS.includes(mood)) return;
       const changed = mood !== this.mood; this.mood = mood;
       if (changed && this.playing && this.auto) {
-        const was = this.cancelPending(false);
-        const id = pickNext(this.sections, this.djState(), this.rng);
+        const sb = this.standby[mood], id = sb && this.isReady(sb) ? sb : pickNext(this.sections, this.djState(), this.rng);
+        const was = this.isReady(id) ? this.cancelPending(false) : [];   // NOT DECODED YET: WHAT IS LINED UP PLAYS FIRST (BETTER THAN REPEATING THE CURRENT SECTION)
+        delete this.standby[mood];
         if (opts.at === 'bar') this.queue(id, { at: 'bar' }); else { this.nextId = id; this.load(id).catch(() => {}); if (was.length) this.tick(); }
       }
       this.emit('mood', { mood });
@@ -437,14 +476,16 @@
       this.rate = rate;
       if (!this.playing) return;
       const now = this.ctx.currentTime;
+      this.dying = this.dying.filter((s) => this.clock.timeAt(s.cutPos) > now + CUT_OUT);
       this.cancelPending(true);                                       // ITS START TIME WAS WORKED OUT AT THE OLD RATE
       this.clock.setRate(now, rate, glide);
-      if (this.resume) { const r = this.resume; this.resume = null; for (const x of r) this.startSection(x.id, x.startPos, x.offset); }   // SAME SECTIONS, NEW TIMES
-      for (const s of this.live) for (const { src } of s.srcs) {
+      if (this._resume) { const r = this._resume; this._resume = null; for (const x of r) this.startSection(x.id, x.startPos, x.offset); }   // SAME SECTIONS, NEW TIMES
+      for (const s of [...this.live, ...this.dying]) for (const { src } of s.srcs) {
         const p = src.playbackRate; p.cancelScheduledValues(now); p.setValueAtTime(this.clock.r0, now); p.linearRampToValueAtTime(rate, now + Math.max(0.01, glide));
       }
       for (const l of LAYERS) { const o = this.nodes.ch[l].wobOsc; if (o) { const f = o.frequency; f.cancelScheduledValues(now); f.setValueAtTime(f.value, now); f.linearRampToValueAtTime(o._base * rate, now + Math.max(0.01, glide)); } }
-      this.reschedDucks();
+      for (const s of this.dying) this.killSection(s, this.clock.timeAt(s.cutPos), true);
+      this.reschedDucks(); this.runSweepPlan();
       this.tick();
     }
 
@@ -496,7 +537,7 @@
     filterHome(kind) { return kind === 'hp' ? clamp(this.mix.filter.hp, 20, 2000) : Math.max(60, clamp(this.mix.filter.lp, 60, 20000) * (this.triggers.has('lowHealth') ? 0.03 : 1)); }
     // SWEEP THE MASTER LOW-PASS ('lp') OR HIGH-PASS ('hp') TO hz OVER sec, HOLD, THEN BACK HOME OVER back
     sweep(kind = 'lp', hz = 400, sec = 2, hold = 0, back = 1.5) {
-      this.ensureCtx(); const p = (kind === 'hp' ? this.nodes.hp : this.nodes.lp).frequency, t = this.ctx.currentTime;
+      this.ensureCtx(); this._plan = null; const p = (kind === 'hp' ? this.nodes.hp : this.nodes.lp).frequency, t = this.ctx.currentTime;
       p.cancelScheduledValues(t); p.setValueAtTime(Math.max(1, p.value), t);
       p.exponentialRampToValueAtTime(Math.max(20, hz), t + Math.max(0.02, sec));
       p.setValueAtTime(Math.max(20, hz), t + sec + hold);
@@ -506,14 +547,22 @@
     // DJ TRANSITION: THE FILTER MOVES OVER THE LAST bars OF THE PLAYING SECTION AND SNAPS HOME ON BEAT 1 OF THE NEXT
     sweepToNext(kind = 'lp', hz = 350, bars = 2) {
       if (!this.playing || !this.live.length) return this.sweep(kind, hz, bars * this.barSeconds, 0, 0.5);
-      const now = this.ctx.currentTime, pos = this.clock.pos(now), cur = this.live.filter((s) => s.startPos <= pos + 1e-6).pop() || this.live[0];
-      const endPos = cur.startPos + this.sectionSeconds, end = this.clock.timeAt(endPos);
-      const start = Math.max(now, this.clock.timeAt(endPos - bars * this.barSeconds));
-      const p = (kind === 'hp' ? this.nodes.hp : this.nodes.lp).frequency, home = this.filterHome(kind);
+      const pos = this.clock.pos(this.ctx.currentTime); let cur = this.live.filter((s) => s.startPos <= pos + 1e-6).pop() || this.live[0];
+      const nxt = this.live[this.live.indexOf(cur) + 1];
+      if (nxt && this.auto && this.byId.get(nxt.id).mood !== this.mood) cur = nxt;   // THE NEW MOOD COULD NOT MAKE THIS BOUNDARY: OPEN UP ON THE ONE WHERE IT STARTS
+      const endPos = cur.startPos + this.sectionSeconds;
+      this._plan = { kind, hz, startPos: endPos - bars * this.barSeconds, endPos };
+      return this.runSweepPlan();
+    }
+    runSweepPlan() {   // (RE)DRAW THE PLANNED SWEEP FROM NOW ON; CALLED AGAIN WHEN THE TEMPO OR THE BOUNDARY MOVES
+      const q = this._plan; if (!q || !this.playing) return;
+      const now = this.ctx.currentTime, end = this.clock.timeAt(q.endPos);
+      if (now >= end) { this._plan = null; return; }
+      const start = Math.max(now, this.clock.timeAt(q.startPos)), p = (q.kind === 'hp' ? this.nodes.hp : this.nodes.lp).frequency, shut = Math.max(start + 0.05, end);
       p.cancelScheduledValues(now); p.setValueAtTime(Math.max(1, p.value), now); p.setValueAtTime(Math.max(1, p.value), start);
-      p.exponentialRampToValueAtTime(Math.max(20, hz), Math.max(start + 0.05, end));
-      p.exponentialRampToValueAtTime(home, Math.max(start + 0.05, end) + 0.06);
-      this.markSweep(end + 0.06);
+      p.exponentialRampToValueAtTime(Math.max(20, q.hz), shut - 0.03);   // OPENS JUST BEFORE THE DOWNBEAT, SO THE FIRST HIT IS NOT MUFFLED
+      p.exponentialRampToValueAtTime(this.filterHome(q.kind), shut);
+      this.markSweep(shut);
       return end;
     }
     markSweep(until) {   // WHILE A SWEEP RUNS, MIX CHANGES LEAVE THE FILTERS ALONE; AFTERWARDS THEY CATCH UP
@@ -565,9 +614,9 @@
     applyFx(sec = 0.05) {
       if (!this.nodes) return;
       const n = this.nodes, m = this.mix;
-      if (n.conv._space !== m.reverb.space) {
-        if (!this._impulses[m.reverb.space]) this._impulses[m.reverb.space] = makeImpulse(this.ctx, REVERBS[m.reverb.space], 7);
-        n.conv.buffer = this._impulses[m.reverb.space]; n.conv._space = m.reverb.space;
+      if (n.revSpace !== m.reverb.space) {
+        const first = !n.revSpace; this.reverbFor(m.reverb.space); n.revSpace = m.reverb.space;
+        for (const k in n.revs) this.ramp(n.revs[k].gate.gain, k === n.revSpace ? 1 : 0, first ? 0 : REV_SWAP);
       }
       this.ramp(n.revRet.gain, clamp(m.reverb.ret, 0, 1.5), sec);
       this.ramp(n.delay.delayTime, ECHO_TIMES[m.echo.time].beats * this.beatSecondsOr(), Math.max(sec, 0.05));
