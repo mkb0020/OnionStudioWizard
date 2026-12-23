@@ -34,7 +34,7 @@
 <body>
 <canvas id="game" tabindex="0"></canvas>
 <button id="uiTog" title="Hide / show the UI: header buttons + debug text (H)">&#9673;</button>
-<div id="ui"><span id="uiLbl" hidden>CHARACTER</span><span id="mapLbl" hidden>MAP</span><select id="mapSel" hidden title="The level: the built-in test level, or a map saved from Tile Lab"></select><select id="charSel" hidden title="Where the physics numbers come from: a character sheet (character.json) or the built-in defaults"></select><button id="capeExp" title="Download the live cape tuning as cape_config.json (a template to edit, or a saved version)">&#11015; CAPE</button><button id="capeImp" title="Load a cape config .json (a saved version); missing keys fall back to the built-in numbers">&#11014; CAPE</button><input type="file" id="capeFile" accept=".json,application/json" hidden><span class="aud"><button id="musBtn" title="Music on / off (M)">&#9835; MUSIC</button><input type="range" id="musVol" min="0" max="100" title="Music volume"></span><span class="aud"><span>SFX</span><input type="range" id="sfxVol" min="0" max="100" title="Sound effects volume"><button id="blipBtn" title="Placeholder blips (P): sounds with no file yet play a short beep, each at its own pitch, so you can hear where they fire">BLIPS</button></span><span class="aud"><span>CREEP</span><input type="range" id="creepAmt" min="0" max="200" title="How uncanny creep critters (the Spindler) move: 0 = normal playback, middle = default, right = unhinged"></span></div>
+<div id="ui"><button id="bgBtn" title="Next background ( ] = next, [ = previous ). Loads every numbered PNG in assets/images/map/backgrounds">BG</button><span id="uiLbl" hidden>CHARACTER</span><span id="mapLbl" hidden>MAP</span><select id="mapSel" hidden title="The level: the built-in test level, or a map saved from Tile Lab"></select><select id="charSel" hidden title="Where the physics numbers come from: a character sheet (character.json) or the built-in defaults"></select><button id="capeExp" title="Download the live cape tuning as cape_config.json (a template to edit, or a saved version)">&#11015; CAPE</button><button id="capeImp" title="Load a cape config .json (a saved version); missing keys fall back to the built-in numbers">&#11014; CAPE</button><input type="file" id="capeFile" accept=".json,application/json" hidden><span class="aud"><button id="musBtn" title="Music on / off (M)">&#9835; MUSIC</button><input type="range" id="musVol" min="0" max="100" title="Music volume"></span><span class="aud"><span>SFX</span><input type="range" id="sfxVol" min="0" max="100" title="Sound effects volume"><button id="blipBtn" title="Placeholder blips (P): sounds with no file yet play a short beep, each at its own pitch, so you can hear where they fire">BLIPS</button></span><span class="aud"><span>CREEP</span><input type="range" id="creepAmt" min="0" max="200" title="How uncanny creep critters (the Spindler) move: 0 = normal playback, middle = default, right = unhinged"></span></div>
 
 <script>
 'use strict';
@@ -383,12 +383,15 @@ const BG = '#030013';
 /* ---------- BACKDROP: STATIC BACKGROUND + SLOW-SCROLLING PARALLAX COLUMNS ----------
    THE BACKGROUND IS PINNED TO THE SCREEN SIDEWAYS (IT ONLY DRIFTS UP / DOWN A LITTLE, SEE vBg). ITS HEIGHT FILLS THE CANVAS SO THE DARK BANDS STAY ON THE SAME ROWS AT ANY WINDOW SIZE
    (A WIDER WINDOW STRETCHES IT SIDEWAYS ONLY; A NARROWER ONE CROPS THE EDGES).
-   topY / bottomY = THE ROWS OF background.png (IN ITS OWN 800 x 450 PX) WHERE THE TOP DARK BAND ENDS AND THE BOTTOM ONE BEGINS; THE COLUMNS RUN EXACTLY BETWEEN THEM.
+   topY / bottomY = THE ROWS OF THE BACKGROUND (ON AN 800 x 450 PX CANVAS) WHERE THE TOP DARK BAND ENDS AND THE BOTTOM ONE BEGINS; THE COLUMNS RUN EXACTLY BETWEEN THEM.
    speed = HOW MUCH OF THE CAMERA'S MOVEMENT THE COLUMNS FOLLOW (1 = LOCKED TO THE LEVEL, 0 = LOCKED TO THE SCREEN). spacing = GAP BETWEEN COLUMN CENTRES, IN COLUMN WIDTHS.
    VERTICAL: vBg / vCol = HOW MUCH THE BACKGROUND / THE COLUMNS FOLLOW THE CAMERA'S HEIGHT (FAR = SMALL, NEAR = BIGGER). refY = THE CAMERA HEIGHT WHERE THEY SIT EXACTLY AS DRAWN.
-   WHEN THE BACKGROUND SLIDES, THE GAP AT ITS TOP / BOTTOM IS FILLED BY STRETCHING ITS EDGE ROW (THE DARK BANDS), SO NO NEW ART IS NEEDED. */
-const BACKDROP = { bgSrc: 'assets/images/map/background.png', colSrc: 'assets/images/map/parallax_column.png', bgW: 800, bgH: 450, topY: -20, bottomY: 373, speed: 0.5, spacing: 4.5, vBg: 0.12, vCol: 0.2, refY: GROUND_Y - CAM_Y_OFFSET, on: true };
-/* ---------- BACKDROP ARCADES: LAYERS OF REPEATING background_column.png, BETWEEN background.png AND THE PARALLAX COLUMNS (B TOGGLES) ----------
+   WHEN THE BACKGROUND SLIDES, THE GAP AT ITS TOP / BOTTOM IS FILLED BY STRETCHING ITS EDGE ROW (THE DARK BANDS), SO NO NEW ART IS NEEDED.
+   VARIATIONS: EVERY 00.png, 01.png, 02.png ... IN bgDir IS LOADED, HOWEVER MANY THERE ARE. [ AND ] (OR THE BG BUTTON) FLIP THROUGH THEM. TO ADD ONE, DROP IN THE NEXT NUMBER AND RELOAD PLAY.
+   A SKIPPED NUMBER IS FINE; THE SEARCH STOPS AFTER bgMaxGap MISSING NUMBERS IN A ROW. bgFirst = THE ONE SHOWN UNTIL YOU PICK ANOTHER (YOUR PICK IS REMEMBERED).
+   ART TALLER THAN 16:9 IS SCALED TO FILL THE WINDOW WITHOUT DISTORTION (TOP / BOTTOM CROPPED), AND A TRANSPARENT BORDER IS TRIMMED OFF. */
+const BACKDROP = { bgDir: 'assets/images/map/backgrounds/', bgFirst: '02', bgMaxGap: 3, colSrc: 'assets/images/map/parallax_column.png', bgH: 450, topY: -20, bottomY: 373, speed: 0.5, spacing: 4.5, vBg: 0.12, vCol: 0.2, refY: GROUND_Y - CAM_Y_OFFSET, on: true };
+/* ---------- BACKDROP ARCADES: LAYERS OF REPEATING background_column.png, BETWEEN THE BACKGROUND AND THE PARALLAX COLUMNS (B TOGGLES) ----------
    DRAWN FAR -> NEAR: EACH LAYER IS BIGGER, DARKER AND SCROLLS FASTER THAN THE ONE BEFORE, AND ALL OF THEM ARE SLOWER THAN parallax_column (speed 0.5), SO THEY READ AS FARTHER AWAY.
    SOURCE PX (background_column.png IS 1000 x 1000): cropX / cropW = ONE SEAMLESS TILE (THE HALF ARCHES ON EACH SIDE JOIN UP), baseY = THE ROW WHERE THE COLUMN BASE ENDS,
    wallTop..wallBot = SOLID BRICK ROWS THAT ARE REPEATED UPWARD WHEN A SMALL LAYER'S TOP WOULD LEAVE A GAP UNDER THE TOP OF THE SCREEN.
@@ -606,6 +609,35 @@ function measureFootGaps(key, img, frames) {   // SCANS THE SHEET ONCE. FAILS SO
     footGaps[key] = gaps;
   } catch (e) { console.warn('[play] ' + key + ': could not measure foot gaps (' + e.message + ')'); }
 }
+/* BACKGROUND VARIATIONS (BACKDROP.bgDir) */
+const backgrounds = [];    // { name, img, x, y, w, h }: x / y / w / h = THE PART OF THE IMAGE INSIDE ANY TRANSPARENT BORDER
+let bgIdx = 0, bgFlashT = 0;   // bgFlashT = WHEN (clockT) THE NAME SHOWN WHILE THE UI IS HIDDEN GOES AWAY
+function opaqueRect(im) {
+  const w = im.naturalWidth, h = im.naturalHeight, full = { x: 0, y: 0, w, h };
+  try {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+    const px = g.getImageData(0, 0, w, h).data, cols = new Uint32Array(w), rows = new Uint32Array(h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 200) { cols[x]++; rows[y]++; }
+    const span = a => { const min = Math.max(...a) / 2; let i = 0, j = a.length - 1; while (i < j && a[i] < min) i++; while (j > i && a[j] < min) j--; return [i, j - i + 1]; };
+    const [x, cw] = span(cols), [y, ch] = span(rows); return { x, y, w: cw, h: ch };
+  } catch (e) { return full; }
+}
+async function loadBackgrounds() {   // 00, 01, 02 ... UNTIL bgMaxGap NUMBERS IN A ROW ARE MISSING
+  backgrounds.length = 0;
+  for (let n = 0, miss = 0; miss < BACKDROP.bgMaxGap; n++) {
+    const name = String(n).padStart(2, '0');
+    try { const img = await loadImg(BACKDROP.bgDir + name + '.png'); backgrounds.push(Object.assign({ name, img }, opaqueRect(img))); miss = 0; } catch (e) { miss++; }
+  }
+  if (!backgrounds.length) console.warn('[play] no backgrounds in ' + BACKDROP.bgDir);
+  let pref = ''; try { pref = localStorage.getItem('playBg_v1') || ''; } catch (e) { /* IGNORE */ }
+  const find = n => backgrounds.findIndex(b => b.name === n); bgIdx = Math.max(0, find(pref) >= 0 ? find(pref) : find(BACKDROP.bgFirst));
+}
+const bgLabel = () => backgrounds.length ? 'BG ' + backgrounds[bgIdx].name + ' (' + (bgIdx + 1) + '/' + backgrounds.length + ')' : 'NO BG';
+function flipBackground(d) {
+  if (!backgrounds.length) return;
+  bgIdx = (bgIdx + d + backgrounds.length) % backgrounds.length; bgFlashT = clockT + 1.2; document.getElementById('bgBtn').textContent = bgLabel();
+  try { localStorage.setItem('playBg_v1', backgrounds[bgIdx].name); } catch (e) { /* IGNORE */ }
+}
 async function loadAssets() {
   for (const [key, sh] of Object.entries(PLAYER_SHEETS)) {
     const im = await loadImg(SHEET_DIR + sh.src); IMG[key] = im; sheetScales[key] = PLAYER_FRAME / (im.naturalHeight / sheetGrid(key).rows);
@@ -620,7 +652,7 @@ async function loadAssets() {
   IMG.column = await loadImg('assets/images/map/column.png');   // CLIMBABLE WALLS
   if (GROUND_ART.style === 'image') IMG.ground = await loadImg(GROUND_ART.image);
   if (GROUND_ART.style === 'blocks') try { IMG.groundBlocks = await loadImg(GROUND_ART.blocks.src); } catch (e) { console.warn('[play] no stone blocks, using the bricks (' + e.message + ')'); }
-  IMG.backdrop = await loadImg(BACKDROP.bgSrc); IMG.parallaxCol = await loadImg(BACKDROP.colSrc);
+  await loadBackgrounds(); IMG.parallaxCol = await loadImg(BACKDROP.colSrc);
   try { IMG.beamSpark = await loadImg(MAGIC_BEAM.spark.src); } catch (e) { console.warn('[play] no beam spark (' + e.message + ')'); }   // OPTIONAL: THE BEAM FIRES WITHOUT THE SPARK
   try { IMG.swordSpin = await loadImg(DOUBLE_SLASH.spinSrc); } catch (e) { console.warn('[play] no sword spin (' + e.message + ')'); }   // OPTIONAL: THE COMBO PLAYS WITHOUT THE SAW BLADE
   try { IMG.arcade = await loadImg(ARCADE.src); buildArcade(); } catch (e) { console.warn('[play] no arcade backdrop (' + e.message + ')'); }      // OPTIONAL: PLAY RUNS WITHOUT THEM
@@ -3155,13 +3187,16 @@ let W = 0, H = 0, DPR = 1;
 function resize() { DPR = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); }
 addEventListener('resize', resize);
 function drawBackdrop() {   // SCREEN SPACE (CALLED BEFORE THE WORLD TRANSFORM): BACKGROUND, THEN THE PARALLAX COLUMNS
-  const B = BACKDROP, bg = IMG.backdrop, col = IMG.parallaxCol; if (!B.on || !bg || !col) return;
-  const s = H / B.bgH, bgDrawW = Math.max(W, B.bgW * s);   // HEIGHT-FIT; ONLY EVER STRETCHED SIDEWAYS
-  const bx = Math.round((W - bgDrawW) / 2), bw = Math.ceil(bgDrawW), rise = B.refY - cam.y;   // rise > 0 = CAMERA IS HIGHER THAN AT REST
+  const B = BACKDROP, bg = backgrounds[bgIdx], col = IMG.parallaxCol; if (!B.on || !col) return;
+  const s = H / B.bgH, rise = B.refY - cam.y;                // rise > 0 = CAMERA IS HIGHER THAN AT REST
   const bgDy = Math.round(rise * B.vBg), colDy = Math.round(rise * B.vCol);
-  if (bgDy > 0) ctx.drawImage(bg, 0, 0, B.bgW, 1, bx, 0, bw, bgDy + 1);                                  // GAP ABOVE: STRETCH THE TOP ROW
-  else if (bgDy < 0) ctx.drawImage(bg, 0, B.bgH - 1, B.bgW, 1, bx, H + bgDy - 1, bw, -bgDy + 1);       // GAP BELOW: STRETCH THE BOTTOM ROW
-  ctx.drawImage(bg, 0, 0, B.bgW, B.bgH, bx, bgDy, bw, H);
+  if (bg) {
+    const tall = bg.w / bg.h < 1.7, k = tall ? Math.max(W / bg.w, H / bg.h) : H / bg.h;   // 16:9 (OR WIDER) = HEIGHT-FIT, ONLY EVER STRETCHED SIDEWAYS. TALLER = COVER, NO DISTORTION
+    const bw = Math.ceil(Math.max(W, bg.w * k)), bh = Math.ceil(bg.h * k), bx = Math.round((W - bw) / 2), by = Math.round((H - bh) / 2) + bgDy;
+    if (by > 0) ctx.drawImage(bg.img, bg.x, bg.y, bg.w, 1, bx, 0, bw, by + 1);                                                // GAP ABOVE: STRETCH THE TOP ROW
+    if (by + bh < H) ctx.drawImage(bg.img, bg.x, bg.y + bg.h - 1, bg.w, 1, bx, by + bh - 1, bw, H - by - bh + 1);            // GAP BELOW: STRETCH THE BOTTOM ROW
+    ctx.drawImage(bg.img, bg.x, bg.y, bg.w, bg.h, bx, by, bw, bh);
+  }
   const top = B.topY * s + colDy, colH = (B.bottomY - B.topY) * s, colW = colH * col.naturalWidth / col.naturalHeight, gap = colW * B.spacing;
   const shift = cam.x * B.speed, first = Math.floor((shift - W / 2 - colW) / gap), last = Math.ceil((shift + W / 2 + colW) / gap);
   drawArcades(rise);                                         // BIGGER + DARKER EACH LAYER, ALL BEHIND THE PARALLAX COLUMNS
@@ -3362,7 +3397,10 @@ function drawSwooshes() {   // BOTTOM-ANCHORED, SAME CELL SIZE AS THE PLAYER FRA
   }
 }
 function drawHud() {
-  if (uiHidden) return;   // H / THE EYE BUTTON: CLEAN VIEW, NOTHING OVER THE GAME
+  if (uiHidden) {   // H / THE EYE BUTTON: CLEAN VIEW, NOTHING OVER THE GAME (EXCEPT THE BACKGROUND'S NAME, FOR A MOMENT AFTER A FLIP)
+    if (clockT < bgFlashT) { ctx.font = '14px Consolas, monospace'; ctx.textBaseline = 'top'; ctx.fillStyle = '#00ffff'; ctx.fillText(bgLabel(), 20, 20); }
+    return;
+  }
   ctx.font = '12px Consolas, monospace'; ctx.textBaseline = 'top';
   const lines = [
     'grounded: ' + P.grounded + '   anim: ' + currentAnim + '   sheet: ' + P.sheet + ' frame ' + P.frame,
@@ -3381,7 +3419,7 @@ function drawHud() {
     'pet (C): ' + (pet.phase === 'none' ? (pet.msgT > 0 ? pet.msg : 'ready') : pet.phase + (pet.dbg ? '   reach ' + (pet.dbg.reach * 100).toFixed(0) + '%   shoulder ' + pet.dbg.r1.toFixed(1) + 'deg   elbow ' + pet.dbg.r2.toFixed(1) + 'deg' : '')),
     'time snail: ' + timeSnailHud(),
     'audio: ' + audioHud(),
-    'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   Q magic beam (hold = longer)   T beam frame 6 cape verlet / none   C head pats (hold)   J worm   R respawn   H hide UI   F1 hitboxes   M music   P blips   O platform art (new columns / v2 / v1 / bricks)',
+    'arrows/WASD move   up/W/space jump (again = double jump, on a wall = wall jump)   shift dash   Z spell   E cat spell   X kick   F slash (F again in time = double slash)   Q magic beam (hold = longer)   T beam frame 6 cape verlet / none   C head pats (hold)   J worm   R respawn   H hide UI   F1 hitboxes   M music   P blips   O platform art (new columns / v2 / v1 / bricks)   [ ] background',
   ];
   lines.forEach((t, i) => { ctx.fillStyle = i === lines.length - 1 ? '#657383' : '#00ffff'; ctx.fillText(t, 20, 20 + i * 15); });
 }
@@ -3481,6 +3519,14 @@ function initUiToggle() {
     e.preventDefault(); setUiHidden(!uiHidden);
   });
 }
+function initBackgroundFlip() {   // [ = PREVIOUS, ] = NEXT, THE BUTTON = NEXT (FOR THE PEN). WORKS WHILE PAUSED
+  const b = document.getElementById('bgBtn'); b.textContent = bgLabel();
+  b.onclick = () => { flipBackground(1); b.blur(); cv.focus(); };
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.key !== '[' && e.key !== ']')) return;
+    e.preventDefault(); flipBackground(e.key === ']' ? 1 : -1);
+  });
+}
 async function initMaps() {
   if (!(window.OSWClient && OSWClient.hosted)) return;
   const sel = document.getElementById('mapSel'); let names = [];
@@ -3576,7 +3622,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   try { await loadAssets(); } catch (e) { showError(e); return; }
   await loadCapeConfig(); initCapeConfigUI();   // BEFORE THE CHARACTER, SO THE SHEET'S cape.sim GOES ON TOP OF THE FILE
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
-  initCharacters(); initMaps(); initAudio(); initUiToggle();
+  initCharacters(); initMaps(); initAudio(); initUiToggle(); initBackgroundFlip();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
   window.__play = { limbs: k => (CRITTER_KINDS[k] || {})._limbs, limbsOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K._limbsSaved) return false; if (on != null) K._limbs = on ? K._limbsSaved : null; return !!K._limbs; }, limbInfo, CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, stepSwarmCritter, drawSwarmCritter, novaHits, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
