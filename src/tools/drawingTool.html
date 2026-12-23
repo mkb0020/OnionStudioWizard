@@ -1682,8 +1682,29 @@ const Engine = (() => {
   // One shared scratch canvas holds the "before" pixels while an edit is in progress.
   const scratch = makeCanvas(1, 1);
 
+  // Undo storage: compare a region before / after an edit and keep only the 64 px tiles that really changed. A long thin
+  // stroke has a huge bounding box that is almost all untouched pixels, so this is a fraction of the memory.
+  const UNDO_TILE = 64;
+  function changedTiles(before, after, x0, y0) {
+    const w = before.width, h = before.height, out = [];
+    const A = new Uint32Array(before.data.buffer), B = new Uint32Array(after.data.buffer);
+    for (let ty = 0; ty < h; ty += UNDO_TILE) for (let tx = 0; tx < w; tx += UNDO_TILE) {
+      const tw = Math.min(UNDO_TILE, w - tx), th = Math.min(UNDO_TILE, h - ty);
+      let diff = false;
+      for (let y = ty; y < ty + th && !diff; y++) for (let i = y * w + tx, e = i + tw; i < e; i++) if (A[i] !== B[i]) { diff = true; break; }
+      if (!diff) continue;
+      const cut = src => {
+        const im = new ImageData(tw, th), d = new Uint32Array(im.data.buffer);
+        for (let y = 0; y < th; y++) { const i = (ty + y) * w + tx; d.set(src.subarray(i, i + tw), y * tw); }
+        return im;
+      };
+      out.push({ x: x0 + tx, y: y0 + ty, before: cut(A), after: cut(B) });
+    }
+    return out;
+  }
+
   // A pixel edit tracks the bounding box of everything touched, then stores
-  // only that region (before + after) in history.
+  // only the tiles in it that changed (before + after) in history.
   class PixelEdit {
     constructor(project, layer) {
       this.project = project; this.layer = layer;
@@ -1725,10 +1746,11 @@ const Engine = (() => {
       const ctx = this.layer.ctx;
       const after = ctx.getImageData(x0, y0, w, h);
       p.dirty = true; this.layer.ver++;
+      const tiles = changedTiles(before, after, x0, y0);
       p.history.push({
-        label, frame: p.frame, layer: this.layer, bytes: w * h * 8,
-        undo() { ctx.putImageData(before, x0, y0); },
-        redo() { ctx.putImageData(after, x0, y0); }
+        label, frame: p.frame, layer: this.layer, bytes: tiles.reduce((s, t) => s + t.before.data.length * 2, 0),
+        undo() { for (const t of tiles) ctx.putImageData(t.before, t.x, t.y); },
+        redo() { for (const t of tiles) ctx.putImageData(t.after, t.x, t.y); }
       });
       return true;
     }
@@ -3280,6 +3302,48 @@ const Engine = (() => {
     ctx.globalAlpha = 1;
   }
 
+  // The canvas view WHILE A STROKE IS BEING DRAWN. Only one layer (act) can change then, so everything under it and
+  // everything over it is flattened once at the start of the stroke, and each redraw is a few draws instead of every
+  // layer again. token = the open PixelEdit: a new stroke always starts with fresh copies. Same picture as composite().
+  const live = { token: null, sig: '', cv: {}, on: {} };
+  function compositeStroke(ctx, frame, act, token) {
+    const ls = frame.layers, k = ls.indexOf(act), W = ctx.canvas.width, H = ctx.canvas.height;
+    if (k < 0 || (layerView && ls.some(l => layerView(l, frame)))) { live.token = null; composite(ctx, frame, false, true); return; }
+    let g0 = k; while (g0 > 0 && ls[g0].clip) g0--;                    // act's clipping group: base g0, clipped layers up to g1
+    let g1 = g0 + 1; while (ls[g1] && ls[g1].clip) g1++;
+    const base = ls[g0], sig = k + '|' + W + 'x' + H + '|' + ls.map(l => [l.id, l.visible, l.opacity, l.clip].join()).join(';');
+    if (live.token !== token || live.sig !== sig) {
+      const flat = (name, layers, draw) => {                            // name: under / over = whole groups, clipLo / clipHi = act's clipped neighbours
+        live.on[name] = layers.some(l => l.visible); if (!live.on[name]) return;
+        let c = live.cv[name]; if (!c || c.width !== W || c.height !== H) c = live.cv[name] = makeCanvas(W, H);
+        draw(c.getContext('2d'), layers);
+      };
+      const groups = (c, layers) => composite(c, { layers });
+      const stack = (c, layers) => { c.clearRect(0, 0, W, H); for (const l of layers) if (l.visible) { c.globalAlpha = l.opacity; c.drawImage(l.canvas, 0, 0); } c.globalAlpha = 1; };
+      flat('under', ls.slice(0, g0), groups); flat('over', ls.slice(g1), groups);
+      flat('clipLo', ls.slice(g0 + 1, Math.max(g0 + 1, k)), stack); flat('clipHi', ls.slice(Math.max(g0, k) + 1, g1), stack);
+      live.token = token; live.sig = sig;
+    }
+    const cv = live.cv, on = live.on;
+    ctx.globalAlpha = 1; ctx.clearRect(0, 0, W, H);
+    if (on.under) ctx.drawImage(cv.under, 0, 0);
+    if (base.visible) {
+      ctx.globalAlpha = base.opacity; ctx.drawImage(base.canvas, 0, 0);
+      const mine = k > g0 && act.visible;
+      if (mine || on.clipLo || on.clipHi) {
+        if (!clipTmp || clipTmp.width !== W || clipTmp.height !== H) clipTmp = makeCanvas(W, H);
+        const t = clipTmp.getContext('2d'); t.globalCompositeOperation = 'source-over'; t.globalAlpha = 1; t.clearRect(0, 0, W, H);
+        if (on.clipLo) t.drawImage(cv.clipLo, 0, 0);
+        if (mine) { t.globalAlpha = act.opacity; t.drawImage(act.canvas, 0, 0); t.globalAlpha = 1; }
+        if (on.clipHi) t.drawImage(cv.clipHi, 0, 0);
+        t.globalCompositeOperation = 'destination-in'; t.drawImage(base.canvas, 0, 0); t.globalCompositeOperation = 'source-over';
+        ctx.drawImage(clipTmp, 0, 0);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (on.over) ctx.drawImage(cv.over, 0, 0);
+  }
+
   // Render a frame at a target width. Halves repeatedly first so big reductions stay smooth.
   function exportFrame(project, frameIndex, targetW) {
     const full = makeCanvas(project.width, project.height);
@@ -3406,7 +3470,7 @@ const Engine = (() => {
     };
   }
 
-  return { MAX_HOLD, Layer, Frame, readZip, Project, PixelEdit, LayerShift, LayerAdjust, adjustBrightness, drawFitted, StrokeDrawer, BlurDrawer, WrinkleDrawer, TextureDrawer, EdgeDrawer, CrackDrawer, StoneCrackDrawer, drawDot, drawSegment, drawShape, tidyStroke, composite, setLayerView, floodMask, dilateMask, bucketFill, renderThumb, renderLayerThumb, renderOnion, exportFrame, exportSheet, sheetLayout, makeZip };
+  return { compositeStroke, MAX_HOLD, Layer, Frame, readZip, Project, PixelEdit, LayerShift, LayerAdjust, adjustBrightness, drawFitted, StrokeDrawer, BlurDrawer, WrinkleDrawer, TextureDrawer, EdgeDrawer, CrackDrawer, StoneCrackDrawer, drawDot, drawSegment, drawShape, tidyStroke, composite, setLayerView, floodMask, dilateMask, bucketFill, renderThumb, renderLayerThumb, renderOnion, exportFrame, exportSheet, sheetLayout, makeZip };
 })();
 
 
@@ -4056,7 +4120,10 @@ const Pose = (() => {
   let raf = 0;
   function requestRender() {
     if (raf) return;
-    raf = requestAnimationFrame(() => { raf = 0; Engine.composite(vctx, project.frame, false, true); mirrorPop(); if (!playing) scheduleThumb(); });
+    raf = requestAnimationFrame(() => { raf = 0;
+      if (stroke) Engine.compositeStroke(vctx, project.frame, stroke.edit.layer, stroke.edit); else Engine.composite(vctx, project.frame, false, true);
+      mirrorPop(); if (!playing && !stroke) scheduleThumb();       // the thumbnails catch up when the stroke ends
+    });
   }
 
   /* ---------- proportion ruler (a separate canvas under the onion skin and layers; never exported) ---------- */
