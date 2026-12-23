@@ -1,11 +1,12 @@
 // ONION STUDIO WIZARD - SHELL
 // ICON BUTTONS IN THE TITLE BAR + ONE IFRAME PER TOOL. TOOLS LOAD LAZILY ON FIRST OPEN AND STAY ALIVE (HIDDEN)
-// WHEN YOU SWITCH AWAY, SO NOTHING IS LOST. A HIDDEN IFRAME STOPS RUNNING ITS requestAnimationFrame LOOP.
+// WHEN YOU SWITCH AWAY, SO NOTHING IS LOST. framePause.js PAUSES A HIDDEN TOOL'S requestAnimationFrame LOOP (THE BROWSER DOES NOT).
 // A GROUP WITH SEVERAL TOOLS (RIG, FX) IS A SPLIT BUTTON: THE ICON OPENS THE LAST-USED TOOL, THE CARET OPENS A TEXT MENU.
 
 import pk from './prettyKit/window.js';
 import { TOOLS, ICONS } from './tools.js';
 import { createStatusMirror } from './statusMirror.js';
+import { installFramePause } from './framePause.js';
 import { createStorage } from './library/storage.js';
 import { createLibrary } from './library/library.js';
 import { createBridge } from './bridge.js';
@@ -22,6 +23,7 @@ const win    = document.getElementById('pretty-window');
 const mirror = createStatusMirror(document.getElementById('pk-status-tool'));
 
 const frames   = new Map();   // tool id -> iframe (CREATED ON FIRST OPEN)
+const pauses   = new Map();   // tool id -> { resume() }, SEE framePause.js
 const groups   = [];          // { name, tools[], current (tool id), el, main, caret }
 let activeId   = null;
 let statusTimer = null;
@@ -139,7 +141,7 @@ function closeTool(id) {
   if (!f) return;
   try { f.src = 'about:blank'; } catch (e) { /* NOT FATAL */ }   // LETS THE PAGE TEAR DOWN BEFORE THE ELEMENT GOES
   f.remove();
-  frames.delete(id);
+  frames.delete(id); pauses.delete(id);
   groups.forEach(refreshGroup);
 }
 
@@ -219,6 +221,7 @@ function openFrame(tool) {
   f.dataset.tool = tool.id;
   f.allow = 'clipboard-read; clipboard-write; fullscreen';
   f.addEventListener('load', () => {
+    try { pauses.set(tool.id, installFramePause(f.contentWindow, () => f.hidden)); } catch (e) { console.warn('[shell] cannot pause ' + tool.id + ' while hidden: ' + e.message); }
     if (activeId !== tool.id) return;
     syncMirror(tool, f);
     focusFrame(f);
@@ -240,6 +243,7 @@ function activate(id) {
   const g = groupOf(id);
   g.current = id;
   for (const [fid, f] of frames) f.hidden = (fid !== id);
+  pauses.get(id)?.resume();
   groups.forEach(refreshGroup);
   empty.hidden = true;
   setStatus(tool.title);

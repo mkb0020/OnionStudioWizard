@@ -211,8 +211,7 @@ body::-webkit-scrollbar {
       rgba(55, 2, 90, 0.88) 40%,
       rgba(23, 0, 50, 0.95) 100%
     );
-  backdrop-filter: blur(24px) saturate(1.6);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  /* NO backdrop-filter: A FULL-WINDOW BLUR WAS REDONE ON EVERY REPAINT, AND IT CAN'T BLUR THE DESKTOP BEHIND THE APP ANYWAY */
   border: var(--window-border);
   border-radius: var(--window-radius);
   box-shadow: var(--window-shadow);
@@ -238,8 +237,7 @@ body::-webkit-scrollbar {
     var(--VortexViolet) 85%,
     transparent 100%
   );
-  background-size: 200% 100%;
-  animation: titlebarGlimmer 6s linear infinite;
+  background-size: 100% 100%;   /* HELD STILL: THE MOVING GLIMMER REPAINTED THE WINDOW ON EVERY FRAME, EVEN WHEN IDLE */
   z-index: 10;
   border-radius: var(--window-radius) var(--window-radius) 0 0;
 }
@@ -296,8 +294,7 @@ body::-webkit-scrollbar {
     rgba(0, 255, 255, 0.04) 50%,
     transparent 100%
   );
-  background-size: 200% 100%;
-  animation: titlebarGlimmer 8s ease-in-out infinite;
+  background-size: 100% 100%;   /* HELD STILL (SEE #pretty-window::before) */
   pointer-events: none;
 }
 
@@ -563,8 +560,7 @@ body::-webkit-scrollbar {
   height: 6px;
   border-radius: 50%;
   background: var(--AlphaAqua);
-  box-shadow: 0 0 6px var(--AlphaAqua);
-  animation: accentPulse 2.5s ease-in-out infinite;
+  box-shadow: 0 0 6px var(--AlphaAqua);   /* HELD STILL (SEE #pretty-window::before) */
 }
 
 /* ===================== HOLO BUTTON SYSTEM ================= */

@@ -3186,16 +3186,27 @@ const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 let W = 0, H = 0, DPR = 1;
 function resize() { DPR = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); }
 addEventListener('resize', resize);
+/* THE BACKGROUND IS SCALED ONCE PER IMAGE + WINDOW SIZE, THEN COPIED 1:1 EACH FRAME (STRETCHING IT WITH 'high' SMOOTHING EVERY FRAME WAS ABOUT 1/5 OF THE FRAME) */
+const bgBaked = { key: '', c: null };
+function bakedBackground(bg) {
+  const key = bg.name + '|' + W + 'x' + H + '@' + DPR; if (bgBaked.key === key) return bgBaked.c;
+  const tall = bg.w / bg.h < 1.7, k = tall ? Math.max(W / bg.w, H / bg.h) : H / bg.h;   // 16:9 (OR WIDER) = HEIGHT-FIT, ONLY EVER STRETCHED SIDEWAYS. TALLER = COVER, NO DISTORTION
+  const c = bgBaked.c || document.createElement('canvas'); c.width = Math.ceil(Math.max(W, bg.w * k) * DPR); c.height = Math.ceil(bg.h * k * DPR);
+  if (!bgBaked.c) c.addEventListener('contextrestored', () => { bgBaked.key = ''; });   // GRAPHICS RESET: BAKE IT AGAIN
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(bg.img, bg.x, bg.y, bg.w, bg.h, 0, 0, c.width, c.height);
+  bgBaked.key = key; bgBaked.c = c; return c;
+}
 function drawBackdrop() {   // SCREEN SPACE (CALLED BEFORE THE WORLD TRANSFORM): BACKGROUND, THEN THE PARALLAX COLUMNS
   const B = BACKDROP, bg = backgrounds[bgIdx], col = IMG.parallaxCol; if (!B.on || !col) return;
   const s = H / B.bgH, rise = B.refY - cam.y;                // rise > 0 = CAMERA IS HIGHER THAN AT REST
   const bgDy = Math.round(rise * B.vBg), colDy = Math.round(rise * B.vCol);
   if (bg) {
-    const tall = bg.w / bg.h < 1.7, k = tall ? Math.max(W / bg.w, H / bg.h) : H / bg.h;   // 16:9 (OR WIDER) = HEIGHT-FIT, ONLY EVER STRETCHED SIDEWAYS. TALLER = COVER, NO DISTORTION
-    const bw = Math.ceil(Math.max(W, bg.w * k)), bh = Math.ceil(bg.h * k), bx = Math.round((W - bw) / 2), by = Math.round((H - bh) / 2) + bgDy;
-    if (by > 0) ctx.drawImage(bg.img, bg.x, bg.y, bg.w, 1, bx, 0, bw, by + 1);                                                // GAP ABOVE: STRETCH THE TOP ROW
-    if (by + bh < H) ctx.drawImage(bg.img, bg.x, bg.y + bg.h - 1, bg.w, 1, bx, by + bh - 1, bw, H - by - bh + 1);            // GAP BELOW: STRETCH THE BOTTOM ROW
-    ctx.drawImage(bg.img, bg.x, bg.y, bg.w, bg.h, bx, by, bw, bh);
+    const b = bakedBackground(bg), cw = b.width, ch = b.height, by = Math.round((H * DPR - ch) / 2 + bgDy * DPR), full = cv.height;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, Math.round((cv.width - cw) / 2), 0);                    // DEVICE PX: A 1:1 COPY, NO RESAMPLING
+    if (by > 0) ctx.drawImage(b, 0, 0, cw, 1, 0, 0, cw, by + 1);                                      // GAP ABOVE: STRETCH THE TOP ROW
+    if (by + ch < full) ctx.drawImage(b, 0, ch - 1, cw, 1, 0, by + ch - 1, cw, full - by - ch + 1);   // GAP BELOW: STRETCH THE BOTTOM ROW
+    ctx.drawImage(b, 0, by); ctx.restore();
   }
   const top = B.topY * s + colDy, colH = (B.bottomY - B.topY) * s, colW = colH * col.naturalWidth / col.naturalHeight, gap = colW * B.spacing;
   const shift = cam.x * B.speed, first = Math.floor((shift - W / 2 - colW) / gap), last = Math.ceil((shift + W / 2 + colW) / gap);
