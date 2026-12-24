@@ -13,6 +13,7 @@
 <script src="js/flySwarm.js"></script>
 <script src="js/critterLimbs.js"></script>  <!-- MANTICORE WING + TAIL: CHAINED FROM DRAWN PIECES IN CODE -->  <!-- SWARM'S FLIES + DISSOLVING GHOST: SAME CODE AS SWARM LAB -->
 <script src="js/spiritRibbons.js"></script>  <!-- OSSRYAH'S FLOATING CLOTH -->
+<script src="js/inbetween.js"></script>  <!-- SMOOTH IN-BETWEENS FOR LOW-FPS SHEETS (OSSRYAH) -->
 <title>PLAY - Sprite Playground</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#030013}
@@ -664,6 +665,7 @@ async function loadAssets() {
     if (K.pat) try { const im = await loadImg(CRITTER_DIR + K.pat.src); IMG['critter_' + kind + '_pat'] = im; K.pat.tops = measureHeadTops(im, K.pat); } catch (e) { console.warn('[play] ' + kind + ': no head pat sheet (' + e.message + ')'); }
     if (K.limbs) try { await loadLimbs(kind, K); } catch (e) { console.warn('[play] ' + kind + ': wing / tail off (' + e.message + ')'); }   // OPTIONAL: THE BODY STILL WALKS WITHOUT THEM
     if (K.ribbons) try { await loadRibbons(kind, K); } catch (e) { console.warn('[play] ' + kind + ': ribbons off (' + e.message + ')'); }   // OPTIONAL: SHE STILL FLOATS WITHOUT THEM
+    if (K.float && window.Inbetween) loadTweens(kind, K);   // NOT AWAITED: IT BAKES WHILE YOU PLAY
     if (K.puppet) try { await loadPuppet(kind, K); } catch (e) { console.warn('[play] ' + kind + ': puppet off, using the sheets (' + e.message + ')'); }   // OPTIONAL
   }
   try { IMG.worm = await loadImg(CRITTER_DIR + WORM.src); IMG.wormRocks = await loadImg(WORM_FX.rockSrc); IMG.wormSmoke = await loadImg(WORM_FX.smokeSrc); } catch (e) { console.warn('[play] worm off: ' + e.message); worm.on = false; }   // OPTIONAL
@@ -1226,7 +1228,8 @@ const CRITTER_KINDS = {
   ossryah: {   // GHOST-LIKE, CAT-HEADED, HOVERS INSTEAD OF WALKING. LOOKS ONLY FOR NOW (NO DAMAGE, NO COLLISION). FLOAT + RIBBONS ARE CODE: SEE THE OSSRYAH BLOCK BELOW
     // BODY ONLY, NO CLOTH, 500 PX CELLS, FACING RIGHT. NEW IDLE SHEET? CHANGE src, frames, fps (AND cols IF IT IS A GRID, E.G. cols: 3). DON'T DRAW THE UP / DOWN FLOAT INTO IT.
     // OPTIONAL LATER: drift: { src, frames, fps } = A SHEET FOR WHILE SHE MOVES (WITHOUT ONE SHE KEEPS THE IDLE + LEANS). ADD ITS seeds BELOW TOO
-    idle: { src: 'ossryah.png', frames: 8, cols: 4, fps: 4 },
+    // tweens = IN-BETWEEN FRAMES MADE IN CODE BETWEEN EACH PAIR OF DRAWINGS (js/inbetween.js): SAME DREAMY SPEED, SMOOTHER MOVES. 5 -> 24 STEPS A SECOND AT fps 4. 0 = OFF, JUST THE DRAWINGS
+    idle: { src: 'ossryah.png', frames: 8, cols: 4, fps: 4, tweens: 5 },
     frame: 500, scale: 1, anchorX: 262, footY: 495, hitW: 90, hitH: 225, stepUp: 40,   // scale 1 = ~225 PX TALL ON SCREEN, PLUS THE HOVER
     idleTime: [3, 6.5], driftTime: [2.5, 5], turnChance: 0.35, pauseAfterTurn: [1.2, 2.5], leash: 260,
     float: {
@@ -1537,9 +1540,18 @@ async function loadRibbons(kind, K) {
   }
   K._ribbonAt = at; K._ribbons = kit;
 }
+function loadTweens(kind, K) {   // SHEETS WITH tweens: BAKED IN THE BACKGROUND, THE PLAIN FRAMES PLAY UNTIL THEY ARE READY
+  for (const st of ['idle', 'drift']) { const A = K[st], im = IMG['critter_' + kind + '_' + st]; if (!A || !A.tweens || A.frames < 2 || !im) continue;
+    Inbetween.bake(im, A).then(B => { A._tw = B; }).catch(e => console.warn('[play] ' + kind + ': in-betweens off (' + e.message + ')')); }
+}
+function floaterAnchors(K, st, pos, smooth) {   // WHERE THE RIBBONS HANG AT THIS POINT IN THE SHEET (GLIDES BETWEEN DRAWINGS WHEN THERE ARE IN-BETWEENS)
+  const at = K._ribbonAt && (K._ribbonAt[st] || K._ribbonAt.idle); if (!at) return null;
+  const f = Math.floor(pos), a = at[f % at.length], b = at[(f + 1) % at.length], t = smooth ? pos - f : 0; if (!t) return a;
+  const o = {}; for (const k in a) o[k] = [a[k][0] + (b[k][0] - a[k][0]) * t, a[k][1] + (b[k][1] - a[k][1]) * t]; return o;
+}
 function floaterArt(c, K) {   // SHEET + FRAME TO SHOW (drift FALLS BACK TO idle)
   const st = c.state === 'drift' && IMG['critter_' + c.kind + '_drift'] ? 'drift' : 'idle', A = K[st];
-  return { st, A, im: IMG['critter_' + c.kind + '_' + st], f: Math.floor(c.animT * A.fps) % A.frames };
+  return { st, A, im: IMG['critter_' + c.kind + '_' + st], pos: (c.animT * A.fps) % A.frames, f: Math.floor(c.animT * A.fps) % A.frames };   // pos = f + HOW FAR TOWARD THE NEXT DRAWING
 }
 function stepFloater(c, K, dt) {
   const F = K.float; c.px = c.x; c.py = c.y; c.t -= dt; c.animT += dt;
@@ -1561,17 +1573,17 @@ function stepFloater(c, K, dt) {
   if (!K._ribbons) return;
   if (Math.abs(c.x - cam.x) > W / 2 + 500) return;   // FAR OFF SCREEN: LEAVE THE CLOTH AS IT IS
   if (!c.rb) c.rb = SpiritRibbons.newState(K._ribbons);
-  const s = SCALE * K.scale, { st, f } = floaterArt(c, K), at = K._ribbonAt[st] || K._ribbonAt.idle;
-  SpiritRibbons.step(K._ribbons, c.rb, dt, { dx: (c.x - c.px) * Math.sign(c.face || 1) / s, dy: ((c.y - c.lift) - (c.py - c.pLift)) / s, anchors: at && at[f % at.length] });
+  const s = SCALE * K.scale, { st, A, pos } = floaterArt(c, K);
+  SpiritRibbons.step(K._ribbons, c.rb, dt, { dx: (c.x - c.px) * Math.sign(c.face || 1) / s, dy: ((c.y - c.lift) - (c.py - c.pLift)) / s, anchors: floaterAnchors(K, st, pos, A._tw) });
 }
 function drawFloater(c, K, alpha) {
-  const { st, A, im, f } = floaterArt(c, K); if (!im || c.face == null) return;
+  const { st, A, im, f, pos } = floaterArt(c, K); if (!im || c.face == null) return;
   const mix = (a, b) => a + (b - a) * alpha, x = mix(c.px, c.x), y = mix(c.py, c.y) - mix(c.pLift, c.lift), s = SCALE * K.scale, face = Math.sin(mix(c.pFace, c.face) * Math.PI / 2);
   const cols = A.cols || A.frames, cw = im.naturalWidth / cols, ch = im.naturalHeight / Math.ceil(A.frames / cols), ax = A.anchorX ?? K.anchorX, footY = A.footY ?? K.footY, midY = footY - K.hitH / s / 2;
   ctx.save(); ctx.translate(x, y); ctx.translate(0, (midY - footY) * s); ctx.rotate(mix(c.pv, c.v) / K.float.speed * K.float.lean * Math.PI / 180); ctx.scale(face * s, s); ctx.translate(-ax, -midY);   // NOW IN ART PX, FACING RIGHT, LEANING ROUND HER MIDDLE
   if (K._ribbons && c.rb) SpiritRibbons.draw(ctx, K._ribbons, c.rb, alpha);
-  ctx.drawImage(im, (f % cols) * cw, Math.floor(f / cols) * ch, cw, ch, 0, 0, K.frame, K.frame);
-  if (showHitboxes && K._ribbonAt) { const at = (K._ribbonAt[st] || K._ribbonAt.idle || [])[f] || {}; ctx.fillStyle = '#ff69b4'; for (const [k, p] of Object.entries(K.ribbons.seeds.idle)) { const o = at[k] || [0, 0]; ctx.fillRect(p[0] + o[0] - 4, p[1] + o[1] - 4, 8, 8); } }
+  if (A._tw) Inbetween.draw(ctx, A._tw, pos, K.frame); else ctx.drawImage(im, (f % cols) * cw, Math.floor(f / cols) * ch, cw, ch, 0, 0, K.frame, K.frame);
+  if (showHitboxes && K._ribbonAt) { const at = floaterAnchors(K, st, pos, A._tw) || {}; ctx.fillStyle = '#ff69b4'; for (const [k, p] of Object.entries(K.ribbons.seeds.idle)) { const o = at[k] || [0, 0]; ctx.fillRect(p[0] + o[0] - 4, p[1] + o[1] - 4, 8, 8); } }
   ctx.restore();
   if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }
 }
