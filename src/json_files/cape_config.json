@@ -1,7 +1,7 @@
 {
   "meta": {
     "name": "default",
-    "description": "PLAY's cape tuning: the sim + look, pose roots, idle / cast / jump behaviour. Edit values here, or Import another version from the PLAY header (CAPE buttons). Missing keys fall back to the built-in numbers in play.html. pinPoses (empty = no change): per-pose pin layout, e.g. { \"idle\": { \"span\": 40, \"angle\": 0 }, \"run\": { \"span\": 30, \"angle\": 100 } }. span = distance between the two pins in sprite px; angle = direction from pin A to pin B in degrees (0 = side by side, 90 = stacked A over B, 120 = stacked with B a little behind). Poses: run, idle, attack, jumpStart, jump, fall, land; a pose with no entry uses run."
+    "description": "PLAY's cape tuning: the sim + look, pose roots, idle / cast / jump behaviour. Edit values here, or Import another version from the PLAY header (CAPE buttons). Missing keys fall back to the built-in numbers in play.html. pinPoses (empty = no change): per-pose pin layout, e.g. { \"idle\": { \"span\": 40, \"angle\": 0 }, \"run\": { \"span\": 30, \"angle\": 100 } }. span = distance between the two pins in sprite px; angle = direction from pin A to pin B in degrees (0 = side by side, 90 = stacked A over B, 120 = stacked with B a little behind). Poses: run, idle, attack, jumpStart, jump, fall, land, slide, stop; a pose with no entry uses run."
   },
   "sim": {
     "C": {
@@ -27,7 +27,7 @@
   },
   "attack": { "enabled": true, "root": { "x": 0, "y": -185 }, "blendRate": 20, "backBias": 600, "flutter": 250, "gust": 7000, "gustLift": 0.7, "gustTime": 0.6 },
   "jump": {
-    "roots": { "jumpStart": { "x": 60, "y": -230 }, "jump": { "x": 60, "y": -230 }, "fall": { "x": 60, "y": -230 }, "land": { "x": 50, "y": -240 } },
+    "roots": { "jumpStart": { "x": 60, "y": -230 }, "jump": { "x": 60, "y": -230 }, "fall": { "x": 60, "y": -230 }, "land": { "x": 50, "y": -240 }, "slide": { "x": 0, "y": -60 }, "stop": { "x": 35, "y": -200 } },
     "blendRate": 16, "rootEase": 30
   }
 }
