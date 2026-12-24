@@ -1173,7 +1173,7 @@ const CRITTER_KINDS = {
   },
   manticore: {   // WINGED LION WITH THE SCORPION TAIL. LOOKS ONLY FOR NOW (NO DAMAGE, NO COLLISION). WING + TAIL ARE BUILT IN CODE: SEE limbs BELOW
     // ALL THREE SHEETS: 600 PX CELLS IN A GRID (cols), FACING RIGHT, FEET ON THE CELL BOTTOM. THEY HOLD ONLY THE WING BASE + TAIL BASE
-    idle: { src: 'manticore_idle.png', frames: 8, cols: 4, fps: 6 },
+    idle: { src: 'manticore_idle.png', frames: 6, cols: 6, fps: 6 },
     // stepPx 22: THE PLANTED FRONT FOOT SLIDES ~22 ART PX PER FRAME (370 -> 344 -> 323 -> 301). THE 16 FRAMES = THE SAME STRIDE TWICE (walkCycles 2 BELOW)
     walk: { src: 'manticore_walk.png', frames: 16, cols: 4, fps: 10 },
     // SIT: A LOOP HE DROPS INTO FROM IDLE NOW AND THEN (sitChance), FOR sitTime SECONDS. FRONT PAWS SIT 27 PX FURTHER RIGHT THAN WHEN STANDING, SO ITS OWN anchorX
