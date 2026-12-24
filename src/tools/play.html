@@ -1178,7 +1178,7 @@ const CRITTER_KINDS = {
     walk: { src: 'manticore_walk.png', frames: 16, cols: 4, fps: 10 },
     // SIT: A LOOP HE DROPS INTO FROM IDLE NOW AND THEN (sitChance), FOR sitTime SECONDS. FRONT PAWS SIT 27 PX FURTHER RIGHT THAN WHEN STANDING, SO ITS OWN anchorX
     sit: { src: 'manticore_sit.png', frames: 6, cols: 6, fps: 5, anchorX: 327 },
-    frame: 600, scale: 1, anchorX: 300, stepPx: 22, hitW: 230, hitH: 170, stepUp: 14,   // scale 1 = BODY ~175 PX TALL ON SCREEN, ~230 LONG (BIGGER THAN NOVA)
+    frame: 600, scale: 1.3, anchorX: 300, stepPx: 22, hitW: 230, hitH: 170, stepUp: 14,   // scale 1 = BODY ~175 PX TALL ON SCREEN, ~230 LONG (BIGGER THAN NOVA)
     idleTime: [2, 4.5], walkTime: [2, 4.5], turnChance: 0.4, pauseAfterTurn: [0.8, 1.8], leash: 550,
     sitChance: 0.35, sitTime: [4, 9],
     limbs: {   // js/critterLimbs.js. ALL NUMBERS = ART PX IN THE 600 CELL (FACING RIGHT) OR DEGREES. EVERYTHING HERE IS SAFE TO TUNE BY HAND
