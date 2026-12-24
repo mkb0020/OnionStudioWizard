@@ -48,7 +48,7 @@
    WORLD UNITS = CSS PX. THE PLAYER'S POSITION IS ITS FEET (BOTTOM CENTRE); THE HITBOX IS 35 x 65 WORLD PX.
    DONE:   RUN / JUMP / FALL / WALL SLIDE + WALL JUMP / DASH / DOUBLE JUMP / SPELL / CAT SPELL (E) / KICK / AIR KICK / DOUBLE SLASH COMBO (F) / SLIDE (DOWN + SHIFT) / RUN STOP, CAMERA, LEVEL.
    CHEAP FX (F2 TOGGLES ALL): SQUASH + STRETCH, HIT-STOP, CAMERA SHAKE, RUN / AIR MOTES, LANDING PUFF, DASH + AIR KICK AFTERIMAGES, SLIDE + STOP DUST.
-   CAPE: 3 MODES (V), GHOST TAIL (G). DISSOLVE (SPAWN IN, R DISSOLVES OUT AND RESPAWNS), DOUBLE JUMP SPIRAL. LIGHTING (L) + TORCHES. EVERYTHING FROM THE KAPLAY PLAYGROUND IS NOW HERE.
+   CAPE: VERLET CLOTH, GHOST TAIL (G). DISSOLVE (SPAWN IN, R DISSOLVES OUT AND RESPAWNS), DOUBLE JUMP SPIRAL. LIGHTING (L) + TORCHES. EVERYTHING FROM THE KAPLAY PLAYGROUND IS NOW HERE.
    PHYSICS NUMBERS COME FROM THE CHARACTER SHEET (library/characters/<name>/character.json, "physics" ROWS, MATCHED BY LABEL)
    WHEN RUN INSIDE THE WIZARD; THE DEFAULTS BELOW ARE THE ORIGINAL KAPLAY VALUES.
    ====================================================================== */
@@ -664,7 +664,7 @@ async function loadAssets() {
     const im = await loadImg(SHEET_DIR + sh.src); IMG[key] = im; sheetScales[key] = PLAYER_FRAME / (im.naturalHeight / sheetGrid(key).rows);
     const tw = sheetTweak(key); if (tw.snapFeet || (tw.snapFrames && tw.snapFrames.length)) measureFootGaps(key, im, sh.frames);
   }
-  IMG.spell = await loadImg(SPELL.src); try { IMG.catSpell = await loadImg(CAT_SPELL.src); } catch (e) { console.warn('[play] no cat spell sheet (' + e.message + ')'); } IMG.swoosh = await loadImg(SWOOSH.src); IMG.puff = await loadImg(PUFF.src); await loadDust(); IMG.spawn = await loadImg(SPAWN_FX.src); IMG.torch = await loadImg(TORCH.src); IMG.flame = await loadImg(TORCH.flameSrc); IMG.cloakBack = await loadImg(CLOAK.backSrc); IMG.cloakFront = await loadImg(CLOAK.frontSrc);
+  IMG.spell = await loadImg(SPELL.src); try { IMG.catSpell = await loadImg(CAT_SPELL.src); } catch (e) { console.warn('[play] no cat spell sheet (' + e.message + ')'); } IMG.swoosh = await loadImg(SWOOSH.src); IMG.puff = await loadImg(PUFF.src); await loadDust(); IMG.spawn = await loadImg(SPAWN_FX.src); IMG.torch = await loadImg(TORCH.src); IMG.flame = await loadImg(TORCH.flameSrc);
   try { IMG.decor = await loadImg(DECOR.src); } catch (e) { console.warn('[play] no decor (' + e.message + ')'); }
   try { IMG.platformColumns = await loadImg(PLATFORM_V2.columns.src); } catch (e) { console.warn('[play] no columns.png, using the v2 columns (' + e.message + ')'); PLATFORM_V2.columns.on = false; }
   try { IMG.platformColV2 = await loadImg(PLATFORM_V2.src); } catch (e) { console.warn('[play] no v2 platform columns, falling back (' + e.message + ')'); PLATFORM_V2.on = false; if (!MAP.on) loadDefaultLevel(); }   // THE LEVEL IS BUILT BEFORE THE ART LOADS, SO REBUILD WITHOUT v2
@@ -709,7 +709,7 @@ function sheetPlace(key, frame, flip) {   // s = FINAL SCALE, ox / oy = LOCAL PX
 /* ---------- INPUT ---------- */
 const keys = new Set(), pressQ = [], releaseQ = [];
 const KEY_NAMES = { arrowleft: 'left', arrowright: 'right', arrowup: 'up', arrowdown: 'down', ' ': 'space', spacebar: 'space' };
-const USED = new Set(['left', 'right', 'up', 'down', 'a', 'd', 'w', 's', 'space', 'shift', 'c', 'z', 'x', 'r', 'f1', 'f2', 'f3', 'v', 'g', 'l', 'n', 'b', 'k', 'j', 'm', 'p', 'e', 'f', 'o', 'q', 't', 'y']);
+const USED = new Set(['left', 'right', 'up', 'down', 'a', 'd', 'w', 's', 'space', 'shift', 'c', 'z', 'x', 'r', 'f1', 'f2', 'f3', 'g', 'l', 'n', 'b', 'k', 'j', 'm', 'p', 'e', 'f', 'o', 'q', 't', 'y']);
 const keyName = e => { const k = (e.key || '').toLowerCase(); return KEY_NAMES[k] || k; };
 addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey) return; const k = keyName(e); if (!USED.has(k)) return; e.preventDefault(); if (!keys.has(k) && !e.repeat) pressQ.push(k); keys.add(k); });
 addEventListener('keyup', e => { const k = keyName(e); keys.delete(k); if (k === 'up' || k === 'w' || k === 'space') releaseQ.push(k); });
@@ -1072,7 +1072,7 @@ function tryDash() {
   if (!P.grounded && !airDashReady) return;
   if (!P.grounded) airDashReady = false;
   dashDir = P.flip ? -1 : 1; dashTimer = DASH_TIME; dashCooldown = DASH_COOLDOWN;
-  kickSquash(SQUASH_DASH.x, SQUASH_DASH.y); kickCape(1); sfx('dash');
+  kickSquash(SQUASH_DASH.x, SQUASH_DASH.y); sfx('dash');
 }
 /* ---------- SLIDE ---------- */
 function boxHitsSolid(x, y, w, h) { return solids.some(s => x - w / 2 < s.x + s.w && x + w / 2 > s.x && y - h < s.y + s.h && y > s.y); }
@@ -1088,7 +1088,7 @@ function trySlide() {   // -> true IF SHE SLIDES
   if (Math.abs(x - P.x) > (SLIDE.w - HIT_W) / 2 + 0.01 || boxHitsSolid(x, P.y, SLIDE.w, SLIDE.h)) return false;
   P.x = x; P.hw = SLIDE.w; P.hh = SLIDE.h; P.flip = dir < 0; P.vx = dir * PHYS.slideSpeed;
   slide.on = true; slide.t = 0; slide.dir = dir; slide.cool = PHYS.slideCooldown; landTimer = stopTimer = 0;
-  kickSquash(SQUASH_DASH.x, SQUASH_DASH.y); kickCape(1); dustBurst(DUST.slideStart, dir); sfx('slide');
+  kickSquash(SQUASH_DASH.x, SQUASH_DASH.y); dustBurst(DUST.slideStart, dir); sfx('slide');
   return true;
 }
 function endSlide() {   // STAND BACK UP. false = NO ROOM, SHE HAS TO KEEP SLIDING
@@ -1112,7 +1112,7 @@ function startStop(dir) {   // THE BRAKE POSE + DUST KICKED UP AHEAD OF HER HEEL
 function startDoubleJump() {
   airJumpReady = false; dashTimer = 0; P.vy = -PHYS.doubleJump; jumpStartTimer = 0; landTimer = 0;
   doubleJump.t = DOUBLE_JUMP.spinTime; doubleJump.pre = DOUBLE_JUMP.inTime; doubleJump.post = 0; doubleJump.angle = 0; doubleJump.angVel = 0; doubleJump.dir = P.flip ? -1 : 1; doubleJump.ghostAcc = doubleJump.moteAcc = doubleJump.ghostN = 0;
-  playAnim('doubleJump'); P.frame = doubleJump.pre > 0 ? JUMP_FRAME.flipIn : JUMP_FRAME.flip; kickSquash(DOUBLE_JUMP.squash.x, DOUBLE_JUMP.squash.y); kickCape(-1); spawnDoubleJumpBurst(); sfx('doubleJump');
+  playAnim('doubleJump'); P.frame = doubleJump.pre > 0 ? JUMP_FRAME.flipIn : JUMP_FRAME.flip; kickSquash(DOUBLE_JUMP.squash.x, DOUBLE_JUMP.squash.y); spawnDoubleJumpBurst(); sfx('doubleJump');
 }
 function updateDoubleJump(dt) {
   const D = DOUBLE_JUMP;
@@ -1135,11 +1135,11 @@ function pressJump() {
   if (isAttacking || !endSlide()) { jumpBufT = PHYS.jumpBuffer; return; }
   if (P.grounded || coyoteT > 0) {
     jumpBufT = 0; jumpCutReady = true;
-    P.vy = -PHYS.jump; P.grounded = false; coyoteT = 0; jumpStartTimer = JUMP_START_TIME; landTimer = 0; kickSquash(SQUASH_JUMP.x, SQUASH_JUMP.y); kickCape(-1); sfx('jump');
+    P.vy = -PHYS.jump; P.grounded = false; coyoteT = 0; jumpStartTimer = JUMP_START_TIME; landTimer = 0; kickSquash(SQUASH_JUMP.x, SQUASH_JUMP.y); sfx('jump');
   } else if (touching) {   // WALL JUMP: UP AND AWAY FROM THE WALL BEING CLUNG TO
     jumpBufT = 0; jumpCutReady = true;
     wallJumpPushDir = touching.dir * -1; P.vy = -PHYS.wallJump; wallJumpLock = WALL_JUMP_LOCK_TIME; touching = null;
-    P.flip = wallJumpPushDir === -1; jumpStartTimer = JUMP_START_TIME; playAnim('jumpStart'); kickSquash(SQUASH_JUMP.x, SQUASH_JUMP.y); kickCape(-1); sfx('wallJump');
+    P.flip = wallJumpPushDir === -1; jumpStartTimer = JUMP_START_TIME; playAnim('jumpStart'); kickSquash(SQUASH_JUMP.x, SQUASH_JUMP.y); sfx('wallJump');
   } else if (DOUBLE_JUMP.enabled && airJumpReady) { jumpBufT = 0; jumpCutReady = true; startDoubleJump(); }
   else jumpBufT = PHYS.jumpBuffer;   // NOTHING TO JUMP FROM YET: REMEMBER THE PRESS FOR A MOMENT (JUMP BUFFER)
 }
@@ -2283,7 +2283,6 @@ function tick(dt) {
     else if (k === 'f1') showHitboxes = !showHitboxes;
     else if (k === 'f2') { FX.on = !FX.on; if (!FX.on) resetFx(); }
     else if (k === 'f3') { capeProf.on = !capeProf.on; applyCapeProfile(); }
-    else if (k === 'v') { cape.mode = (cape.mode + 1) % CAPE_MODES.length; cloth.need = true; }
     else if (k === 'g') CAPE_DISSOLVE.enabled = !CAPE_DISSOLVE.enabled;
     else if (k === 'l') lighting.on = !lighting.on;
     else if (k === 'n') crittersOn = !crittersOn;
@@ -2776,7 +2775,7 @@ function resetFx() { dust.length = 0; dustAcc = 0; particles.length = ghosts.len
 function landSquash(impact) {
   if (impact < SQUASH_LAND_MIN_IMPACT) return;
   const t = Math.min(1, (impact - SQUASH_LAND_MIN_IMPACT) / (SQUASH_LAND_FULL_IMPACT - SQUASH_LAND_MIN_IMPACT));
-  kickCape(-t); kickSquash(1 + (SQUASH_LAND_MAX.x - 1) * t, 1 + (SQUASH_LAND_MAX.y - 1) * t);
+  kickSquash(1 + (SQUASH_LAND_MAX.x - 1) * t, 1 + (SQUASH_LAND_MAX.y - 1) * t);
 }
 function updateSquash(dt) {   // A DAMPED SPRING PER AXIS TOWARD THE TARGET POSE
   if (!FX.on) { squash.x = squash.y = 1; squash.vx = squash.vy = 0; return; }
@@ -2947,19 +2946,13 @@ function stepDissolve(dt) {
   if (u >= 1) { dissolveTw = null; if (w.onEnd) w.onEnd(); }
 }
 
-/* ---------- CAPE (PORTED FROM THE KAPLAY BUILD: V CYCLES THE 3 MODES, G TOGGLES THE GHOST-TAIL DISSOLVE) ----------
-   0 sprites  - THE HAND-DRAWN 4-FRAME CLOAK (cloakBottom BEHIND THE BODY, cloakTop IN FRONT), RUN ONLY
-   1 spring   - SAME ART: A DAMPED SPRING SWINGS IT, STRIPS RIPPLE WITH A TRAVELLING WAVE
-   2 verlet   - NO ART: THE SHARED CLOTH SIM (js/capeSim.js, THE SAME CODE CAPE LAB RUNS) DRAWN AS A NEON STRIP BETWEEN ITS TWO EDGE CHAINS, BEHIND THE BODY (DEFAULT)
-   IDLE, THE SPELL CAST, THE CAT CAST (summon) AND THE JUMP SHEET'S POSES ALWAYS GET THE VERLET CAPE (THEIR ART HAS NO CAPE). THE KICKS, WALL SLIDE AND THE FLIP HAVE IT DRAWN IN.
+/* ---------- CAPE (G TOGGLES THE GHOST-TAIL DISSOLVE) ----------
+   THE SHARED CLOTH SIM (js/capeSim.js, THE SAME CODE CAPE LAB RUNS) DRAWN AS A NEON STRIP BETWEEN ITS TWO EDGE CHAINS, BEHIND THE BODY.
+   THE KICKS, DOUBLE SLASH, WALL SLIDE AND THE FLIP HAVE THE CAPE DRAWN INTO THEIR ART, SO THE CLOTH IS HIDDEN THERE (CAPE_VERLET_SKIP_ANIMS).
    EVERYTHING IS VISUAL: THE CHAIN IS STEPPED INSIDE tick() (SO HIT-STOP FREEZES IT) BUT NEVER FEEDS BACK INTO THE PLAYER. */
-const CLOAK = { backSrc: 'assets/images/nova/sprites/cloakBottom.png', frontSrc: 'assets/images/nova/sprites/cloakTop.png', frames: 4, fps: 5, anchor: { x: 0.6, y: 0.7 }, scale: 0.95 };
-const CLOAK_POSE = { run: { x: 135, y: 20, rot: 0 } };
-const CAPE_BAKED_ANIMS = new Set(['idle', 'summon', 'attack', 'attackKick', 'airKick', 'doubleSlash', 'magicBeam', 'wallSlide', 'slide', 'stop', 'jumpStart', 'jump', 'doubleJump', 'fall', 'land']);
 const CAPE_VERLET_SKIP_ANIMS = new Set(['attackKick', 'airKick', 'doubleSlash', 'wallSlide', 'doubleJump']);
-const CAPE_MODES = ['sprites (original)', 'spring + warp', 'verlet cloth'];
-const CAPE_SPRING = { stiffness: 150, damping: 80, runAngle: 0, fallAngle: 12, kick: 260, strips: 50, ampMin: 6, ampMax: 24, freqMin: 1, freqMax: 3, phase: 5.0 };
-const CAPE_ROOT_OFFSET = { x: -110, y: -200 };   // THE RUN POSE'S ROOT = CLOAK_POSE.run + THIS (SPRITE ART PX)
+const CAPE_RUN_BASE = { x: 135, y: 20 };
+const CAPE_ROOT_OFFSET = { x: -110, y: -200 };   // THE RUN POSE'S ROOT = CAPE_RUN_BASE + THIS (SPRITE ART PX). TUNE THIS ONE (cape_config.json rootOffset)
 /* THE SIM SETTINGS. CAPE_SIM_DEFAULT = CAPE LAB'S DEFAULTS FOR NOVA2 (WHICH IS AT PLAY'S SCALE, SO THEY ARE PLAY WORLD PX AS THEY ARE) + THE LOOK THIS CAPE ALWAYS HAD.
    A CHARACTER SHEET'S cape.sim (WRITTEN BY CAPE LAB'S "SAVE CAPE TO CHARACTER") REPLACES THEM. C = THE SIM, L = THE LOOK (SEE CAPE LAB FOR WHAT EACH ONE DOES). */
 const CAPE_SIM_DEFAULT = {
@@ -2989,7 +2982,7 @@ let CAPE_RGB, CAPE_EDGE_RGB, CAPE_GLOW_RGB, EDGE_A, EDGE_B;   // FILLED FROM THE
 let LINING_RGB, LINING_EDGE_RGB, LINING_GLOW_RGB;   // FILLED FROM IDLE_CAPE BY refreshLiningColors (ALSO RUN WHEN A CAPE CONFIG LOADS)
 function refreshLiningColors() { LINING_RGB = IDLE_CAPE.liningColors.map(hexRgb); LINING_EDGE_RGB = hexRgb(IDLE_CAPE.liningEdge); LINING_GLOW_RGB = hexRgb(IDLE_CAPE.liningGlow); }
 refreshLiningColors();
-const cape = { mode: 2, spring: { a: 0, v: 0 }, hVel: 0, prevX: null, speed: 0, wave: 0, dirSmooth: 1, jumpBlend: 0, jumpRoot: { x: 0, y: 0, set: false }, attackBlend: 0, beamBlend: 0, beamRoot: { x: 0, y: 0, set: false }, idleBlend: 1, jumpPin: { span: 32, ang: 0, set: false }, cloakFrame: 0, cloakT: 0, lastAnim: '' };
+const cape = { hVel: 0, prevX: null, speed: 0, dirSmooth: 1, jumpBlend: 0, jumpRoot: { x: 0, y: 0, set: false }, attackBlend: 0, beamBlend: 0, beamRoot: { x: 0, y: 0, set: false }, idleBlend: 1, jumpPin: { span: 32, ang: 0, set: false }, lastAnim: '' };
 const cloth = { sim: { t: 0, acc: 0 }, need: true, dormant: false, gustT: 0, vy: 0 };   // sim = THE SHARED SIM'S STATE ({ chains, last, acc, t }); gustT = THE CAST GUST TIMER; vy = SMOOTHED VERTICAL SPEED FOR THE SIM'S WIND
 /* ----- CAPE FROM THE CHARACTER SHEET (character.json "cape" BLOCK, WRITTEN BY CAPE LAB'S "SAVE CAPE TO CHARACTER") -----
    WHAT THE SHEET GIVES PLAY:
@@ -3077,11 +3070,11 @@ function rebuildCapePins() {   // BASE = THE SHEET'S PINS (WHILE F3 HAS THEM ON)
 }
 applyCapeProfile();
 /* ----- CAPE CONFIG (json_files/cape_config.json) -----
-   THE HAND-TUNED CAPE NUMBERS ABOVE (CAPE_SIM_DEFAULT, CAPE_PIN_DEFAULT, CAPE_ROOT_OFFSET, CAPE_SPRING, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE) ARE THE BUILT-IN DEFAULTS.
+   THE HAND-TUNED CAPE NUMBERS ABOVE (CAPE_SIM_DEFAULT, CAPE_PIN_DEFAULT, CAPE_ROOT_OFFSET, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE) ARE THE BUILT-IN DEFAULTS.
    THE FILE (OR THE CAPE IMPORT BUTTON IN THE HEADER) OVERLAYS THEM, THE SAME IDEA AS RIG LAB'S rig_config.json. EVERY LOAD STARTS FROM THE BUILT-INS, SO A VERSION NEVER INHERITS
    KEYS FROM THE ONE BEFORE. MISSING, UNKNOWN OR WRONGLY TYPED KEYS ARE SKIPPED (ONE CONSOLE WARNING). sim.C / sim.L ALSO TAKE NEW KEYS, SO A BLOCK FROM CAPE LAB CAN BE PASTED IN.
    A CHARACTER SHEET'S cape.sim STILL GOES ON TOP OF sim (applyCapeProfile), AS BEFORE. EXPORT WRITES THE LIVE NUMBERS IN THE SAME FORMAT, AS A TEMPLATE OR A SAVED VERSION. */
-const CAPE_CFG_GROUPS = { sim: CAPE_SIM_DEFAULT, pins: CAPE_PIN_DEFAULT, pinPoses: CAPE_PIN_POSES, rootOffset: CAPE_ROOT_OFFSET, spring: CAPE_SPRING, idle: IDLE_CAPE, attack: ATTACK_CAPE, jump: JUMP_CAPE };
+const CAPE_CFG_GROUPS = { sim: CAPE_SIM_DEFAULT, pins: CAPE_PIN_DEFAULT, pinPoses: CAPE_PIN_POSES, rootOffset: CAPE_ROOT_OFFSET, idle: IDLE_CAPE, attack: ATTACK_CAPE, jump: JUMP_CAPE };
 const capeCfgClone = o => JSON.parse(JSON.stringify(o));
 const capeCfgHas = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const CAPE_CFG_BUILTIN = capeCfgClone(CAPE_CFG_GROUPS);   // SNAPSHOT OF THE BUILT-INS, TAKEN BEFORE ANY FILE IS APPLIED
@@ -3115,7 +3108,7 @@ function capeCfgApply(c) {   // false = NOT A CAPE CONFIG (NOTHING CHANGED)
   for (const g of Object.keys(CAPE_CFG_GROUPS)) capeCfgRestore(CAPE_CFG_GROUPS[g], CAPE_CFG_BUILTIN[g]);
   capeCfgMeta = c.meta && typeof c.meta === 'object' && !Array.isArray(c.meta) ? capeCfgClone(c.meta) : { name: 'unnamed' };
   for (const g of Object.keys(c)) {
-    if (g === 'meta') continue;
+    if (g === 'meta' || g === 'spring') continue;   // spring = THE OLD SPRITE CLOAK'S NUMBERS (REMOVED DEC 24 2026), STILL IN OLDER EXPORTED FILES
     if (!capeCfgHas(CAPE_CFG_GROUPS, g)) { warn.push(g); continue; }
     if (g === 'sim') { const s = c.sim && typeof c.sim === 'object' && !Array.isArray(c.sim) ? c.sim : {}; for (const part of Object.keys(s)) { if (part === 'C' || part === 'L') capeCfgMerge(CAPE_SIM_DEFAULT[part], s[part], 'sim.' + part, warn, true); else warn.push('sim.' + part); } }
     else if (g === 'pinPoses') Object.assign(CAPE_PIN_POSES, capePinPoseClean(c.pinPoses, warn, 'pinPoses'));   // { poseName: { span?, angle? } }, SEE CAPE_PIN_POSE_NAMES
@@ -3166,10 +3159,9 @@ function capeColliders() {   // WORLD CIRCLES FOR THE BODY COLLIDERS (null = NON
   return d.cols.map(c => ({ x: P.x + c.x * dir * sx, y: P.y + (c.y - visualLift) * sy, r: (c.r * SCALE + CAPE_BODY.pad) * gs }));
 }
 const clamp01 = v => Math.max(0, Math.min(1, v));
-function kickCape(n) { cape.spring.v += CAPE_SPRING.kick * n; }
 function gustCape() { if (ATTACK_CAPE.enabled) cloth.gustT = ATTACK_CAPE.gustTime; }
 const angDiff = (from, to) => ((((to - from) % 360) + 540) % 360) - 180;   // SHORTEST TURN FROM ONE ANGLE (DEGREES) TO ANOTHER, -180..180
-function resetCape() { cape.spring.a = cape.spring.v = 0; cape.hVel = 0; cape.prevX = null; cape.speed = 0; cape.jumpBlend = 0; cape.jumpRoot.set = false; cape.jumpPin.set = false; cape.attackBlend = 0; cape.beamBlend = 0; cape.beamRoot.set = false; cape.idleBlend = 1; cape.dirSmooth = P.flip ? -1 : 1; cloth.need = true; cloth.gustT = 0; }
+function resetCape() { cape.hVel = 0; cape.prevX = null; cape.speed = 0; cape.jumpBlend = 0; cape.jumpRoot.set = false; cape.jumpPin.set = false; cape.attackBlend = 0; cape.beamBlend = 0; cape.beamRoot.set = false; cape.idleBlend = 1; cape.dirSmooth = P.flip ? -1 : 1; cloth.need = true; cloth.gustT = 0; }
 function carryCloth(dx, dy) {   // MOVE THE WHOLE CLOTH WITHOUT ADDING SPEED (px / py = THE VERLET "WHERE IT WAS")
   const S = cloth.sim; if (!S.chains || cloth.need || cloth.dormant) return;
   for (const c of S.chains) for (const q of c.p) { q.x += dx; q.y += dy; q.px += dx; q.py += dy; }
@@ -3200,17 +3192,12 @@ function updateCape(dt) {
     else { const e = Math.min(1, dt * JUMP_CAPE.rootEase); C.jumpRoot.x += (tx - C.jumpRoot.x) * e; C.jumpRoot.y += (ty - C.jumpRoot.y) * e; jpp.span += (jp.span - jpp.span) * e; jpp.ang += angDiff(jpp.ang, jp.ang) * e; }
   } else if (C.jumpBlend < 0.001) { C.jumpRoot.set = false; C.jumpPin.set = false; }
   if (snapFrom) { const to = clothRoot(P.x, P.y); carryCloth(to.x - snapFrom.x, to.y - snapFrom.y); }
-  const rel = Math.max(-1.6, Math.min(1.6, C.hVel * dir / PHYS.move)), fall = Math.max(-1, Math.min(1, P.vy / 1000));   // MODE 1: THE SPRING CHASES A TARGET SWING
-  const target = CAPE_SPRING.runAngle * rel + CAPE_SPRING.fallAngle * fall, h = Math.min(dt, 1 / 30);
-  C.spring.v += (-CAPE_SPRING.stiffness * (C.spring.a - target) - CAPE_SPRING.damping * C.spring.v) * h; C.spring.a += C.spring.v * h;
-  C.wave += dt * (CAPE_SPRING.freqMin + (CAPE_SPRING.freqMax - CAPE_SPRING.freqMin) * Math.min(1, C.speed)) * Math.PI * 2;
-  C.cloakT += dt; while (C.cloakT >= 1 / CLOAK.fps) { C.cloakT -= 1 / CLOAK.fps; C.cloakFrame = (C.cloakFrame + 1) % CLOAK.frames; }
 }
 function beamCapeOn() { return currentAnim === 'magicBeam' && MAGIC_BEAM.cape === 'verlet' && P.frame === MAGIC_BEAM.fireFrame; }   // THE OTHER BEAM FRAMES HAVE THE CAPE BAKED IN
-function clothActive() { if (currentAnim === 'magicBeam') return beamCapeOn(); return cape.mode === 2 || (IDLE_CAPE.enabled && (currentAnim === 'idle' || currentAnim === 'summon')) || (ATTACK_CAPE.enabled && currentAnim === 'attack') || !!JUMP_CAPE.roots[currentAnim]; }
+function clothActive() { if (currentAnim === 'magicBeam') return beamCapeOn(); return true; }
 function clothRoot(px, py) {   // WORLD POSITION OF THE COLLAR PIN (px, py = WHERE TO MEASURE FROM: THE SIM POSITION OR THE INTERPOLATED ONE)
-  const pose = CLOAK_POSE[currentAnim] || CLOAK_POSE.run, sx = SCALE * squash.x, sy = SCALE * squash.y, C = cape;
-  let lx = pose.x + CAPE_ROOT_OFFSET.x, ly = pose.y + CAPE_ROOT_OFFSET.y - visualLift;
+  const sx = SCALE * squash.x, sy = SCALE * squash.y, C = cape;
+  let lx = CAPE_RUN_BASE.x + CAPE_ROOT_OFFSET.x, ly = CAPE_RUN_BASE.y + CAPE_ROOT_OFFSET.y - visualLift;
   if (C.idleBlend > 0.001) {   // IDLE AND THE SUMMON CAST SHARE THIS BLEND; EACH READS ITS OWN SHEET'S PLACEMENT AND ROOT
     const sum = currentAnim === 'summon', key = sum ? 'summon' : 'idle', R = sum ? SUMMON_CAPE : IDLE_CAPE, fr = (sum || currentAnim === 'idle') ? P.frame : 0, pl = sheetPlace(key, fr, false), bob = R.rootBob[fr] || 0;
     lx += (R.root.x * pl.s + sheetTweak(key).offsetX - lx) * C.idleBlend; ly += ((R.root.y + bob) * pl.s + pl.oy - ly) * C.idleBlend;
@@ -3325,25 +3312,6 @@ function drawClothRibbon(A, Bp, wMul, shift, rgb, edgeRgb, glowRgb, alpha, folds
   if (folds) for (const f of [0.33, 0.66]) stroke(L.map((l, i) => [l[0] + (R[i][0] - l[0]) * f, l[1] + (R[i][1] - l[1]) * f]), 1.5, edgeRgb, 0.22 * alpha);
   for (const edge of [L, R]) { stroke(edge, 7, glowRgb, 0.16 * alpha); stroke(edge, 2, edgeRgb, 0.9 * alpha); }
   if (!capeDis.on) { ctx.globalAlpha = 0.9 * alpha; ctx.strokeStyle = rgbCss(glowRgb, 1); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(L[n - 1][0], L[n - 1][1]); ctx.lineTo(R[n - 1][0], R[n - 1][1]); ctx.stroke(); }   // HEM CAP: THE DISSOLVE EATS THE HEM
-  ctx.restore();
-}
-/* ----- MODES 0 + 1: THE SPRITE CLOAK, DRAWN INSIDE THE PLAYER'S LOCAL SPACE (1 unit = 1 ART PX, UNFLIPPED; SEE drawPlayer) ----- */
-function drawCloak(which) {
-  if (cape.mode === 2 || CAPE_BAKED_ANIMS.has(currentAnim)) return;
-  const im = which === 'back' ? IMG.cloakBack : IMG.cloakFront; if (!im) return;
-  const pose = CLOAK_POSE[currentAnim] || CLOAK_POSE.run, dir = P.flip ? -1 : 1, fw = im.naturalWidth / CLOAK.frames, fh = im.naturalHeight, sx = cape.cloakFrame * fw;
-  const ax = (CLOAK.anchor.x + 1) / 2 * fw, ay = (CLOAK.anchor.y + 1) / 2 * fh;   // ATTACH POINT INSIDE THE ART (THE ANCHOR IS MIRRORED WITH FACING)
-  ctx.save(); ctx.translate(pose.x * dir, pose.y); ctx.scale(dir * CLOAK.scale, CLOAK.scale);
-  let src = im, srcX = sx; if (dissolveAmount > 0) { src = dissolveDraw(im, sx, 0, fw, fh, dissolveAmount, DISSOLVE.cell); srcX = 0; }
-  if (cape.mode === 0) { ctx.rotate(pose.rot * Math.PI / 180); ctx.drawImage(src, srcX, 0, fw, fh, -ax, -ay, fw, fh); }
-  else {   // MODE 1: SPRING SWING + A TRAVELLING WAVE THROUGH VERTICAL STRIPS
-    ctx.rotate((pose.rot + cape.spring.a) * Math.PI / 180);
-    const n = CAPE_SPRING.strips, sw = fw / n, t = Math.min(1, cape.speed), amp = CAPE_SPRING.ampMin + (CAPE_SPRING.ampMax - CAPE_SPRING.ampMin) * t;
-    for (let j = 0; j < n; j++) {
-      const xL = j * sw, s = clamp01((ax - (xL + sw / 2)) / ax), dy = amp * Math.pow(s, 1.3) * Math.sin(cape.wave - s * CAPE_SPRING.phase);
-      ctx.drawImage(src, srcX + j * sw, 0, sw, fh, xL - ax, -ay + dy, sw + 0.75, fh);   // TINY OVERLAP SO NO SEAMS SHOW
-    }
-  }
   ctx.restore();
 }
 
@@ -3602,13 +3570,11 @@ function drawPlayer(x, y) {
   const pl = sheetPlace(P.sheet, P.frame, P.flip), im = IMG[P.sheet]; if (!im) return;
   ctx.save(); ctx.translate(x, y); ctx.scale(SCALE * squash.x, SCALE * squash.y); ctx.translate(wallSlideHOffset, -visualLift);   // LOCAL SPACE: 1 unit = 1 ART PX
   if (P.spin) { const cy = pl.oy - DOUBLE_JUMP.pivotY * pl.s; ctx.translate(pl.ox, cy); ctx.rotate(P.spin * Math.PI / 180); ctx.translate(-pl.ox, -cy); }
-  drawCloak('back');
   ctx.save(); ctx.translate(pl.ox, pl.oy); if (P.flip) ctx.scale(-1, 1);
   const r = cellRect(P.sheet, P.frame), sz = PLAYER_FRAME * pl.s;
   if (dissolveAmount > 0) ctx.drawImage(dissolveDraw(im, r.sx, r.sy, r.w, r.h, dissolveAmount, DISSOLVE.cell), 0, 0, r.w, r.h, -sz / 2, -sz, sz, sz);
   else ctx.drawImage(im, r.sx, r.sy, r.w, r.h, -sz / 2, -sz, sz, sz);   // ANCHOR "bot" = BOTTOM CENTRE OF THE CELL
   ctx.restore();
-  drawCloak('front');
   ctx.restore();
 }
 function drawSheetFx(arr, img, frames, fps, scale) {
@@ -3636,7 +3602,7 @@ function drawHud() {
     'fps ' + fpsAvg.toFixed(0) + '   physics: ' + physSource,
     'move ' + PHYS.move + '  jump ' + PHYS.jump + '  gravity ' + PHYS.gravity + '  maxFall ' + PHYS.maxFall + '  wallSlide ' + PHYS.wallSlide + '  wallJump ' + PHYS.wallJump + '  airCtl ' + PHYS.airControl + '  coyote ' + Math.round(PHYS.coyote * 1000) + 'ms',
     'fx: ' + (FX.on ? 'ON' : 'OFF') + '   dissolve ' + dissolveAmount.toFixed(2) + '   squash ' + squash.x.toFixed(2) + ' x ' + squash.y.toFixed(2) + '   particles ' + particles.length + '   ghosts ' + ghosts.length + '   F2 toggles',
-    'light (L): ' + (lighting.on ? 'on' : 'off') + '   cape (V): ' + CAPE_MODES[cape.mode] + '   ghost tail (G): ' + (CAPE_DISSOLVE.enabled ? 'on' : 'off') + '   arcades (B): ' + (ARCADE.on ? 'on' : 'off') + '   spring ' + cape.spring.a.toFixed(1) + 'deg',
+    'light (L): ' + (lighting.on ? 'on' : 'off') + '   ghost tail (G): ' + (CAPE_DISSOLVE.enabled ? 'on' : 'off') + '   arcades (B): ' + (ARCADE.on ? 'on' : 'off'),
     'sheet cape (F3): ' + (capeProf.data ? (capeProf.on ? 'ON' : 'OFF') + '   ' : '') + capeProf.note,
     'cape config: ' + capeCfgSrc,
     'critters (N): ' + (crittersOn ? critters.map(c => c.kind + ' ' + c.state + (c.pg && c.pg.label ? ' [' + c.pg.label + ']' : '') + (c.fs ? ' vis ' + Math.round(c.vis * 100) + '%' + (c.reform > 0 ? ' scattered' : '') : '') + (c.dir > 0 ? ' >' : ' <') + ' x ' + c.x.toFixed(0)).join('   ') || 'none' : 'off') + '   Y = ogre smash',
@@ -3853,7 +3819,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle(); initBackgroundFlip();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { slide, trySlide, canStand, SLIDE, STOP, DUST, dust, loadRibbons, ribbonKit: k => (CRITTER_KINDS[k] || {})._ribbons, limbs: k => (CRITTER_KINDS[k] || {})._limbs, limbsOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K._limbsSaved) return false; if (on != null) K._limbs = on ? K._limbsSaved : null; return !!K._limbs; }, limbInfo, CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, stepSwarmCritter, drawSwarmCritter, novaHits, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, stopTimer, sliding: slide.on, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { slide, trySlide, canStand, SLIDE, STOP, DUST, dust, loadRibbons, ribbonKit: k => (CRITTER_KINDS[k] || {})._ribbons, limbs: k => (CRITTER_KINDS[k] || {})._limbs, limbsOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K._limbsSaved) return false; if (on != null) K._limbs = on ? K._limbsSaved : null; return !!K._limbs; }, limbInfo, CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, stepSwarmCritter, drawSwarmCritter, novaHits, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, stopTimer, sliding: slide.on, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
