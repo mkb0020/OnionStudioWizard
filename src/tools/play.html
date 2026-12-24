@@ -1226,7 +1226,7 @@ const CRITTER_KINDS = {
   ossryah: {   // GHOST-LIKE, CAT-HEADED, HOVERS INSTEAD OF WALKING. LOOKS ONLY FOR NOW (NO DAMAGE, NO COLLISION). FLOAT + RIBBONS ARE CODE: SEE THE OSSRYAH BLOCK BELOW
     // BODY ONLY, NO CLOTH, 500 PX CELLS, FACING RIGHT. NEW IDLE SHEET? CHANGE src, frames, fps (AND cols IF IT IS A GRID, E.G. cols: 3). DON'T DRAW THE UP / DOWN FLOAT INTO IT.
     // OPTIONAL LATER: drift: { src, frames, fps } = A SHEET FOR WHILE SHE MOVES (WITHOUT ONE SHE KEEPS THE IDLE + LEANS). ADD ITS seeds BELOW TOO
-    idle: { src: 'ossryah.png', frames: 1, fps: 0 },
+    idle: { src: 'ossryah.png', frames: 8, cols: 4, fps: 4 },
     frame: 500, scale: 1, anchorX: 262, footY: 495, hitW: 90, hitH: 225, stepUp: 40,   // scale 1 = ~225 PX TALL ON SCREEN, PLUS THE HOVER
     idleTime: [3, 6.5], driftTime: [2.5, 5], turnChance: 0.35, pauseAfterTurn: [1.2, 2.5], leash: 260,
     float: {
