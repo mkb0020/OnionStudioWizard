@@ -12,6 +12,7 @@
 <script src="js/puppetRig.js"></script>  <!-- LIVE CODE PUPPETS (THE SPINDLER, SWARM): SAME CORE AS THE PUPPET RIG TOOL -->
 <script src="js/flySwarm.js"></script>
 <script src="js/critterLimbs.js"></script>  <!-- MANTICORE WING + TAIL: CHAINED FROM DRAWN PIECES IN CODE -->  <!-- SWARM'S FLIES + DISSOLVING GHOST: SAME CODE AS SWARM LAB -->
+<script src="js/spiritRibbons.js"></script>  <!-- OSSRYAH'S FLOATING CLOTH -->
 <title>PLAY - Sprite Playground</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#030013}
@@ -658,10 +659,11 @@ async function loadAssets() {
   try { IMG.arcade = await loadImg(ARCADE.src); buildArcade(); } catch (e) { console.warn('[play] no arcade backdrop (' + e.message + ')'); }      // OPTIONAL: PLAY RUNS WITHOUT THEM
   try { IMG.bgBottom = await loadImg(BG_BOTTOM.src); } catch (e) { console.warn('[play] no floor strip (' + e.message + ')'); }
   for (const [kind, K] of Object.entries(CRITTER_KINDS)) {
-    for (const st of ['idle', 'walk', 'sit', 'smash']) if (K[st] && K[st].src) IMG['critter_' + kind + '_' + st] = await loadImg(CRITTER_DIR + K[st].src);   // NO walk SHEET = IDLE-ONLY CRITTER. NO src = DRAWN IN CODE (SWARM)
+    for (const st of ['idle', 'walk', 'sit', 'smash', 'drift']) if (K[st] && K[st].src) IMG['critter_' + kind + '_' + st] = await loadImg(CRITTER_DIR + K[st].src);   // NO walk SHEET = IDLE-ONLY CRITTER. NO src = DRAWN IN CODE (SWARM)
     if (K.swarm) try { IMG['critter_' + kind + '_flies'] = await loadImg(CRITTER_DIR + K.swarm.src); } catch (e) { console.warn('[play] ' + kind + ': no fly sprites (' + e.message + ')'); }
     if (K.pat) try { const im = await loadImg(CRITTER_DIR + K.pat.src); IMG['critter_' + kind + '_pat'] = im; K.pat.tops = measureHeadTops(im, K.pat); } catch (e) { console.warn('[play] ' + kind + ': no head pat sheet (' + e.message + ')'); }
     if (K.limbs) try { await loadLimbs(kind, K); } catch (e) { console.warn('[play] ' + kind + ': wing / tail off (' + e.message + ')'); }   // OPTIONAL: THE BODY STILL WALKS WITHOUT THEM
+    if (K.ribbons) try { await loadRibbons(kind, K); } catch (e) { console.warn('[play] ' + kind + ': ribbons off (' + e.message + ')'); }   // OPTIONAL: SHE STILL FLOATS WITHOUT THEM
     if (K.puppet) try { await loadPuppet(kind, K); } catch (e) { console.warn('[play] ' + kind + ': puppet off, using the sheets (' + e.message + ')'); }   // OPTIONAL
   }
   try { IMG.worm = await loadImg(CRITTER_DIR + WORM.src); IMG.wormRocks = await loadImg(WORM_FX.rockSrc); IMG.wormSmoke = await loadImg(WORM_FX.smokeSrc); } catch (e) { console.warn('[play] worm off: ' + e.message); worm.on = false; }   // OPTIONAL
@@ -1221,6 +1223,25 @@ const CRITTER_KINDS = {
       },
     },
   },
+  ossryah: {   // GHOST-LIKE, CAT-HEADED, HOVERS INSTEAD OF WALKING. LOOKS ONLY FOR NOW (NO DAMAGE, NO COLLISION). FLOAT + RIBBONS ARE CODE: SEE THE OSSRYAH BLOCK BELOW
+    // BODY ONLY, NO CLOTH, 500 PX CELLS, FACING RIGHT. NEW IDLE SHEET? CHANGE src, frames, fps (AND cols IF IT IS A GRID, E.G. cols: 3). DON'T DRAW THE UP / DOWN FLOAT INTO IT.
+    // OPTIONAL LATER: drift: { src, frames, fps } = A SHEET FOR WHILE SHE MOVES (WITHOUT ONE SHE KEEPS THE IDLE + LEANS). ADD ITS seeds BELOW TOO
+    idle: { src: 'ossryah.png', frames: 1, fps: 0 },
+    frame: 500, scale: 1, anchorX: 262, footY: 495, hitW: 90, hitH: 225, stepUp: 40,   // scale 1 = ~225 PX TALL ON SCREEN, PLUS THE HOVER
+    idleTime: [3, 6.5], driftTime: [2.5, 5], turnChance: 0.35, pauseAfterTurn: [1.2, 2.5], leash: 260,
+    float: {
+      height: 46, bob: 9, bobTime: 4.2,   // TOES THIS FAR OFF THE FLOOR (WORLD PX), UP / DOWN BY bob, SECONDS PER BOB
+      speed: 62, ease: 1.6,               // DRIFT SPEED (WORLD PX / S), HOW FAST SHE GETS GOING / STOPS (HIGHER = SNAPPIER)
+      lean: 5, turnTime: 0.45, turnKick: 170,   // DEGREES SHE TIPS INTO THE DRIFT, SECONDS TO TURN ROUND, HOW HARD A TURN SWISHES THE CLOTH
+      maxDrop: 160,                       // TURNS BACK AT A DROP BIGGER THAN THIS
+    },
+    ribbons: {
+      src: 'json_files/critters/ossryah_ribbons.json',
+      // WHERE THE CLOTH ATTACHES ON FRAME 0. THE OTHER FRAMES ARE FOUND BY TRACKING THESE POINTS THROUGH THE SHEET, SO THE CLOTH FOLLOWS HER SHOULDERS + HIPS (F1 SHOWS THE DOTS)
+      seeds: { idle: { shoulderL: [230, 140], shoulderR: [277, 142], hipL: [240, 226], hipR: [294, 240] } },
+      cfg: {},   // OVERRIDES FOR DEFAULTS IN js/spiritRibbons.js, E.G. { wave: { amp: 22 }, pull: [160, 6] } = BIGGER WAVES, LOOSER TIPS
+    },
+  },
   swarm: {   // "WE ARE SWARM": A DEMON MADE OF FLIES. NO SHEETS: A LIVE PUPPET SKELETON (swarm_rig.json) THAT THE FLIES SETTLE ONTO. SEE SWARM BELOW
     // idle / walk = PLACEHOLDERS: ON LOAD THE RIG'S HELD POSES REPLACE THEM (frames, fps, stepPx), SAME AS THE SPINDLER'S PUPPET
     idle: { frames: 8, fps: 2.7 }, walk: { frames: 12, fps: 5.5 },
@@ -1244,7 +1265,7 @@ const CRITTER_KINDS = {
     },
   },
 };
-const CRITTER_SPAWNS = { test: [{ kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 4300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }, { kind: 'swarm', x: 5400 }, { kind: 'manticore', x: 2250 }], map: [{ kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }, { kind: 'swarm', cells: 32 }, { kind: 'manticore', cells: 18 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
+const CRITTER_SPAWNS = { test: [{ kind: 'ossryah', x: 420 }, { kind: 'aetherling', x: 650 }, { kind: 'goblin', x: 1000 }, { kind: 'mloom', x: 1500 }, { kind: 'timeSnail', x: 4300 }, { kind: 'ogre', x: 3000 }, { kind: 'spindler', x: 3600 }, { kind: 'swarm', x: 5400 }, { kind: 'manticore', x: 2250 }], map: [{ kind: 'ossryah', cells: 14 }, { kind: 'aetherling', cells: 4 }, { kind: 'goblin', cells: 7 }, { kind: 'mloom', cells: 11 }, { kind: 'timeSnail', cells: 16 }, { kind: 'ogre', cells: 21 }, { kind: 'spindler', cells: 26 }, { kind: 'swarm', cells: 32 }, { kind: 'manticore', cells: 18 }] };   // TEST LEVEL: WORLD X. MAP LEVELS: THIS MANY CELLS RIGHT OF THE PLAYER SPAWN
 const critters = [];
 let crittersOn = true;
 const critRand = ([a, b]) => a + Math.random() * (b - a);
@@ -1273,6 +1294,7 @@ function spawnCritters() {
 function stepCritter(c, dt) {
   if (c === pet.c && (c.state === 'come' || c.state === 'pat')) { c.px = c.x; c.py = c.y; stepPetCritter(c, dt); return; }   // BUSY WITH NOVA
   const K = CRITTER_KINDS[c.kind];
+  if (K.float) { stepFloater(c, K, dt); return; }   // HOVERS: OWN MOVEMENT (SEE OSSRYAH BELOW)
   if (K.stalk && stepStalk(c, K, dt)) return;   // NOVA IS LOOKING: FROZEN
   c.px = c.x; c.py = c.y; c.t -= dt; c.animT += dt;
   if (c.t <= 0) {
@@ -1455,6 +1477,7 @@ function drawCritters(alpha) {
   if (!crittersOn) return;
   for (const c of critters) {
     const st = c.state === 'come' ? 'walk' : c.state, K = CRITTER_KINDS[c.kind], A = K[st], im = IMG['critter_' + c.kind + '_' + st];
+    if (K.float) { drawFloater(c, K, alpha); continue; }   // OSSRYAH (SEE BELOW)
     if (K.swarm) { drawSwarmCritter(c, K); continue; }   // SWARM: FLIES + A GLIMPSE OF THE SKELETON (SEE SWARM BELOW)
     if (puppetOn(K) && (st === 'walk' || st === 'idle')) { drawPuppetCritter(c, K, st, A, alpha); continue; }   // LIVE PUPPET (SEE BELOW)
     if (!im) continue;
@@ -1496,6 +1519,61 @@ async function loadLimbs(kind, K) {
 function limbInfo(c, K, st, f) {
   const A = K[st], p = K._limbAt[st][f % A.frames];
   return { st, phase: f / A.frames, t: c.limbT || 0, wing: p.wing, tail: p.tail };
+}
+
+/* ---------- OSSRYAH (KINDS WITH float: { ... } + ribbons: { ... }) ----------
+   float: SHE HOVERS OVER THE FLOOR AND DRIFTS INSTEAD OF WALKING: SPEED EASES IN AND OUT, SHE LEANS INTO IT, AND TURNS ROUND SMOOTHLY (c.face GOES 1 -> -1) INSTEAD OF FLIPPING.
+   c.y = THE FLOOR UNDER HER (LIKE EVERY CRITTER), c.lift = HOW FAR ABOVE IT SHE IS. STATES: idle (HOVER IN PLACE) / drift.
+   ribbons: THE CLOTH (js/spiritRibbons.js), DRAWN BEHIND HER BODY. IT GETS HER REAL MOVEMENT EVERY TICK (DRIFT, BOB, TURNS), SO IT TRAILS, SETTLES AND SWISHES BY ITSELF.
+   TEST HOOKS window.__play.critters / ribbonKit(kind). */
+async function loadRibbons(kind, K) {
+  if (!window.SpiritRibbons) throw new Error('js/spiritRibbons.js not loaded');
+  const r = await fetch(K.ribbons.src); if (!r.ok) throw new Error(K.ribbons.src + ' ' + r.status);
+  const kit = SpiritRibbons.build(await r.json(), K.ribbons.cfg), at = {}, base = K.ribbons.seeds.idle;
+  for (const [st, seeds] of Object.entries(K.ribbons.seeds)) {
+    const im = IMG['critter_' + kind + '_' + st], A = K[st]; if (!im || !A) continue;
+    const tr = window.CritterLimbs ? CritterLimbs.track(im, { frames: A.frames, cols: A.cols, cell: K.frame }, seeds) : {};
+    at[st] = Array.from({ length: A.frames }, (_, f) => Object.fromEntries(Object.keys(base).map(k => { const p = tr[k] ? tr[k][f] : seeds[k]; return [k, [p[0] - base[k][0], p[1] - base[k][1]]]; })));   // SHIFT OF EACH POINT FROM IDLE FRAME 0
+  }
+  K._ribbonAt = at; K._ribbons = kit;
+}
+function floaterArt(c, K) {   // SHEET + FRAME TO SHOW (drift FALLS BACK TO idle)
+  const st = c.state === 'drift' && IMG['critter_' + c.kind + '_drift'] ? 'drift' : 'idle', A = K[st];
+  return { st, A, im: IMG['critter_' + c.kind + '_' + st], f: Math.floor(c.animT * A.fps) % A.frames };
+}
+function stepFloater(c, K, dt) {
+  const F = K.float; c.px = c.x; c.py = c.y; c.t -= dt; c.animT += dt;
+  if (c.face == null) { c.face = c.dir; c.v = 0; c.floatT = Math.random() * F.bobTime; c.lift = c.pLift = F.height; }
+  c.pFace = c.face; c.pLift = c.lift; c.pv = c.v;
+  if (c.t <= 0) {
+    if (c.state === 'idle') { c.state = 'drift'; c.t = critRand(K.driftTime); if (Math.abs(c.x - c.home) > K.leash) c.dir = Math.sign(c.home - c.x); else if (Math.random() < K.turnChance) c.dir = -c.dir; }
+    else { c.state = 'idle'; c.t = critRand(K.idleTime); }
+  }
+  if (c.state === 'drift') {   // WALL, LEVEL EDGE OR A BIG DROP AHEAD: TURN AND PAUSE. LOOKS FAR ENOUGH AHEAD TO GLIDE TO A STOP
+    const front = c.x + c.dir * (K.hitW / 2 + F.speed / F.ease), g = critGround(front, c.y, K.stepUp);
+    if (front < LEVEL_MIN_X + 4 || front > LEVEL_MAX_X - 4 || critBlocked(front, c.y, K) || g - c.y > F.maxDrop) { c.dir = -c.dir; c.state = 'idle'; c.t = critRand(K.pauseAfterTurn); }
+  }
+  const turning = c.face !== c.dir;
+  if (turning) { const was = c.face; c.face += Math.sign(c.dir - c.face) * Math.min(Math.abs(c.dir - c.face), 2 * dt / F.turnTime); if (Math.sign(was) !== Math.sign(c.face) && c.rb) SpiritRibbons.kick(c.rb, -F.turnKick, 0); }
+  const want = c.state === 'drift' && !turning ? c.dir * F.speed : 0; c.v += (want - c.v) * (1 - Math.exp(-F.ease * dt)); c.x += c.v * dt;
+  const g = critGround(c.x, c.y, K.stepUp); if (isFinite(g)) c.y += (g - c.y) * (1 - Math.exp(-3 * dt));   // GLIDES OVER STEPS
+  c.floatT += dt; c.lift = F.height + F.bob * Math.sin(c.floatT / F.bobTime * Math.PI * 2);
+  if (!K._ribbons) return;
+  if (Math.abs(c.x - cam.x) > W / 2 + 500) return;   // FAR OFF SCREEN: LEAVE THE CLOTH AS IT IS
+  if (!c.rb) c.rb = SpiritRibbons.newState(K._ribbons);
+  const s = SCALE * K.scale, { st, f } = floaterArt(c, K), at = K._ribbonAt[st] || K._ribbonAt.idle;
+  SpiritRibbons.step(K._ribbons, c.rb, dt, { dx: (c.x - c.px) * Math.sign(c.face || 1) / s, dy: ((c.y - c.lift) - (c.py - c.pLift)) / s, anchors: at && at[f % at.length] });
+}
+function drawFloater(c, K, alpha) {
+  const { st, A, im, f } = floaterArt(c, K); if (!im || c.face == null) return;
+  const mix = (a, b) => a + (b - a) * alpha, x = mix(c.px, c.x), y = mix(c.py, c.y) - mix(c.pLift, c.lift), s = SCALE * K.scale, face = Math.sin(mix(c.pFace, c.face) * Math.PI / 2);
+  const cols = A.cols || A.frames, cw = im.naturalWidth / cols, ch = im.naturalHeight / Math.ceil(A.frames / cols), ax = A.anchorX ?? K.anchorX, footY = A.footY ?? K.footY, midY = footY - K.hitH / s / 2;
+  ctx.save(); ctx.translate(x, y); ctx.translate(0, (midY - footY) * s); ctx.rotate(mix(c.pv, c.v) / K.float.speed * K.float.lean * Math.PI / 180); ctx.scale(face * s, s); ctx.translate(-ax, -midY);   // NOW IN ART PX, FACING RIGHT, LEANING ROUND HER MIDDLE
+  if (K._ribbons && c.rb) SpiritRibbons.draw(ctx, K._ribbons, c.rb, alpha);
+  ctx.drawImage(im, (f % cols) * cw, Math.floor(f / cols) * ch, cw, ch, 0, 0, K.frame, K.frame);
+  if (showHitboxes && K._ribbonAt) { const at = (K._ribbonAt[st] || K._ribbonAt.idle || [])[f] || {}; ctx.fillStyle = '#ff69b4'; for (const [k, p] of Object.entries(K.ribbons.seeds.idle)) { const o = at[k] || [0, 0]; ctx.fillRect(p[0] + o[0] - 4, p[1] + o[1] - 4, 8, 8); } }
+  ctx.restore();
+  if (showHitboxes) { ctx.lineWidth = 1; ctx.strokeStyle = '#fecd39'; ctx.strokeRect(x - K.hitW / 2 + .5, y - K.hitH + .5, K.hitW, K.hitH); }
 }
 
 /* ---------- LIVE PUPPETS (THE SPINDLER) ----------
@@ -3636,7 +3714,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle(); initBackgroundFlip();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { limbs: k => (CRITTER_KINDS[k] || {})._limbs, limbsOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K._limbsSaved) return false; if (on != null) K._limbs = on ? K._limbsSaved : null; return !!K._limbs; }, limbInfo, CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, stepSwarmCritter, drawSwarmCritter, novaHits, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { loadRibbons, ribbonKit: k => (CRITTER_KINDS[k] || {})._ribbons, limbs: k => (CRITTER_KINDS[k] || {})._limbs, limbsOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K._limbsSaved) return false; if (on != null) K._limbs = on ? K._limbsSaved : null; return !!K._limbs; }, limbInfo, CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, stepSwarmCritter, drawSwarmCritter, novaHits, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, CAPE_SPRING, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
