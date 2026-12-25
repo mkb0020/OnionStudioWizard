@@ -78,7 +78,7 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
       <button id="tSmear" class="on">SMEAR</button><button id="tGears">MOVE GEARS</button><button id="undo">UNDO GEARS</button>
       <div id="gearBox">
         <button id="gAdd">ADD</button><button id="gDel">REMOVE</button><button id="gKind">NEXT GEAR</button><button id="gSide">FRONT / BACK</button><button id="gFlip">FLIP SPIN</button>
-        <div class="sl"><b>SIZE OF THE PICKED GEAR <i id="v_gsize"></i></b><input type="range" id="gsize" min="30" max="420" step="2" aria-label="Size of the picked gear"></div>
+        <div class="sl"><b>SIZE OF THE PICKED GEAR <i id="v_gsize"></i></b><input type="range" id="gsize" min="30" max="700" step="2" aria-label="Size of the picked gear"></div>
         <p class="hint">Click a gear to pick it, drag to move it. FRONT gears sit in front of the arch, always behind Nova.</p>
       </div>
     </div>
@@ -103,37 +103,44 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
 <script>
 'use strict';
 /* GLITCH LAB: TEST BENCH FOR THE SURREAL "FEVER DREAM" ROOMS. FIRST ROOM = INSIDE THE CLOCK.
-   ART: glitchRooms/clocks.png, 5 x 2 FRAMES OF 1000 PX: 0 BACKGROUND, 1 SMALL GEARS (4 x 4 GRID OF 250), 2 BIG CLOCK, 3 HAND, 4 ARCH + FLOOR, 5 CHECKERS,
-        6-8 PLATFORMS, 9 PENDULUM EYE. 6-9 ARE BLANK FOR NOW: AS SOON AS ONE HAS ART IN IT, THE PLACEHOLDER HERE IS SWAPPED FOR IT.
+   ART: glitchRooms/clocks.png, 5 x 2 FRAMES OF 1000 PX: 0 BACKGROUND, 1 SMALL GEARS (4 x 4 GRID OF 250), 2 BIG CLOCK, 3 HAND, 4 ARCH + CHECKERS + STONE (16:9),
+        5 CHECKERS, 6 EYEBALL, 7 EYELID OPEN, 8 EYELID CLOSED, 9 PENDULUM. PLATFORMS ARE PLACEHOLDERS CUT FROM THE STONE IN FRAME 4.
    LAYERS: [ BACKGROUND, BACK GEARS, CLOCK, NUMBERS, HAND, ARCH, FRONT GEARS ] -> js/datamosh.js -> [ PENDULUM, PLATFORMS, NOVA ] ALWAYS CLEAN ON TOP.
-   UNITS: THE ROOM IS IN GAME PX (1080 TALL). ART POSITIONS ARE IN THE 1000 PX FRAME; S CONVERTS. */
-const SHEET = 'assets/images/map/glitchRooms/clocks.png', FR = 1000, H = 1080, S = H / FR, KEY = 'glitchLab_v1', TAU = Math.PI * 2;
-const CLOCK = { x: 500, y: 442.5, gap: 256 };   // MIDDLE OF THE BIG CLOCK, AND THE EMPTY RING THAT SPLITS THE OUTER GEAR FROM THE FACE
+   UNITS: EVERYTHING IS IN GAME PX, ONE COPY OF THE ROOM = 1920 x 1080. fitArt() WORKS OUT HOW FRAMES 0, 2 AND 4 SCALE UP SO THE ARCH FILLS THE SCREEN. */
+const SHEET = 'assets/images/map/glitchRooms/clocks.png', FR = 1000, RW = 1920, H = 1080, KEY = 'glitchLab_v2', TAU = Math.PI * 2;
+const CLOCK = { x: 500, y: 457.5, r: 193.5, gap: 153 };   // THE BIG CLOCK IN ITS FRAME: MIDDLE, RADIUS, AND THE EMPTY RING THAT SPLITS THE OUTER GEAR FROM THE FACE
+const HAND = { x: 500, y: 442, k: 387 / 650 };   // THE HAND WAS DRAWN FOR A 650 PX CLOCK, SO IT SHRINKS WITH IT
+const EYE = { x: 500, y: 500, r: 283, top: 112, iris: [483.7, 508.3, 60.5], lookX: 46, lookY: 15 };   // MIDDLE + RADIUS OF THE PENDULUM DISC, WHERE THE ROD HOOKS ON, THE IRIS IN FRAME 6 AND HOW FAR IT ROLLS
 const NUMS = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
 const GEARS0 = [   // [WHICH GEAR 0-7, X, Y, SIZE ACROSS, SPIN DIRECTION, FRONT?]
-  [7, 250, 285, 120, 1, 0], [6, 55, 430, 185, -1, 0], [3, 350, 330, 175, 1, 0], [4, 660, 285, 160, -1, 0], [6, 775, 330, 195, 1, 0], [3, 545, 335, 180, -1, 0],
-  [2, 590, 520, 170, 1, 0], [4, 428, 505, 100, -1, 0], [1, 262, 545, 210, 1, 0], [5, 745, 560, 150, -1, 0], [0, 935, 455, 125, 1, 0], [1, 965, 590, 170, -1, 0],
-  [1, 70, 90, 250, 1, 1], [5, 205, 25, 130, -1, 1], [6, 925, 80, 270, -1, 1]];
+  [1, 545, 300, 290, 1, 0], [6, 500, 580, 280, -1, 0], [3, 690, 195, 220, -1, 0], [4, 690, 700, 210, 1, 0], [6, 1395, 285, 290, -1, 0], [1, 1430, 595, 290, 1, 0],
+  [5, 1240, 180, 200, 1, 0], [2, 1235, 705, 200, -1, 0], [3, 850, 400, 220, 1, 0], [0, 1085, 375, 180, -1, 0], [4, 850, 555, 130, -1, 0], [7, 1070, 555, 140, 1, 0],
+  [6, 30, 440, 270, 1, 0], [5, 60, 690, 200, -1, 0], [3, 1890, 420, 270, -1, 0], [1, 1870, 690, 220, 1, 0],
+  [1, 15, 40, 320, 1, 1], [7, 205, 25, 140, -1, 1], [6, 1905, 40, 320, -1, 1], [5, 1715, 20, 150, 1, 1]];
 const DEF = {
   timeFollows: false, speed: 1, gearSpeed: 0.5, ringSpeed: 0.08, numSpeed: 0.25, handSpeed: 0, fps: 24,
-  numR: 214, numSize: 44, numUp: false, numGlitch: 0.05, numColor: '#45b4e6',
+  numR: 247, numSize: 52, numUp: false, numGlitch: 0.05, numColor: '#45b4e6',
   trail: 0.6, trailR: 90, heal: 1.8, patches: 0.6, ghost: 0.05, drip: 0, crunch: 0.35, tear: 0, block: 12, sharp: 0.6, swirl: 6, push: 4,
   sBg: true, sBack: true, sClock: true, sNum: true, sHand: true, sArch: true, sFront: true, sPlat: true, sEye: true, archClean: false,
-  bays: 1, floor: 905, pads: 12, padR: 300, eyeLen: 440, dim: 0.12, eyeBreaks: true, into: 'eyes', gears: GEARS0 };
+  bays: 1, floor: 980, pads: 12, padR: 346, eyeLen: 600, eyeSize: 230, swing: 0.5, blink: 3.5, chain: false, outline: false, dim: 0, eyeBreaks: true, into: 'eyes', gears: GEARS0 };
 const PANEL = {
   'TIME': [['timeFollows', 'TIME ONLY MOVES WHEN NOVA DOES (LEFT = REWIND)'], ['speed', 'CLOCK SPEED', 0, 4, .05], ['gearSpeed', 'SMALL GEARS', 0, 3, .05], ['ringSpeed', 'OUTER RING OF THE BIG CLOCK', -1, 1, .01], ['numSpeed', 'NUMBERS AROUND THE CLOCK', -2, 2, .05], ['handSpeed', 'HAND (0 = STAYS PUT)', -2, 2, .05], ['fps', 'BACKDROP FRAMES PER SECOND (LOW = STOP-MOTION)', 4, 60, 1]],
-  'NUMBERS': [['numR', 'DISTANCE FROM THE MIDDLE', 60, 330, 1], ['numSize', 'SIZE', 15, 120, 1], ['numGlitch', 'SCRAMBLE', 0, 1, .01], ['numColor', 'COLOR', 'color'], ['numUp', 'KEEP THE NUMBERS UPRIGHT']],
+  'NUMBERS': [['numR', 'DISTANCE FROM THE MIDDLE', 60, 400, 1], ['numSize', 'SIZE', 15, 120, 1], ['numGlitch', 'SCRAMBLE', 0, 1, .01], ['numColor', 'COLOR', 'color'], ['numUp', 'KEEP THE NUMBERS UPRIGHT']],
   'DATAMOSH': [['trail', "NOVA'S TRAIL", 0, 2, .05], ['trailR', 'TRAIL WIDTH', 20, 260, 5], ['heal', 'SECONDS TO HEAL', .3, 8, .1], ['patches', 'PATCHES (0 = MELTS, 1 = CLUMPS LEFT BEHIND)', 0, 1, .02], ['ghost', 'NEW PICTURE BLEEDS IN', 0, .4, .01], ['crunch', 'ACID COLORS', 0, 1, .02], ['drip', 'CONSTANT DRIPPING', 0, 3, .05], ['tear', 'SIDEWAYS TEARS', 0, 1, .02], ['swirl', 'BREAK: SWIRL', -20, 20, .5], ['push', 'BREAK: PUSH OUT', -20, 20, .5], ['block', 'BLOCK SIZE', 6, 48, 2], ['sharp', 'BACKDROP SHARPNESS (LOWER = FASTER)', .3, 1, .05]],
   'LAYERS': [['sBg', 'BACKGROUND'], ['sBack', 'BACK GEARS'], ['sClock', 'BIG CLOCK'], ['sNum', 'NUMBERS'], ['sHand', 'HAND'], ['sArch', 'ARCH + FLOOR'], ['archClean', 'KEEP ARCH + FLOOR OUT OF THE GLITCH'], ['sFront', 'FRONT GEARS'], ['sPlat', 'PLATFORMS'], ['sEye', 'PENDULUM EYE'], ['dim', 'DARKEN THE BACKDROP', 0, .8, .02]],
-  'ROOM': [['bays', 'ROOM WIDTH (COPIES OF THE ART)', 1, 4, 1], ['floor', 'FLOOR LINE', 740, 990, 1], ['pads', 'PLATFORMS AROUND THE CLOCK', 0, 16, 1], ['padR', 'PLATFORM CIRCLE SIZE', 120, 420, 5], ['eyeLen', 'PENDULUM LENGTH', 100, 760, 5]] };
+  'ROOM': [['bays', 'ROOM WIDTH (SCREENS)', 1, 3, 1], ['floor', 'FLOOR LINE', 800, 1070, 1], ['outline', 'LIGHT OUTLINE ON NOVA'], ['pads', 'PLATFORMS AROUND THE CLOCK', 0, 16, 1], ['padR', 'PLATFORM CIRCLE SIZE', 120, 500, 2]],
+  'PENDULUM EYE': [['eyeSize', 'SIZE', 80, 420, 5], ['eyeLen', 'ROD LENGTH', 150, 900, 5], ['swing', 'SWING', 0, 1.2, .02], ['blink', 'SECONDS BETWEEN BLINKS', .4, 12, .1], ['chain', 'CHAIN INSTEAD OF A ROD']] };
 
 const $ = id => document.getElementById(id), cv = $('view'), ctx = cv.getContext('2d'), stage = $('stage'), clone = o => JSON.parse(JSON.stringify(o));
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
-let C = clone(DEF); try { Object.assign(C, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) {}
+let C = clone(DEF); try {
+  const now = localStorage.getItem(KEY), old = JSON.parse(localStorage.getItem('glitchLab_v1') || 'null');
+  if (now) Object.assign(C, JSON.parse(now)); else if (old) for (const k in old) if (k in DEF && !/^(gears|numR|numSize|floor|padR|eyeLen|bays|dim)$/.test(k)) C[k] = old[k];   // KEEP THE LOOK TUNED IN THE SQUARE ROOM, NOT ITS POSITIONS
+} catch (_) {}
 if (new URLSearchParams(location.search).has('fresh')) C = clone(DEF);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (_) {} };
-let W = H, Q = 1, clk = 0, real = 0, room = 'clock', D = null, scene = null, sctx = null, crunched = null, view = { s: 1, d: 1, ox: 0, oy: 0 }, tool = 'Smear', pick = -1, undoStack = [], picture = null, cool = 0;
-const ART = {}, IMG = {}, feet = {};
+let W = RW, Q = 1, clk = 0, real = 0, room = 'clock', D = null, scene = null, sctx = null, crunched = null, view = { s: 1, d: 1, ox: 0, oy: 0 }, tool = 'Smear', pick = -1, undoStack = [], picture = null, cool = 0;
+const ART = {}, IMG = {}, LINE = {}, feet = {};
 
 /* ---------- ART ---------- */
 const load = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('COULD NOT LOAD ' + src)); im.src = src + '?v=' + Date.now(); });
@@ -147,15 +154,31 @@ async function loadArt() {
   $('status').textContent = 'LOADING...'; delete $('status').dataset.err;
   try {
     const [sh, idle, run, jump] = await Promise.all([load(SHEET), ...['idle', 'run', 'jump'].map(n => load('assets/images/nova/sprites/' + n + '.png'))]);
-    const f = i => cut(sh, i % 5 * FR, Math.floor(i / 5) * FR, FR, FR), trim = i => { const c = f(i), b = box(c); return b && cut(c, ...b); };
+    const f = i => cut(sh, i % 5 * FR, Math.floor(i / 5) * FR, FR, FR);
     ART.bg = f(0); ART.hand = f(3); ART.arch = f(4); ART.check = f(5); const g = f(1);
     ART.gears = []; for (let i = 0; i < 16; i++) { const c = cut(g, i % 4 * 250, Math.floor(i / 4) * 250, 250, 250), b = box(c); if (b) ART.gears.push({ im: c, across: Math.max(b[2], b[3]) }); }
     ART.face = f(2); ART.ring = f(2);
     let c = ART.ring.getContext('2d'); c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.arc(CLOCK.x, CLOCK.y, CLOCK.gap, 0, TAU); c.fill();
     c = ART.face.getContext('2d'); c.globalCompositeOperation = 'destination-in'; c.beginPath(); c.arc(CLOCK.x, CLOCK.y, CLOCK.gap, 0, TAU); c.fill();
-    ART.plats = [6, 7, 8].map(trim).filter(Boolean); ART.eye = trim(9);
-    Object.assign(IMG, { idle, run, jump }); for (const k in IMG) feet[k] = footGaps(IMG[k]);
+    fitArt(); buildEye(f); buildPads();
+    Object.assign(IMG, { idle, run, jump }); for (const k in IMG) { feet[k] = footGaps(IMG[k]); LINE[k] = outlined(IMG[k]); }
   } catch (e) { $('status').dataset.err = e.message; }
+}
+function fitArt() { const b = box(ART.arch) || [0, 0, FR, FR]; ART.fit = { s: RW / b[2], x: b[0], y: b[1], h: b[3] }; const { s, x, y } = ART.fit; ART.clock = { x: (CLOCK.x - x) * s, y: (CLOCK.y - y) * s }; }
+const shrink = (im, w) => { let c = im; while (c.width > w * 2) { const n = canvas(c.width / 2, c.height / 2); n.getContext('2d').drawImage(c, 0, 0, n.width, n.height); c = n; } return c; };   // HALVING STEPS KEEP THE LASHES CRISP
+function buildEye(f) {   // THE IRIS IS LIFTED OFF THE EYEBALL SO IT CAN ROLL. THE HOLE IS FILLED ROW BY ROW FROM THE WHITES BESIDE IT
+  const ball = f(6), open = f(7), shut = f(8), pend = f(9); ART.eye = null; if (![ball, open, shut, pend].every(box)) return;
+  const [ix, iy, ir] = EYE.iris, iris = canvas(FR, FR); let c = iris.getContext('2d'); c.beginPath(); c.arc(ix, iy, ir, 0, TAU); c.clip(); c.drawImage(ball, 0, 0);
+  c = ball.getContext('2d'); const x0 = Math.floor(ix - ir - 6), y0 = Math.floor(iy - ir - 6), n = Math.ceil(ir * 2 + 12), d = c.getImageData(x0, y0, n, n), p = d.data;
+  for (let y = 0; y < n; y++) { const h = Math.sqrt(Math.max(0, (ir + 3) ** 2 - (y + y0 - iy) ** 2)); if (!h) continue; const a = Math.max(0, Math.floor(ix - h - x0)), b = Math.min(n - 1, Math.ceil(ix + h - x0)), A = (y * n + a) * 4, B = (y * n + b) * 4;
+    for (let x = a + 1; x < b; x++) for (let k = 0, t = (x - a) / (b - a); k < 4; k++) p[(y * n + x) * 4 + k] = p[A + k] * (1 - t) + p[B + k] * t; }
+  c.putImageData(d, x0, y0); const all = { ball, iris, open, shut, pend }; ART.eye = {}; for (const w of [500, 125]) { ART.eye[w] = {}; for (const k in all) ART.eye[w][k] = shrink(all[k], w / 2); }
+}
+function buildPads() {   // PLACEHOLDER PLATFORMS: SLABS CUT FROM THE STONE GROUND
+  const { s, x, y } = ART.fit; ART.pads = Array.from({ length: 6 }, (_, i) => { const c = canvas(PADW * 2, 60), q = c.getContext('2d'); q.drawImage(ART.arch, x + (90 + i * 290) / s, y + (DEF.floor + 6) / s, PADW / s, 30 / s, 0, 0, PADW * 2, 60); q.fillStyle = '#8f7be0'; q.fillRect(0, 0, PADW * 2, 6); q.fillStyle = '#0b0a2b'; q.fillRect(0, 54, PADW * 2, 6); return c; });
+}
+function outlined(im) {   // A LAVENDER SILHOUETTE, 5 PX WIDER THAN NOVA, DRAWN UNDER HER. MADE ONCE PER SHEET
+  const a = canvas(im.width, im.height), c = a.getContext('2d'); for (let i = 0; i < 12; i++) c.drawImage(im, Math.cos(i / 12 * TAU) * 5, Math.sin(i / 12 * TAU) * 5); c.globalCompositeOperation = 'source-in'; c.fillStyle = '#c4b5fd'; c.fillRect(0, 0, a.width, a.height); return a;
 }
 function footGaps(im) {   // EMPTY ROWS UNDER NOVA'S FEET IN EACH 400 PX FRAME
   const out = []; for (let i = 0; i < Math.floor(im.width / 400); i++) { const b = box(cut(im, i * 400, 0, 400, 400)); out.push(b ? 400 - b[1] - b[3] : 0); } return out;
@@ -177,33 +200,42 @@ function drawGears(c, front) {
     const s = size / g.across; c.save(); c.translate(x, y); c.rotate(clk * C.gearSpeed * dir * 150 / size); c.scale(s, s); c.drawImage(g.im, -125, -125); c.restore(); }   // SMALL GEARS SPIN FASTER, LIKE REAL ONES
 }
 function drawClock(c) {
-  const spun = (im, a) => { c.save(); c.translate(CLOCK.x, CLOCK.y); c.rotate(a); c.drawImage(im, -CLOCK.x, -CLOCK.y); c.restore(); };
-  if (C.sClock) { spun(ART.ring, clk * C.ringSpeed); c.drawImage(ART.face, 0, 0); }
+  const { x, y } = ART.clock, spun = (im, a, px, py, k) => { c.save(); c.translate(x, y); c.rotate(a); c.scale(k, k); c.drawImage(im, -px, -py); c.restore(); }, k = ART.fit.s;
+  if (C.sClock) { spun(ART.ring, clk * C.ringSpeed, CLOCK.x, CLOCK.y, k); spun(ART.face, 0, CLOCK.x, CLOCK.y, k); }
   if (C.sNum) { c.fillStyle = C.numColor; const tick = Math.floor(real * 8);
     for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + clk * C.numSpeed, odd = hash(tick, i) < C.numGlitch;
-      c.save(); c.translate(CLOCK.x + Math.sin(a) * C.numR, CLOCK.y - Math.cos(a) * C.numR); if (!C.numUp) c.rotate(a); if (odd) c.translate((hash(tick, i + 20) - .5) * 24, 0); numeral(c, NUMS[odd ? Math.floor(hash(tick, i + 40) * 12) : i], C.numSize); c.restore(); } }
-  if (C.sHand) spun(ART.hand, clk * C.handSpeed);
+      c.save(); c.translate(x + Math.sin(a) * C.numR, y - Math.cos(a) * C.numR); if (!C.numUp) c.rotate(a); if (odd) c.translate((hash(tick, i + 20) - .5) * 24, 0); numeral(c, NUMS[odd ? Math.floor(hash(tick, i + 40) * 12) : i], C.numSize); c.restore(); } }
+  if (C.sHand) spun(ART.hand, clk * C.handSpeed, HAND.x, HAND.y, k * HAND.k);
 }
+function wide(c, im) { const { s, x, y } = ART.fit; c.drawImage(im, x, y, RW / s, H / s, 0, 0, RW, H); }   // THE 16:9 PART OF A FRAME, FILLING THE SCREEN
 function drawClockRoom(c) {
-  for (let b = 0; b < C.bays; b++) { c.save(); c.translate(b * FR, 0); c.beginPath(); c.rect(0, 0, FR, FR); c.clip();
-    if (C.sBg) c.drawImage(ART.bg, 0, 0); if (C.sBack) drawGears(c, false); drawClock(c); if (!C.archClean) drawFrontLayers(c); c.restore(); }
+  for (let b = 0; b < C.bays; b++) { c.save(); c.translate(b * RW, 0); c.beginPath(); c.rect(0, 0, RW, H); c.clip();
+    if (C.sBg) wide(c, ART.bg); if (C.sBack) drawGears(c, false); drawClock(c); if (!C.archClean) drawFrontLayers(c); c.restore(); }
 }
-function drawFrontLayers(c) { if (C.sArch) c.drawImage(ART.arch, 0, 0); if (C.sFront) drawGears(c, true); }
+function drawFrontLayers(c) { if (C.sArch) wide(c, ART.arch); if (C.sFront) drawGears(c, true); }
 
 /* ---------- WHAT IT BREAKS INTO (PLACEHOLDERS) ---------- */
-function eye(c, x, y, r, open, iris) {   // LOOKS AT NOVA. x, y IN GAME PX
+function eyeArt(c, r, tilt, wx, wy, shut, pendulum) {   // MK'S EYE, MIDDLE AT 0, 0. r = RADIUS OF THE WHOLE DISC. wx, wy = WHERE IT IS IN THE ROOM, SO IT CAN LOOK AT NOVA
+  const E = ART.eye[r > 60 ? 500 : 125], R0 = pendulum ? EYE.r : 228, k = r / R0, put = (im, dx = 0, dy = 0) => c.drawImage(im, (dx - EYE.x) * k, (dy - EYE.y) * k, FR * k, FR * k);
+  if (pendulum) put(E.pend); if (shut) { put(E.shut); return; }
+  const a = Math.atan2(N.y - 90 - wy, N.x - wx) - tilt, far = Math.min(1, Math.hypot(N.x - wx, N.y - 90 - wy) / 260), lx = Math.cos(a) * far, ly = Math.sin(a) * far;
+  put(E.ball); put(E.iris, lx * EYE.lookX, ly * EYE.lookY - lx * 6); put(E.open);
+}
+const blinking = seed => { const T = C.blink, n = Math.floor(real / T + seed * 7.3), t = (real / T + seed * 7.3 - n) * T, at = hash(n, seed) * Math.max(0, T - .5); return (t > at && t < at + .13) || (hash(n, seed + 5) < .25 && t > at + .24 && t < at + .34); };   // ONE BLINK PER STRETCH AT A RANDOM MOMENT, SOMETIMES A DOUBLE
+function eye(c, x, y, r, open, iris, seed = 0) {   // LOOKS AT NOVA. x, y IN GAME PX
+  if (ART.eye) { c.save(); c.translate(x, y); eyeArt(c, r, 0, x, y, blinking(seed), false); c.restore(); return; }
   c.save(); c.translate(x, y); c.beginPath(); c.moveTo(-r, 0); c.quadraticCurveTo(0, -r * 1.3 * open, r, 0); c.quadraticCurveTo(0, r * 1.3 * open, -r, 0); c.fillStyle = '#FFC7FF'; c.fill(); c.save(); c.clip();
   const a = Math.atan2(N.y - 90 - y, N.x - x); c.translate(Math.cos(a) * r * .3, Math.sin(a) * r * .16);
   for (let i = 5; i > 0; i--) { c.fillStyle = i % 2 ? iris : '#170032'; c.beginPath(); c.arc(0, 0, r * .11 * i, 0, TAU); c.fill(); } c.restore();
   c.strokeStyle = '#170032'; c.lineWidth = Math.max(2, r * .09); c.stroke(); c.restore();
 }
 function drawEyesRoom(c) {   // IN GAME PX
-  const st = 8; for (let y = 0; y < H; y += st) { const off = Math.sin(y * .008 + real * 1.1) * 90 + real * 40, w = FR * S; let x = -(((off % (w / 4)) + w / 4) % (w / 4)); for (; x < W; x += w) c.drawImage(ART.check, 0, y / S, FR, st / S, x, y, w + 1, st + 1); }   // THE CHECKERS, WOBBLED ROW BY ROW
-  for (let b = 0; b < C.bays; b++) { const cx = (b + .5) * H, cy = 430;
-    [[330, 130, .3, '#cc0000', 14, 34, '#ff6200'], [215, 215, 0, '#830cde', 11, 32, '#67FEBD']].forEach(([rx, ry, tilt, col, n, r, iris], j) => { const ro = tilt + Math.sin(real * .5 + j) * .3; c.strokeStyle = col; c.lineWidth = 50; c.beginPath(); c.ellipse(cx, cy, rx, ry, ro, 0, TAU); c.stroke();
-      for (let i = 0; i < n; i++) { const a = i / n * TAU + real * (j ? -.35 : .35), x = Math.cos(a) * rx, y = Math.sin(a) * ry; eye(c, cx + x * Math.cos(ro) - y * Math.sin(ro), cy + x * Math.sin(ro) + y * Math.cos(ro), r, .55 + .45 * Math.sin(real * 1.4 + i * 2), iris); } });
-    eye(c, cx, cy, 105, 1, '#dc4ce8'); }
-  const fy = C.floor * S; c.fillStyle = '#170032'; c.fillRect(0, fy, W, H - fy);
+  const st = 8; for (let y = 0; y < H; y += st) { const off = Math.sin(y * .008 + real * 1.1) * 90 + real * 40, w = H; let x = -(((off % (w / 4)) + w / 4) % (w / 4)); for (; x < W; x += w) c.drawImage(ART.check, 0, y / H * FR, FR, st / H * FR, x, y, w + 1, st + 1); }   // THE CHECKERS, WOBBLED ROW BY ROW
+  for (let b = 0; b < C.bays; b++) { const cx = (b + .5) * RW, cy = 480;
+    [[620, 170, .22, '#cc0000', 18, 46, '#ff6200'], [280, 280, 0, '#830cde', 11, 46, '#67FEBD']].forEach(([rx, ry, tilt, col, n, r, iris], j) => { const ro = tilt + Math.sin(real * .5 + j) * .3; c.strokeStyle = col; c.lineWidth = 50; c.beginPath(); c.ellipse(cx, cy, rx, ry, ro, 0, TAU); c.stroke();
+      for (let i = 0; i < n; i++) { const a = i / n * TAU + real * (j ? -.35 : .35), x = Math.cos(a) * rx, y = Math.sin(a) * ry; eye(c, cx + x * Math.cos(ro) - y * Math.sin(ro), cy + x * Math.sin(ro) + y * Math.cos(ro), r, .55 + .45 * Math.sin(real * 1.4 + i * 2), iris, j * 20 + i + 1); } });
+    eye(c, cx, cy, 135, 1, '#dc4ce8', 50); }
+  const fy = C.floor; c.fillStyle = '#170032'; c.fillRect(0, fy, W, H - fy);
   for (let i = 0, n = Math.round(W / 90); i < n; i++) { const w = W / n, x = i * w, top = 130 + 30 * Math.sin(i * 1.7 + real * 2); c.fillStyle = '#fad0c4'; c.strokeStyle = '#730132'; c.lineWidth = 5;
     for (const [y, h] of [[-10, top], [H + 10, -(H - fy) * .85]]) { c.beginPath(); c.moveTo(x + 4, y); c.quadraticCurveTo(x + w * .15, y + h * .7, x + w / 2, y + h); c.quadraticCurveTo(x + w * .85, y + h * .7, x + w - 4, y); c.fill(); c.stroke(); } }
 }
@@ -214,12 +246,12 @@ function breakRoom() {
 
 /* ---------- BACKDROP -> DATAMOSH ---------- */
 function rebuild() {   // NEW SIZE, SHARPNESS OR BLOCKS
-  W = C.bays * H; Q = C.sharp; const w = Math.round(W * Q), h = Math.round(H * Q); scene = canvas(w, h); sctx = scene.getContext('2d'); crunched = canvas(w, h);
+  W = C.bays * RW; Q = C.sharp; const w = Math.round(W * Q), h = Math.round(H * Q); scene = canvas(w, h); sctx = scene.getContext('2d'); crunched = canvas(w, h);
   D = new Datamosh(w, h, { block: C.block }); N.x = Math.min(N.x, W - 30); resize(); if (ART.bg) { renderScene(); D.step(0, scene); }
 }
 function renderScene() {
   const c = sctx; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#0A0314'; c.fillRect(0, 0, scene.width, scene.height);
-  const k = room === 'clock' ? Q * S : Q; c.setTransform(k, 0, 0, k, 0, 0); if (room === 'clock') drawClockRoom(c); else if (room === 'pic') drawPicture(c); else drawEyesRoom(c);
+  c.setTransform(Q, 0, 0, Q, 0, 0); if (room === 'clock') drawClockRoom(c); else if (room === 'pic') drawPicture(c); else drawEyesRoom(c);
 }
 function backdrop(dt) {
   renderScene(); if (C.drip) D.drip(C.drip * C.bays, dt); let g = null;
@@ -230,24 +262,25 @@ function backdrop(dt) {
 /* ---------- PLATFORMS + PENDULUM ---------- */
 const PADW = 116;
 function pads(t) {   // [X MIDDLE, TOP] IN GAME PX. THEY RIDE AROUND THE CLOCK BUT STAY LEVEL
-  const out = []; if (C.sPlat) for (let b = 0; b < C.bays; b++) for (let i = 0; i < C.pads; i++) { const a = i / C.pads * TAU + t * C.numSpeed; out.push([(b * FR + CLOCK.x + Math.sin(a) * C.padR) * S, (CLOCK.y - Math.cos(a) * C.padR) * S]); } return out;
+  const out = []; if (C.sPlat) for (let b = 0; b < C.bays; b++) for (let i = 0; i < C.pads; i++) { const a = i / C.pads * TAU + t * C.numSpeed; out.push([b * RW + ART.clock.x + Math.sin(a) * C.padR, ART.clock.y - Math.cos(a) * C.padR]); } return out;
 }
-function drawPads(c) {
-  pads(clk).forEach(([x, y], i) => { const im = ART.plats.length && ART.plats[i % ART.plats.length]; if (im) { const h = im.height * PADW / im.width; c.drawImage(im, x - PADW / 2, y, PADW, h); return; }
-    c.fillStyle = '#170032'; c.fillRect(x - PADW / 2 - 3, y - 1, PADW + 6, 25); c.fillStyle = '#463f8f'; c.fillRect(x - PADW / 2, y + 2, PADW, 19); c.fillStyle = '#b58a4a'; c.fillRect(x - PADW / 2, y + 15, PADW, 4); c.fillStyle = '#00ffff'; c.fillRect(x - PADW / 2, y, PADW, 3); });
+function drawPads(c) { pads(clk).forEach(([x, y], i) => { c.fillStyle = '#0b0a2b'; c.fillRect(x - PADW / 2 - 3, y - 1, PADW + 6, 34); c.drawImage(ART.pads[i % ART.pads.length], x - PADW / 2, y, PADW, 30); }); }
+function bob(b) { const a = Math.sin((C.timeFollows ? clk : real) * 1.5 + b) * C.swing, px = b * RW + RW / 2, py = -40; return { a, px, py, x: px - Math.sin(a) * C.eyeLen, y: py + Math.cos(a) * C.eyeLen }; }   // x, y = MIDDLE OF THE EYE
+function drawRod(c, len) {   // HANGS STRAIGHT DOWN FROM 0, 0
+  if (C.chain) { const L = 34; for (let y = len, i = 0; y > -L; y -= L * .72, i++) { for (const [col, w] of [['#0b0a2b', 11], [i % 2 ? '#5b57a0' : '#8a88cf', 6]]) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.ellipse(0, y - L / 2, i % 2 ? 3 : 10, L / 2, 0, 0, TAU); c.stroke(); } } return; }
+  for (const [col, w, x] of [['#0b0a2b', 16, 0], ['#3d3a7c', 11, 0], ['#8a88cf', 3, -2]]) { c.fillStyle = col; c.fillRect(x - w / 2, 0, w, len); }
+  for (let y = len - 26; y > 0; y -= 150) { c.fillStyle = '#0b0a2b'; c.fillRect(-14, y - 11, 28, 22); c.fillStyle = '#b58a4a'; c.fillRect(-11, y - 8, 22, 16); c.fillStyle = '#fad0c4'; c.fillRect(-11, y - 6, 22, 3); }   // BRASS JOINTS, LIKE THE GEARS
 }
-function bob(b) { const a = Math.sin((C.timeFollows ? clk : real) * 1.5 + b) * .55, px = (b * FR + 500) * S, py = 60 * S, L = C.eyeLen * S; return { a, px, py, x: px - Math.sin(a) * L, y: py + Math.cos(a) * L }; }
 function drawPendulum(c) {
-  for (let b = 0; b < C.bays; b++) { const p = bob(b);
-    if (ART.eye) { const h = (C.eyeLen + 50) * S, w = ART.eye.width * h / ART.eye.height; c.save(); c.translate(p.px, p.py); c.rotate(p.a); c.drawImage(ART.eye, -w / 2, 0, w, h); c.restore(); continue; }
-    c.strokeStyle = '#170032'; c.lineWidth = 12; c.beginPath(); c.moveTo(p.px, p.py); c.lineTo(p.x, p.y); c.stroke(); c.strokeStyle = '#fecd39'; c.lineWidth = 6; c.stroke();
-    c.fillStyle = '#170032'; c.beginPath(); c.arc(p.x, p.y, 56, 0, TAU); c.fill(); c.strokeStyle = '#fecd39'; c.lineWidth = 5; c.stroke(); eye(c, p.x, p.y, 46, hash(Math.floor(real * 5), b) < .04 ? .08 : 1, '#00ffff'); }
+  for (let b = 0; b < C.bays; b++) { const p = bob(b), r = C.eyeSize / 2; c.save(); c.translate(p.px, p.py); c.rotate(p.a);
+    drawRod(c, C.eyeLen - (ART.eye ? (EYE.y - EYE.top) * r / EYE.r : r)); c.translate(0, C.eyeLen);
+    if (ART.eye) eyeArt(c, r, p.a, p.x, p.y, blinking(b + 60), true); else { c.fillStyle = '#170032'; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill(); eye(c, 0, 0, r * .8, 1, '#00ffff'); } c.restore(); }
 }
 
 /* ---------- NOVA (SAME NUMBERS AS ROOM LAB) ---------- */
-const N = { x: 190, y: 905 * S, vx: 0, vy: 0, face: 1, t: 0, on: 'floor' }, GRAV = 2400, JUMP = 940, SPEED = 320, keys = {};
+const N = { x: 330, y: DEF.floor, vx: 0, vy: 0, face: 1, t: 0, on: 'floor' }, GRAV = 2400, JUMP = 940, SPEED = 320, keys = {};
 function step(dt) {
-  const d = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), fy = C.floor * S, was = pads(clk); real += dt; cool -= dt; N.vx = d * SPEED; if (d) N.face = d; N.t += dt;
+  const d = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), fy = C.floor, was = pads(clk); real += dt; cool -= dt; N.vx = d * SPEED; if (d) N.face = d; N.t += dt;
   clk += dt * C.speed * (C.timeFollows ? d : 1); const now = pads(clk);
   if (typeof N.on === 'number') { if (now[N.on] && was[N.on]) { N.x += now[N.on][0] - was[N.on][0]; N.y = now[N.on][1]; if (Math.abs(N.x - now[N.on][0]) > PADW / 2 + 12) N.on = null; } else N.on = null; }
   if (keys.jump && N.on !== null) { N.vy = -JUMP; N.on = null; } keys.jump = false;
@@ -257,12 +290,12 @@ function step(dt) {
     if (N.vy > 0) now.forEach(([x, y], i) => { if (N.on === null && Math.abs(N.x - x) < PADW / 2 + 12 && y0 <= was[i][1] + 2 && N.y >= y) { N.on = i; N.y = y; N.vy = 0; } });
     if (N.on === null && N.y >= fy) { N.y = fy; N.vy = 0; N.on = 'floor'; } }
   const vy = N.on === null ? N.vy : 0; if (C.trail > 0 && Math.hypot(N.vx, vy) > 60) D.stamp(N.x * Q, (N.y - 80) * Q, C.trailR * Q, N.vx * C.trail * .06 * Q, vy * C.trail * .04 * Q);
-  if (C.sEye && C.eyeBreaks && cool <= 0) for (let b = 0; b < C.bays; b++) { const p = bob(b); if (Math.abs(p.x - N.x) < 76 && p.y > N.y - 205 && p.y < N.y + 40) { breakRoom(); break; } }
+  if (C.sEye && C.eyeBreaks && cool <= 0) for (let b = 0; b < C.bays; b++) { const p = bob(b); const dx = Math.max(0, Math.abs(p.x - N.x) - 20), dy = Math.max(0, N.y - 148 - p.y, p.y - N.y); if (Math.hypot(dx, dy) < C.eyeSize / 2) { breakRoom(); break; } }
 }
 function drawNova() {
   const k = N.on === null ? 'jump' : N.vx ? 'run' : 'idle', im = IMG[k]; if (!im) return;
   const f = k === 'jump' ? (N.vy < 0 ? 1 : 5) : Math.floor(N.t * (k === 'run' ? 11 : 7)) % Math.floor(im.width / 400), drop = k === 'idle' ? feet[k][f] || 0 : Math.min(...feet[k]);
-  ctx.save(); ctx.translate(N.x, N.y); ctx.scale(N.face * .5, .5); ctx.drawImage(im, f * 400, 0, 400, 400, -200, -400 + drop, 400, 400); ctx.restore();
+  ctx.save(); ctx.translate(N.x, N.y); ctx.scale(N.face * .5, .5); if (C.outline) ctx.drawImage(LINE[k], f * 400, 0, 400, 400, -200, -400 + drop, 400, 400); ctx.drawImage(im, f * 400, 0, 400, 400, -200, -400 + drop, 400, 400); ctx.restore();
 }
 
 /* ---------- DRAWING ---------- */
@@ -275,16 +308,16 @@ function draw() {
   ctx.drawImage(D.out, 0, 0, W, H);
   if (C.tear > 0) { const t = Math.floor(real * 9); for (let i = 0; i < 9; i++) if (hash(t, i) < C.tear * .7) { const y = hash(t, i + 9) * H, h = 6 + hash(t, i + 18) * 70, off = (hash(t, i + 27) - .5) * 260 * C.tear; ctx.drawImage(D.out, 0, y * Q, D.w, h * Q, off, y, W, h); ctx.fillStyle = off > 0 ? 'rgba(0,255,255,.16)' : 'rgba(220,76,232,.16)'; ctx.fillRect(0, y, W, h); } }
   if (C.dim > 0) { ctx.fillStyle = `rgba(23,0,50,${C.dim})`; ctx.fillRect(0, 0, W, H); }
-  if (C.archClean && room === 'clock') for (let b = 0; b < C.bays; b++) { ctx.save(); ctx.scale(S, S); ctx.translate(b * FR, 0); ctx.beginPath(); ctx.rect(0, 0, FR, FR); ctx.clip(); drawFrontLayers(ctx); ctx.restore(); }
+  if (C.archClean && room === 'clock') for (let b = 0; b < C.bays; b++) { ctx.save(); ctx.translate(b * RW, 0); ctx.beginPath(); ctx.rect(0, 0, RW, H); ctx.clip(); drawFrontLayers(ctx); ctx.restore(); }
   if (C.sEye) drawPendulum(ctx); if (C.sPlat) drawPads(ctx); drawNova();
-  if (tool === 'Gears') C.gears.forEach(([, x, y, size, , f], i) => { ctx.strokeStyle = i === pick ? '#00ffff' : f ? '#ff69b4' : '#67FEBD'; ctx.lineWidth = i === pick ? 6 : 2; ctx.beginPath(); ctx.arc(x * S, y * S, size / 2 * S, 0, TAU); ctx.stroke(); });
+  if (tool === 'Gears') C.gears.forEach(([, x, y, size, , f], i) => { ctx.strokeStyle = i === pick ? '#00ffff' : f ? '#ff69b4' : '#67FEBD'; ctx.lineWidth = i === pick ? 6 : 2; ctx.beginPath(); ctx.arc(x, y, size / 2, 0, TAU); ctx.stroke(); });
   ctx.restore();
 }
 let last = 0, acc = 0, bgAcc = 0, fps = 60;
 function frame(t) {
   const dt = Math.min((t - last) / 1000, .1); last = t; if (dt > 0) fps += (1 / dt - fps) * .05; acc += dt; while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; }
   bgAcc += dt; if (bgAcc >= 1 / C.fps - .002) { backdrop(bgAcc); bgAcc = 0; } draw();
-  $('status').textContent = $('status').dataset.err || `${Math.round(fps)} FPS  |  ${Math.round(D.active / (D.cols * D.rows) * 100)}% MOSHED  |  ` + (tool === 'Gears' ? (pick < 0 ? 'CLICK A GEAR TO PICK IT' : `GEAR ${C.gears[pick][0] + 1}  X ${Math.round(C.gears[pick][1])}  Y ${Math.round(C.gears[pick][2])}  ${C.gears[pick][5] ? 'FRONT' : 'BACK'}`) : ART.plats.length || ART.eye ? 'USING YOUR PLATFORM / EYE ART' : 'PLATFORMS + EYE ARE PLACEHOLDERS (FRAMES 7-10 ARE BLANK)');
+  $('status').textContent = $('status').dataset.err || `${Math.round(fps)} FPS  |  ${Math.round(D.active / (D.cols * D.rows) * 100)}% MOSHED  |  ` + (tool === 'Gears' ? (pick < 0 ? 'CLICK A GEAR TO PICK IT' : `GEAR ${C.gears[pick][0] + 1}  X ${Math.round(C.gears[pick][1])}  Y ${Math.round(C.gears[pick][2])}  ${C.gears[pick][5] ? 'FRONT' : 'BACK'}`) : ART.eye ? 'PLATFORMS ARE PLACEHOLDERS' : 'PLATFORMS + EYE ARE PLACEHOLDERS');
   requestAnimationFrame(frame);
 }
 
@@ -301,7 +334,7 @@ for (const el of inputs) el.oninput = () => { const k = el.dataset.k; C[k] = el.
 const snap = () => { undoStack.push(clone(C.gears)); if (undoStack.length > 60) undoStack.shift(); }, onGear = fn => () => { if (!C.gears[pick]) return; snap(); fn(C.gears[pick]); show(); save(); };
 for (const t of ['Smear', 'Gears']) $('t' + t).onclick = () => { tool = t; show(); };
 $('undo').onclick = () => { if (undoStack.length) { C.gears = undoStack.pop(); pick = -1; show(); save(); } };
-$('gAdd').onclick = () => { snap(); C.gears.push([C.gears.length % Math.max(1, ART.gears.length), 500, 300, 160, C.gears.length % 2 ? 1 : -1, 1]); pick = C.gears.length - 1; show(); save(); };
+$('gAdd').onclick = () => { snap(); C.gears.push([C.gears.length % Math.max(1, ART.gears.length), RW / 2, 300, 220, C.gears.length % 2 ? 1 : -1, 1]); pick = C.gears.length - 1; show(); save(); };
 $('gDel').onclick = onGear(() => { C.gears.splice(pick, 1); pick = -1; });
 $('gKind').onclick = onGear(g => { g[0] = (g[0] + 1) % ART.gears.length; }); $('gSide').onclick = onGear(g => { g[5] = g[5] ? 0 : 1; }); $('gFlip').onclick = onGear(g => { g[4] = -g[4]; });
 $('gsize').onpointerdown = () => { if (C.gears[pick]) snap(); }; $('gsize').oninput = () => { if (C.gears[pick]) { C.gears[pick][3] = +$('gsize').value; show(); save(); } };
@@ -316,11 +349,11 @@ addEventListener('dragover', e => { e.preventDefault(); document.body.classList.
 let drag = null; const at = e => { const b = cv.getBoundingClientRect(); return { x: ((e.clientX - b.left) * view.d - view.ox) / view.s, y: ((e.clientY - b.top) * view.d - view.oy) / view.s }; };
 cv.onpointerdown = e => {
   if (e.button) return; document.activeElement.blur(); cv.setPointerCapture(e.pointerId); const p = at(e);
-  if (tool === 'Gears') { pick = -1; for (const front of [1, 0]) for (let i = C.gears.length - 1; i >= 0 && pick < 0; i--) { const g = C.gears[i]; if (g[5] === front && Math.hypot(p.x / S - g[1], p.y / S - g[2]) < g[3] / 2) pick = i; } show(); if (pick < 0) return; snap(); }
+  if (tool === 'Gears') { pick = -1; for (const front of [1, 0]) for (let i = C.gears.length - 1; i >= 0 && pick < 0; i--) { const g = C.gears[i]; if (g[5] === front && Math.hypot(p.x % RW - g[1], p.y - g[2]) < g[3] / 2) pick = i; } show(); if (pick < 0) return; snap(); }
   drag = p;
 };
 cv.onpointermove = e => {
-  if (!drag) return; const p = at(e), dx = p.x - drag.x, dy = p.y - drag.y; if (tool === 'Gears') { const g = C.gears[pick]; if (g) { g[1] += dx / S; g[2] += dy / S; } }
+  if (!drag) return; const p = at(e), dx = p.x - drag.x, dy = p.y - drag.y; if (tool === 'Gears') { const g = C.gears[pick]; if (g) { g[1] += dx; g[2] += dy; } }
   else { const lim = 40, d = Math.hypot(dx, dy) || 1, k = Math.min(1, lim / d), n = Math.ceil(d / 40); for (let i = 1; i <= n; i++) D.stamp((drag.x + dx * i / n) * Q, (drag.y + dy * i / n) * Q, C.trailR * Q, dx * k * Q * .5, dy * k * Q * .5, 1.2); }
   drag = p;
 };

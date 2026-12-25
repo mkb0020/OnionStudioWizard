@@ -564,6 +564,13 @@
 - **Try-outs:** time only moves when Nova does, platforms ride round the clock, touching the pendulum eye breaks the room. Eyes + teeth room is a code-drawn placeholder. COPY SETTINGS gives the tuning as JSON (`glitchLab_v1` in localStorage).
 - Tested in headless Chrome, standalone and in the shell; needs a first look in the real app (frame rate on the Dell, pen).
 
+### Step 25 as built (Glitch Lab: widescreen + pendulum eye, Dec 25 2026)
+- `clocks.png` now: background, small gears, big clock (387 px), hand, **16:9 arch + checkers + stone ground**, checkers, **eyeball, open lid, closed lid, pendulum**. This replaces the frame list in Step 24 (no platform frames for now).
+- The room is 1920 x 1080 game px per screen. The arch frame's drawn area is scaled up to fill it (x1.94), and the background and clock use the same scale so they stay lined up. The hand is shrunk to match the smaller clock. Nova's ground line is y 980.
+- Eye: the iris is lifted off the eyeball at load (`EYE.iris` = middle and radius in frame 7; update it if the iris is redrawn at another spot) and rolls toward Nova; the lids swap for a blink. Rod or chain is drawn in code. The eyes room uses the same art.
+- Platforms are placeholder slabs cut from the stone ground. LIGHT OUTLINE ON NOVA is an optional rim for dark backdrops.
+- Settings moved to `glitchLab_v2`; tuned effect settings carry over from v1, positions do not.
+
 ### Rig Lab: hood, scarf and part visibility (Nov 24 2026)
 - Hood and scarf are their own parts (`ART_NAMES`, frames 1 and 2). Draw order at the top: head, then scarf, then hood (the scarf goes under the hood). The hood rides the head exactly; the scarf rides a blend of chest and head set by **Body → Scarf follows head** (`scarfFollow`, 0 = chest, 1 = head, default .5, saved in `shared.body`). **Body → Scarf tilt °** (`scarfTilt`, default 0) adds a fixed rotation about the scarf pivot. The chest/head angle blend wraps the short way round (chRot can be about -295° = +65°).
 - New pivots `hoodPivot` (owned by the hood) and `scarfPivot` (owned by the scarf): the point on that art that lands on the head pivot / neck base. Equal to `headPivot` / `neck` = drawn in place; move them in Pivots → Edit pivots to slide the hood or scarf on their own. Added to `rig_config.json`.
