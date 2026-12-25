@@ -555,6 +555,15 @@
 - **Jump-through platforms** (`oneWay`, on by default, checkbox in the tool): solid only when her feet start at or above the top. Why: her jump clears about 4.5 tiles but walking under a 1-tile-thick platform needs about 4.7, so a solid platform she can jump onto also blocks the path below it.
 - **Pieces** can now have their own image (`img`), for `statue.png` and `obelisk.png` (4 x 4 tiles each).
 
+### Step 24 as built (Glitch Lab, Dec 25 2026)
+- **Files:** `src/tools/glitchLab.html` (WORLD group, `glitch` icon) and `src/js/datamosh.js` (the effect alone: needs only a canvas, meant to be copied into the game repo). Tests: `tests/datamosh.test.mjs`.
+- **Idea:** test bench for the surreal rooms. First room = inside the clock, from `assets/images/map/glitchRooms/clocks.png` (5 x 2 frames of 1000 px: background, small gears in a 4 x 4 grid, big clock, hand, arch + floor, checkers, three platforms, pendulum eye). The last four frames are blank for now; the lab swaps its placeholders for them as soon as they hold art (RELOAD ART). Pendulum art hangs from the top of what is drawn; platform art is scaled to 116 px wide with its top edge as the walking surface.
+- **Layers:** background, back gears, clock, numbers, hand, arch, front gears go through the datamosh. Pendulum, platforms and Nova are drawn clean on top so the room stays readable.
+- **Clock:** the numerals are drawn in code and travel round while the hand stays put. The outer toothed ring is split from the face at radius 256 (there is an empty gap there), so it turns separately.
+- **Datamosh:** the backdrop is cut into blocks; a moshed block copies the previous output from a few pixels away instead of the new picture, then heals. Triggers: Nova's trail, the pen, dripping, and BREAK (the scene switches while the old pixels are still being dragged).
+- **Try-outs:** time only moves when Nova does, platforms ride round the clock, touching the pendulum eye breaks the room. Eyes + teeth room is a code-drawn placeholder. COPY SETTINGS gives the tuning as JSON (`glitchLab_v1` in localStorage).
+- Tested in headless Chrome, standalone and in the shell; needs a first look in the real app (frame rate on the Dell, pen).
+
 ### Rig Lab: hood, scarf and part visibility (Nov 24 2026)
 - Hood and scarf are their own parts (`ART_NAMES`, frames 1 and 2). Draw order at the top: head, then scarf, then hood (the scarf goes under the hood). The hood rides the head exactly; the scarf rides a blend of chest and head set by **Body → Scarf follows head** (`scarfFollow`, 0 = chest, 1 = head, default .5, saved in `shared.body`). **Body → Scarf tilt °** (`scarfTilt`, default 0) adds a fixed rotation about the scarf pivot. The chest/head angle blend wraps the short way round (chRot can be about -295° = +65°).
 - New pivots `hoodPivot` (owned by the hood) and `scarfPivot` (owned by the scarf): the point on that art that lands on the head pivot / neck base. Equal to `headPivot` / `neck` = drawn in place; move them in Pivots → Edit pivots to slide the hood or scarf on their own. Added to `rig_config.json`.

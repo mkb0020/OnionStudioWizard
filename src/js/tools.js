@@ -17,6 +17,7 @@ export const TOOLS = [
   { id: 'room',      group: 'WORLD',     label: 'Room',    title: 'Room Lab (big block test room)', icon: 'bricks', src: 'tools/roomLab.html' },
   { id: 'worldMap',  group: 'WORLD',     label: 'Map',     title: 'World Map (rooms layout + gridded PNG export)', icon: 'map', src: 'tools/worldMap.html', status: '#status' },
   { id: 'shaft',     group: 'WORLD',     label: 'Shaft',   title: 'Shaft Lab',          icon: 'shaft', src: 'tools/shaftLab.html' },
+  { id: 'glitch',    group: 'WORLD',     label: 'Glitch',  title: 'Glitch Lab (surreal rooms + datamosh)', icon: 'glitch', src: 'tools/glitchLab.html' },
   { id: 'dj',        group: 'AUDIO',     label: 'DJ',      title: 'DJ Booth (music mixer)', icon: 'disc', src: 'tools/djBooth.html' },
   { id: 'play',      group: 'PLAY',      label: 'Play',    title: 'Sprite Playground',  icon: 'play',  src: 'tools/play.html' },
 ];
@@ -35,6 +36,7 @@ export const ICONS = {
   grid:  '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 12h16M12 4v16"/>',
   bricks: '<path d="M3 5h18v14H3zM3 12h18M10 5v7M15 12v7"/>',
   shaft: '<ellipse cx="12" cy="5.5" rx="6" ry="2.5"/><path d="M6 5.5v13c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-13"/><path d="M6 10.5c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5M6 15.5c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"/>',
+  glitch: '<path d="M3 5h12v4H3zM8 9h13v5H8zM4 14h11v5H4z"/><path d="M18 6h3M2 11.5h3M18 17h3"/>',
   map:   '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/>',
   play:  '<path d="M7 4l13 8-13 8z"/>',
   disc:  '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3a9 9 0 016.4 2.6M17.5 12a5.5 5.5 0 00-1.6-3.9"/>',
