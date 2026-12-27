@@ -199,7 +199,7 @@ const DOUBLE_SLASH = {
    fire.min SECONDS. KEEP HOLDING Q TO KEEP IT GOING, UP TO fire.max. GROUND ONLY, SHE STAYS PLANTED.
    frames = ONE ROW PER SHEET FRAME (1-7): fps = HOW FAST IT FLASHES BY (1 / fps SECONDS). FRAME 6 (fireFrame, 0-BASED 5) HAS NO fps: IT LASTS AS LONG AS THE BEAM.
    ART PX = PX INSIDE THE 400 PX CELL, FACING RIGHT (MIRRORED WITH FACING).
-   origin = WHERE THE BEAM LEAVES HER HANDS. spark.offset = WHERE THE SPARK CELL SITS OVER THE FIRING CELL (MEASURED FROM beam_01.png: 4 FORWARD, 19 DOWN).
+   origin = WHERE THE BEAM LEAVES HER HANDS. spark.offset = WHERE THE SPARK CELL SITS OVER THE FIRING CELL (52 FORWARD, 30 DOWN; MOVE IT BY THE SAME AMOUNT AS origin WHEN THE HANDS MOVE).
    beam = THE SAME NUMBERS AS ASTRAL RELICISM's nova.json fx.beam (WORLD PX). STOPS AT WALLS / GROUND (AND PLATFORM SLABS WHEN stopOnPlatforms).
    CAPE: BAKED INTO EVERY FRAME EXCEPT THE FIRING FRAME. ON THE FIRING FRAME cape 'verlet' = THE VERLET CAPE PINNED AT capeRoot (ART PX FROM HER FEET, LIKE IDLE_CAPE.root)
    AND BLOWN BACK BY THE BEAM (capeBlow), 'none' = NO CAPE ON THAT FRAME. T SWAPS THEM.
@@ -217,8 +217,8 @@ const MAGIC_BEAM = {
     /* 7 */ { fps: 24 },
   ],
   fireFrame: 5, fire: { min: 0.55, max: 2.5 },
-  origin: [286, 224],
-  spark: { src: 'assets/images/vfx/spark.png', frames: 10, fps: 45, offset: [4, 19], fireOn: 6, scale: 1, alpha: 1 },
+  origin: [334, 235],
+  spark: { src: 'assets/images/vfx/spark.png', frames: 10, fps: 45, offset: [52, 30], fireOn: 6, scale: 1, alpha: 1 },
   beam: { width: 26, h: 44, maxLen: 1400, growMs: 90, fadeMs: 180, sparksPerSec: 160, stopOnPlatforms: true,
     colors: { dark: '#450080', mid: '#830cde', bright: '#dc4ce8', accent: '#00ffff', core: '#ffffff' } },
   launch: { shake: [0.12, 5], stop: 0.05 }, hum: { shake: 1.5 },   // ONE KICK WHEN IT LAUNCHES, THEN A SMALL CONSTANT SHAKE WHILE IT FIRES (px, 0 = OFF)
