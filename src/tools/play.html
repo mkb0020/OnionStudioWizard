@@ -149,7 +149,6 @@ const DOUBLE_JUMP = { enabled: true, spinTime: 0.45, turns: 2, pivotY: 200, squa
   arms: 3, moteInterval: 0.016, moteSpeed: [170, 340], moteLife: [0.35, 0.6], moteSize: [3, 6], moteDrag: 2.2, swirl: 0.55, startRadius: 26, burst: 22,
   moteColors: ['#00ffff', '#dc4ce8', '#A55AFF', '#c4b5fd', '#ff69b4'] };
 const SPELL = { src: 'assets/images/vfx/spell.png', frames: 7, scale: 1, fps: 14, handHeightRatio: 1 / 2, forwardOffset: 40 };
-const SWOOSH = { src: 'assets/images/vfx/swoosh.png', frames: 4, fps: 25, scale: 1.3 };
 /* ---------- DOUBLE SLASH (F): TWO-HIT SWORD COMBO FROM doubleSlash.png ----------
    PRESS F ONCE  = SLASH 1 (FRAMES 1-8), THEN FRAME 9 EASES BACK TO IDLE.
    PRESS F AGAIN WHILE THE COMBO WINDOW IS OPEN (comboWindow, IN FRAME NUMBERS) = FRAME 9 FLOWS STRAIGHT INTO SLASH 2 (FRAMES 10-20).
@@ -197,7 +196,7 @@ const DOUBLE_SLASH = {
    PRESS X AGAIN WHILE THE COMBO WINDOW IS OPEN (comboWindow, IN FRAME NUMBERS) = FRAMES 5-6 FLOW INTO THE JUMPING KICK 2 (FRAMES 7-12).
    A PRESS BEFORE THE WINDOW OPENS IS IGNORED, SO IT HAS TO BE TIMED. THE HUD SHOWS "WINDOW OPEN" WHILE IT IS. X IN THE AIR IS STILL THE AIR KICK.
    THE JUMP IS DRAWN INTO FRAMES 9-11, SO IT IS VISUAL ONLY (THE HITBOX STAYS ON THE FLOOR, LIKE THE SLASH'S lift).
-   frames = ONE ROW PER SHEET FRAME (1-12). fps, step AND hit WORK LIKE DOUBLE_SLASH.frames. swoosh = swoosh.png STARTS ON THAT FRAME.
+   frames = ONE ROW PER SHEET FRAME (1-12). fps, step AND hit WORK LIKE DOUBLE_SLASH.frames.
    CAPE (ART PX IN THE 400 PX CELL): collar + pin WORK LIKE MAGIC_BEAM.frames. THE REST CAN BE LEFT OUT:
      front = DRAW THE CAPE OVER HER BODY (HER BACK IS TO US).
      flow = WHICH WAY THE CAPE STREAMS ON THAT FRAME, IN DEGREES: 0 = STRAIGHT DOWN, 90 = LEVEL BEHIND HER, 180 = STRAIGHT UP, -90 = LEVEL IN FRONT. SHE SPINS TOO FAST FOR THE SIM TO FOLLOW, SO THE CLOTH IS
@@ -209,7 +208,7 @@ const DOUBLE_KICK = {
   frames: [
     /*  1 */ { fps: 24, collar: [212, 206], flow: 15, pin: { span: 40, angle: -20 }, front: true },
     /*  2 */ { fps: 24, collar: [170, 235], flow: -95 },
-    /*  3 */ { fps: 20, collar: [190, 245], flow: -160, swoosh: true },
+    /*  3 */ { fps: 20, collar: [190, 245], flow: -160 },
     /*  4 */ { fps: 10, collar: [185, 232], flow: 110, hit: { shake: [0.18, 10], stop: 0.09 } },
     /*  5 */ { fps: 12, collar: [143, 212], flow: 30, pin: { span: 40, angle: -20 }, front: true },
     /*  6 */ { fps: 11, collar: [160, 228], flow: -40, endFlow: 35 },
@@ -691,7 +690,7 @@ async function loadAssets() {
     const im = await loadImg(SHEET_DIR + sh.src); IMG[key] = im; sheetScales[key] = PLAYER_FRAME / (im.naturalHeight / sheetGrid(key).rows);
     const tw = sheetTweak(key); if (tw.snapFeet || (tw.snapFrames && tw.snapFrames.length)) measureFootGaps(key, im, sh.frames);
   }
-  IMG.spell = await loadImg(SPELL.src); try { IMG.catSpell = await loadImg(CAT_SPELL.src); } catch (e) { console.warn('[play] no cat spell sheet (' + e.message + ')'); } IMG.swoosh = await loadImg(SWOOSH.src); IMG.puff = await loadImg(PUFF.src); await loadDust(); IMG.spawn = await loadImg(SPAWN_FX.src); IMG.torch = await loadImg(TORCH.src); IMG.flame = await loadImg(TORCH.flameSrc);
+  IMG.spell = await loadImg(SPELL.src); try { IMG.catSpell = await loadImg(CAT_SPELL.src); } catch (e) { console.warn('[play] no cat spell sheet (' + e.message + ')'); } IMG.puff = await loadImg(PUFF.src); await loadDust(); IMG.spawn = await loadImg(SPAWN_FX.src); IMG.torch = await loadImg(TORCH.src); IMG.flame = await loadImg(TORCH.flameSrc);
   try { IMG.decor = await loadImg(DECOR.src); } catch (e) { console.warn('[play] no decor (' + e.message + ')'); }
   try { IMG.platformColumns = await loadImg(PLATFORM_V2.columns.src); } catch (e) { console.warn('[play] no columns.png, using the v2 columns (' + e.message + ')'); PLATFORM_V2.columns.on = false; }
   try { IMG.platformColV2 = await loadImg(PLATFORM_V2.src); } catch (e) { console.warn('[play] no v2 platform columns, falling back (' + e.message + ')'); PLATFORM_V2.on = false; if (!MAP.on) loadDefaultLevel(); }   // THE LEVEL IS BUILT BEFORE THE ART LOADS, SO REBUILD WITHOUT v2
@@ -758,7 +757,7 @@ const slash = { on: false, i: 0, t: 0, queued: false, combo: false, spinA: 0, sp
 const slashSparks = [];
 const doubleJump = { t: 0, pre: 0, post: 0, angle: 0, angVel: 0, dir: 1, ghostAcc: 0, moteAcc: 0, ghostN: 0 };   // pre / post = TIME LEFT ON THE flipIn / flipOut FRAMES (t = TIME LEFT ON THE SPIN)
 const kick = { on: false, i: 0, t: 0, queued: false, combo: false };   // DOUBLE KICK: SAME FIELDS AS slash
-const spells = [], swooshes = [];
+const spells = [];
 const cam = { x: 100, y: GROUND_Y - CAM_Y_OFFSET, fy: GROUND_Y - CAM_Y_OFFSET };   // fy = THE HEIGHT THE DEAD ZONE IS CENTRED ON (cam.y EASES TOWARD IT)
 let uiHidden = false;   // H / TOP-RIGHT BUTTON: HIDES THE HEADER BAR AND THE HUD TEXT (REMEMBERED IN localStorage playUiHidden_v1)
 let showHitboxes = false, physSource = 'defaults (Kaplay values)';
@@ -768,7 +767,7 @@ function spawnPlayer(x = SPAWN.x, y = SPAWN.y) {
   currentAnim = ''; isAttacking = false; attackT = 0; visualLift = 0; touching = null; wallJumpLock = 0; wallSlideHOffset = 0;
   dashTimer = 0; dashCooldown = 0; airDashReady = airJumpReady = airKickReady = true; jumpStartTimer = landTimer = 0; wasAirborne = false; airPeakFall = 0; coyoteT = 0; jumpBufT = 0; jumpCutReady = false; P.vx = 0;
   slide.on = false; slide.cool = 0; P.hw = HIT_W; P.hh = HIT_H; stopTimer = runTime = 0;
-  airKick.t = 0; resetKick(); resetSlash(); resetBeam(); doubleJump.t = doubleJump.pre = doubleJump.post = 0; spells.length = 0; swooshes.length = 0; catSpells.length = 0; catFx.length = 0; catCool = 0; catPending = -1; resetFx(); resetCape(); doubleJump.angVel = 0;
+  airKick.t = 0; resetKick(); resetSlash(); resetBeam(); doubleJump.t = doubleJump.pre = doubleJump.post = 0; spells.length = 0; catSpells.length = 0; catFx.length = 0; catCool = 0; catPending = -1; resetFx(); resetCape(); doubleJump.angVel = 0;
   playAnim('idle');
   wasWallSliding = false; sfx('respawn');
   startSpawnDissolve(); if (FX.on) puffs.push({ img: 'spawn', frames: SPAWN_FX.frames, fps: SPAWN_FX.fps, front: true, x, y, t: 0, s: SPAWN_FX.scale });
@@ -822,8 +821,7 @@ function pressKick() {
 function resetKick() { kick.on = kick.queued = kick.combo = false; }
 function endKick() { resetKick(); isAttacking = false; }   // mainUpdate PICKS IDLE / RUN / FALL ON THE NEXT TICK
 function enterKickFrame(i) {
-  const row = DOUBLE_KICK.frames[i], dir = P.flip ? -1 : 1; kick.i = i; P.frame = i;
-  if (row.swoosh) swooshes.push({ x: P.x + 20 * dir, y: P.y + 20, dir, t: 0 });
+  const row = DOUBLE_KICK.frames[i]; kick.i = i; P.frame = i;
   if (row.hit) landHit(row.hit, 'kickHit');   // NO ENEMY YET, SO THE FULLY EXTENDED LEG STANDS IN FOR "THE HIT CONNECTED"
 }
 function updateDoubleKick(dt) {   // RUNS EVERY TICK (THE MAIN UPDATE IS SKIPPED WHILE isAttacking)
@@ -2382,7 +2380,6 @@ function tick(dt) {
   stepFx(dt); stepSlashSparks(dt); stepBeamFx(dt); stepDissolve(dt); stepCape(dt);
   spells.forEach(s => s.t += dt); for (let i = spells.length - 1; i >= 0; i--) if (spells[i].t * SPELL.fps >= SPELL.frames) spells.splice(i, 1);
   stepCatSpells(dt);
-  swooshes.forEach(s => s.t += dt); for (let i = swooshes.length - 1; i >= 0; i--) if (swooshes[i].t * SWOOSH.fps >= SWOOSH.frames) swooshes.splice(i, 1);
   if (P.x < LEVEL_MIN_X) P.x = LEVEL_MIN_X; if (P.x > LEVEL_MAX_X) P.x = LEVEL_MAX_X;
   if (P.y > FALL_Y) spawnPlayer();
 }
@@ -3660,12 +3657,6 @@ function drawSheetFx(arr, img, frames, fps, scale) {
     ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.dir * scale, scale); ctx.drawImage(img, i * cw, 0, cw, ch, -cw / 2, -ch / 2, cw, ch); ctx.restore();   // CENTRE-ANCHORED
   }
 }
-function drawSwooshes() {   // BOTTOM-ANCHORED, SAME CELL SIZE AS THE PLAYER FRAME
-  for (const f of swooshes) {
-    const i = Math.min(SWOOSH.frames - 1, Math.floor(f.t * SWOOSH.fps)), cw = IMG.swoosh.naturalWidth / SWOOSH.frames, ch = IMG.swoosh.naturalHeight, s = SCALE * SWOOSH.scale;
-    ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.dir * s, s); ctx.drawImage(IMG.swoosh, i * cw, 0, cw, ch, -cw / 2, -ch, cw, ch); ctx.restore();
-  }
-}
 function drawHud() {
   if (uiHidden) {   // H / THE EYE BUTTON: CLEAN VIEW, NOTHING OVER THE GAME (EXCEPT THE BACKGROUND'S NAME, FOR A MOMENT AFTER A FLIP)
     if (clockT < bgFlashT) { ctx.font = '14px Consolas, monospace'; ctx.textBaseline = 'top'; ctx.fillStyle = '#00ffff'; ctx.fillText(bgLabel(), 20, 20); }
@@ -3724,7 +3715,6 @@ function render(alpha) {
   drawBeam(x, y);                                                         // z 10.6: MAGIC BEAM (VECTOR) + IMPACT + SPARKS
   drawBeamSpark(x, y);                                                    // z 10.7: spark.png OVER HER HANDS, RIGHT BEFORE THE BEAM
   drawOneShots(true);                                                     // z 11: THE SPAWN BEAM
-  drawSwooshes();                                                         // z 11: IN FRONT
   if (showHitboxes) {
     ctx.lineWidth = 1; ctx.strokeStyle = '#ff69b4'; solids.forEach(s => ctx.strokeRect(s.x + .5, s.y + .5, s.w, s.h));
     ctx.strokeStyle = '#58e84c'; oneWays.forEach(o => ctx.strokeRect(o.x + .5, o.y + .5, o.w, o.h));
