@@ -136,6 +136,8 @@
  - [x] Part import into Rig Lab, with pivot sidecars. (tested in a headless browser against the real library files in memory; needs a first look in the real app)
  - [x] PLAY first pass: plain-JS Canvas 2D port of the Kaplay playground (core loop, movement, sprites, physics from character.json). (tested in a headless browser; needs a first look in the real app)
  - [x] Tile Lab (TILE//LAB) as a Wizard tool, first pass. (tested in a headless browser; needs a first look in the real app)
+ - [x] Glitch Lab cloud room with Orphrael, hanging clouds, thunder and rain (Step 26, Dec 27)
+ - [ ] Orphrael next: MK to judge fps + feel in the real app; more strange things for his room; more attacks (feather shots, hoof slam), his health + damage to Nova; then copy orphrael.js, hangingClouds.js and datamosh.js into AstralRelicism
  - [x] Maps drive PLAY: save a Tile Lab map to the library, pick it in PLAY (Step 8).
  - [x] Cape Lab as a Wizard tool, first pass (Step 9). (tested in a headless browser; needs a first look in the real app)
 - [x] Shaft Lab first pass: two looping wall layers with parallax (Step 16). (tested in headless Chrome; needs a first look in the real app)
@@ -572,6 +574,16 @@
 - Eye: the iris is lifted off the eyeball at load (`EYE.iris` = middle and radius in frame 7; update it if the iris is redrawn at another spot) and rolls toward Nova; the lids swap for a blink. Rod or chain is drawn in code. The eyes room uses the same art.
 - Platforms are placeholder slabs cut from the stone ground. LIGHT OUTLINE ON NOVA is an optional rim for dark backdrops.
 - Settings moved to `glitchLab_v2`; tuned effect settings carry over from v1, positions do not.
+
+### Step 26 as built (Glitch Lab: cloud room + Orphrael, Dec 27 2026)
+- **Glitch rooms in one line:** surreal "fever dream" rooms (Madoka labyrinth energy, more glitch / datamosh, no changing camera angles, the room reacts to Nova). The backdrop goes through `datamosh.js`; whatever the player has to read (boss, platforms, Nova) is drawn clean on top.
+- **ROOM picker** at the top of Glitch Lab: Inside the clock, or Clouds + Orphrael. BREAKS INTO can be the other room, so one room can datamosh into the next. The choice is remembered.
+- **Orphrael** (`src/js/orphrael.js`, `window.Orphrael`): the boss from `glitchRooms/Orphrael.png` (5 x 4 frames of 1000 px, 17 used; frame order is in the file header). Inspired by Ezekiel's wheels within wheels and "biblically accurate angels"; he always faces the camera and never turns. Everything is code: gyroscope rings bent from the flat band, single feathers on springs, legs in 4 parts with the lightning cut to match, shields that interlock. Parts are found by shape and stray specks are dropped, so art can be redrawn in place and RELOAD ART picks it up. Joint positions (`JOINT`, `SH`, `E1`, `E2`, `SEAM`) are measured: update them if a joint moves.
+- **His attack:** the rings snap parallel and glow (the warning, uncovers the eye), then the bolt hits where Nova WAS when the warning started, so moving dodges it. GUARD = shields slam shut, PEEK = they open a crack (rings line up but do not glow, so it does not read as an attack). HE FIGHTS ON HIS OWN mixes these; it is a placeholder pattern (`moves()`).
+- **Clouds** (`src/js/hangingClouds.js`, `window.HangingClouds`): `glitchRooms/clouds.png` (2 x 2) on code-drawn yarn. Each is a pendulum: wind moves them, the pen throws them, Nova can stand on them (the string gives a little; with that off she shoves them instead), and Orphrael's bolt knocks them about. Clouds in the same row that hit hard = thunder: shake, flash, a datamosh burst and heavier rain. MOVE CLOUDS edits the layout.
+- **Sky** = `bg.png` darkened + `arches.png` + the checkered floor from `clocks.png`, painted once per size. Sounds are filtered-noise placeholders.
+- No damage yet: a bolt that lands only makes Nova flicker.
+- Tests: `tests/hangingClouds.test.mjs`, `tests/orphrael.test.mjs`. Checked in headless Chrome; needs a first look in the real app (frame rate on the Dell).
 
 ### Rig Lab: hood, scarf and part visibility (Nov 24 2026)
 - Hood and scarf are their own parts (`ART_NAMES`, frames 1 and 2). Draw order at the top: head, then scarf, then hood (the scarf goes under the hood). The hood rides the head exactly; the scarf rides a blend of chest and head set by **Body → Scarf follows head** (`scarfFollow`, 0 = chest, 1 = head, default .5, saved in `shared.body`). **Body → Scarf tilt °** (`scarfTilt`, default 0) adds a fixed rotation about the scarf pivot. The chest/head angle blend wraps the short way round (chRot can be about -295° = +65°).

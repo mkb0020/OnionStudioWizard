@@ -68,11 +68,23 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
 <body>
 <header>
   <h1>GLITCH<span>//</span>LAB</h1>
-  <p>Drag on the room to smear it. Arrow keys walk Nova, Space jumps, G breaks the room.</p>
+  <p>Drag on the room to smear it. Arrow keys walk Nova, Space jumps, G breaks the room. In the cloud room: grab and throw the clouds, T = thunder, B = Orphrael strikes.</p>
 </header>
 <main>
   <div id="stage"><canvas id="view"></canvas><div id="status">LOADING...</div></div>
   <aside>
+    <div class="box">
+      <h2>ROOM</h2>
+      <select id="home" aria-label="Room"><option value="clock">Inside the clock</option><option value="sky">Clouds + Orphrael</option></select>
+    </div>
+    <div class="box" id="bossBox">
+      <h2>ORPHRAEL + CLOUDS</h2>
+      <button id="oStrike">STRIKE (B)</button><button id="oGuard">GUARD</button><button id="oPeek">PEEK</button><button id="oFlare">FLARE</button><button id="oThunder">THUNDER (T)</button>
+      <label class="row"><input type="checkbox" data-k="bossAuto"> HE FIGHTS ON HIS OWN</label>
+      <p class="hint">Drag a cloud to throw it. Two clouds hitting hard = thunder. Nova can stand on them.</p>
+      <button id="tClouds">MOVE CLOUDS</button><button id="cAdd">ADD</button><button id="cDel">REMOVE</button><button id="cKind">NEXT CLOUD</button><button id="cReset">RESET CLOUDS</button>
+      <div class="sl" id="csizeBox"><b>SIZE OF THE PICKED CLOUD <i id="v_csize"></i></b><input type="range" id="csize" min="90" max="460" step="2" aria-label="Size of the picked cloud"></div>
+    </div>
     <div class="box">
       <h2>PEN</h2>
       <button id="tSmear" class="on">SMEAR</button><button id="tGears">MOVE GEARS</button><button id="undo">UNDO GEARS</button>
@@ -85,7 +97,7 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
     <div class="box">
       <h2>BREAK THE ROOM</h2>
       <button id="break">BREAK IT (G)</button><button id="clean">CLEAN UP</button>
-      <div class="sl"><b>BREAKS INTO</b><select id="into" aria-label="Breaks into"><option value="eyes">Eyes + teeth (placeholder)</option><option value="pic">My picture</option></select></div>
+      <div class="sl"><b>BREAKS INTO</b><select id="into" aria-label="Breaks into"><option value="eyes">Eyes + teeth (placeholder)</option><option value="sky">Clouds + Orphrael</option><option value="clock">Inside the clock</option><option value="pic">My picture</option></select></div>
       <button id="pick">LOAD A PICTURE</button><input type="file" id="file" accept="image/*" hidden>
       <p class="hint">Or drop a picture on the window. It is not saved with the settings.</p>
       <label class="row"><input type="checkbox" data-k="eyeBreaks"> TOUCHING THE PENDULUM EYE BREAKS IT</label>
@@ -100,9 +112,11 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
 </main>
 
 <script src="js/datamosh.js"></script>
+<script src="js/orphrael.js"></script>
+<script src="js/hangingClouds.js"></script>
 <script>
 'use strict';
-/* GLITCH LAB: TEST BENCH FOR THE SURREAL "FEVER DREAM" ROOMS. FIRST ROOM = INSIDE THE CLOCK.
+/* GLITCH LAB: TEST BENCH FOR THE SURREAL "FEVER DREAM" ROOMS. FIRST ROOM = INSIDE THE CLOCK, SECOND = CLOUDS + ORPHRAEL (SEE "THE CLOUD ROOM" BELOW).
    ART: glitchRooms/clocks.png, 5 x 2 FRAMES OF 1000 PX: 0 BACKGROUND, 1 SMALL GEARS (4 x 4 GRID OF 250), 2 BIG CLOCK, 3 HAND, 4 ARCH + CHECKERS + STONE (16:9),
         5 CHECKERS, 6 EYEBALL, 7 EYELID OPEN, 8 EYELID CLOSED, 9 PENDULUM. PLATFORMS ARE PLACEHOLDERS CUT FROM THE STONE IN FRAME 4.
    LAYERS: [ BACKGROUND, BACK GEARS, CLOCK, NUMBERS, HAND, ARCH, FRONT GEARS ] -> js/datamosh.js -> [ PENDULUM, PLATFORMS, NOVA ] ALWAYS CLEAN ON TOP.
@@ -111,6 +125,11 @@ const SHEET = 'assets/images/map/glitchRooms/clocks.png', FR = 1000, RW = 1920, 
 const CLOCK = { x: 500, y: 457.5, r: 193.5, gap: 153 };   // THE BIG CLOCK IN ITS FRAME: MIDDLE, RADIUS, AND THE EMPTY RING THAT SPLITS THE OUTER GEAR FROM THE FACE
 const HAND = { x: 500, y: 442, k: 387 / 650 };   // THE HAND WAS DRAWN FOR A 650 PX CLOCK, SO IT SHRINKS WITH IT
 const EYE = { x: 500, y: 500, r: 283, top: 112, iris: [483.7, 508.3, 60.5], lookX: 46, lookY: 15 };   // MIDDLE + RADIUS OF THE PENDULUM DISC, WHERE THE ROD HOOKS ON, THE IRIS IN FRAME 6 AND HOW FAR IT ROLLS
+const ROOMS = 'assets/images/map/glitchRooms/';
+const CLOUDS0 = [   // [WHICH CLOUD 0-3, X OF THE STRING, Y, WIDTH, ROW]. CLOUDS IN THE SAME ROW BUMP INTO EACH OTHER. ROW 0 = FAR AWAY, GOES THROUGH THE GLITCH
+  [2, 75, 480, 130, 0], [0, 745, 150, 120, 0], [3, 1185, 130, 125, 0], [1, 1850, 500, 135, 0],
+  [1, 215, 215, 270, 1], [2, 520, 240, 240, 1], [0, 1400, 235, 240, 1], [3, 1710, 215, 280, 1],
+  [0, 250, 865, 230, 2], [3, 478, 732, 220, 2], [2, 1442, 732, 220, 2], [1, 1670, 865, 230, 2]];
 const NUMS = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
 const GEARS0 = [   // [WHICH GEAR 0-7, X, Y, SIZE ACROSS, SPIN DIRECTION, FRONT?]
   [1, 545, 300, 290, 1, 0], [6, 500, 580, 280, -1, 0], [3, 690, 195, 220, -1, 0], [4, 690, 700, 210, 1, 0], [6, 1395, 285, 290, -1, 0], [1, 1430, 595, 290, 1, 0],
@@ -122,13 +141,17 @@ const DEF = {
   numR: 247, numSize: 52, numUp: false, numGlitch: 0.05, numColor: '#45b4e6',
   trail: 0.6, trailR: 90, heal: 1.8, patches: 0.6, ghost: 0.05, drip: 0, crunch: 0.35, tear: 0, block: 12, sharp: 0.6, swirl: 6, push: 4,
   sBg: true, sBack: true, sClock: true, sNum: true, sHand: true, sArch: true, sFront: true, sPlat: true, sEye: true, archClean: false,
-  bays: 1, floor: 980, pads: 12, padR: 346, eyeLen: 600, eyeSize: 230, swing: 0.5, blink: 3.5, chain: false, outline: false, dim: 0, eyeBreaks: true, into: 'eyes', gears: GEARS0 };
+  bays: 1, floor: 980, pads: 12, padR: 346, eyeLen: 600, eyeSize: 230, swing: 0.5, blink: 3.5, chain: false, outline: false, dim: 0, eyeBreaks: true, into: 'eyes', gears: GEARS0,
+  home: 'clock', clouds: CLOUDS0, stand: true, wind: 1, rain: 1, thunderGap: 9, shake: 1, flash: .5, sound: true, vol: .5, sArches: true, night: .5, rainGlitch: .5,
+  sBoss: true, bossAuto: true, bossGap: 3.5, bossSize: .62, bossX: 960, bossY: 370, warn: .8, bossColor: '#ffb066', bossDrift: 1, bossGlow: .8 };
 const PANEL = {
   'TIME': [['timeFollows', 'TIME ONLY MOVES WHEN NOVA DOES (LEFT = REWIND)'], ['speed', 'CLOCK SPEED', 0, 4, .05], ['gearSpeed', 'SMALL GEARS', 0, 3, .05], ['ringSpeed', 'OUTER RING OF THE BIG CLOCK', -1, 1, .01], ['numSpeed', 'NUMBERS AROUND THE CLOCK', -2, 2, .05], ['handSpeed', 'HAND (0 = STAYS PUT)', -2, 2, .05], ['fps', 'BACKDROP FRAMES PER SECOND (LOW = STOP-MOTION)', 4, 60, 1]],
   'NUMBERS': [['numR', 'DISTANCE FROM THE MIDDLE', 60, 400, 1], ['numSize', 'SIZE', 15, 120, 1], ['numGlitch', 'SCRAMBLE', 0, 1, .01], ['numColor', 'COLOR', 'color'], ['numUp', 'KEEP THE NUMBERS UPRIGHT']],
   'DATAMOSH': [['trail', "NOVA'S TRAIL", 0, 2, .05], ['trailR', 'TRAIL WIDTH', 20, 260, 5], ['heal', 'SECONDS TO HEAL', .3, 8, .1], ['patches', 'PATCHES (0 = MELTS, 1 = CLUMPS LEFT BEHIND)', 0, 1, .02], ['ghost', 'NEW PICTURE BLEEDS IN', 0, .4, .01], ['crunch', 'ACID COLORS', 0, 1, .02], ['drip', 'CONSTANT DRIPPING', 0, 3, .05], ['tear', 'SIDEWAYS TEARS', 0, 1, .02], ['swirl', 'BREAK: SWIRL', -20, 20, .5], ['push', 'BREAK: PUSH OUT', -20, 20, .5], ['block', 'BLOCK SIZE', 6, 48, 2], ['sharp', 'BACKDROP SHARPNESS (LOWER = FASTER)', .3, 1, .05]],
   'LAYERS': [['sBg', 'BACKGROUND'], ['sBack', 'BACK GEARS'], ['sClock', 'BIG CLOCK'], ['sNum', 'NUMBERS'], ['sHand', 'HAND'], ['sArch', 'ARCH + FLOOR'], ['archClean', 'KEEP ARCH + FLOOR OUT OF THE GLITCH'], ['sFront', 'FRONT GEARS'], ['sPlat', 'PLATFORMS'], ['sEye', 'PENDULUM EYE'], ['dim', 'DARKEN THE BACKDROP', 0, .8, .02]],
   'ROOM': [['bays', 'ROOM WIDTH (SCREENS)', 1, 3, 1], ['floor', 'FLOOR LINE', 800, 1070, 1], ['outline', 'LIGHT OUTLINE ON NOVA'], ['pads', 'PLATFORMS AROUND THE CLOCK', 0, 16, 1], ['padR', 'PLATFORM CIRCLE SIZE', 120, 500, 2]],
+  'CLOUD ROOM': [['stand', 'NOVA CAN STAND ON THE CLOUDS'], ['wind', 'WIND', 0, 4, .05], ['rain', 'RAIN', 0, 4, .05], ['thunderGap', 'SECONDS BETWEEN THUNDER (0 = ONLY WHEN YOU DO IT)', 0, 30, .5], ['shake', 'SCREEN SHAKE', 0, 2.5, .05], ['flash', 'FLASH', 0, 1, .02], ['rainGlitch', 'THUNDER GLITCHES THE ROOM', 0, 2, .05], ['night', 'HOW DARK THE SKY IS', 0, .9, .02], ['sArches', 'ARCHES'], ['sound', 'SOUND (PLACEHOLDER)'], ['vol', 'VOLUME', 0, 1, .02]],
+  'ORPHRAEL': [['sBoss', 'SHOW HIM'], ['bossGap', 'SECONDS BETWEEN MOVES', .5, 10, .1], ['warn', 'WARNING BEFORE THE BOLT', .35, 1.6, .05], ['bossSize', 'SIZE', .3, 1, .01], ['bossX', 'LEFT / RIGHT', 200, 1720, 5], ['bossY', 'UP / DOWN', 200, 700, 5], ['bossDrift', 'DRIFT', 0, 4, .05], ['bossGlow', 'LIGHTNING GLOW', 0, 1.5, .05], ['bossColor', 'LIGHTNING COLOR', 'color']],
   'PENDULUM EYE': [['eyeSize', 'SIZE', 80, 420, 5], ['eyeLen', 'ROD LENGTH', 150, 900, 5], ['swing', 'SWING', 0, 1.2, .02], ['blink', 'SECONDS BETWEEN BLINKS', .4, 12, .1], ['chain', 'CHAIN INSTEAD OF A ROD']] };
 
 const $ = id => document.getElementById(id), cv = $('view'), ctx = cv.getContext('2d'), stage = $('stage'), clone = o => JSON.parse(JSON.stringify(o));
@@ -141,6 +164,9 @@ if (new URLSearchParams(location.search).has('fresh')) C = clone(DEF);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (_) {} };
 let W = RW, Q = 1, clk = 0, real = 0, room = 'clock', D = null, scene = null, sctx = null, crunched = null, view = { s: 1, d: 1, ox: 0, oy: 0 }, tool = 'Smear', pick = -1, undoStack = [], picture = null, cool = 0;
 const ART = {}, IMG = {}, LINE = {}, feet = {};
+const sky = () => room === 'sky';
+const M = new HangingClouds([], { onThunder: thunder }), O = Orphrael.create({ onStrike: boltHit, onSlam: () => { shake = Math.max(shake, .45); noise(.5, 130, .35); }, onWarn: () => noise(.18, 2600, .5, 'bandpass') });
+let shake = 0, glare = 0, hurt = 0, storm = 4, wait = 2.5, plan = [], cpick = -1, grabbed = -1;
 
 /* ---------- ART ---------- */
 const load = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('COULD NOT LOAD ' + src)); im.src = src + '?v=' + Date.now(); });
@@ -153,14 +179,14 @@ const cut = (im, x, y, w, h) => { const c = canvas(w, h); c.getContext('2d').dra
 async function loadArt() {
   $('status').textContent = 'LOADING...'; delete $('status').dataset.err;
   try {
-    const [sh, idle, run, jump] = await Promise.all([load(SHEET), ...['idle', 'run', 'jump'].map(n => load('assets/images/nova/sprites/' + n + '.png'))]);
+    const [sh, idle, run, jump, orph, puffs, skyBg, arches] = await Promise.all([load(SHEET), ...['idle', 'run', 'jump'].map(n => load('assets/images/nova/sprites/' + n + '.png')), ...['Orphrael', 'clouds', 'bg', 'arches'].map(n => load(ROOMS + n + '.png'))]);
     const f = i => cut(sh, i % 5 * FR, Math.floor(i / 5) * FR, FR, FR);
     ART.bg = f(0); ART.hand = f(3); ART.arch = f(4); ART.check = f(5); const g = f(1);
     ART.gears = []; for (let i = 0; i < 16; i++) { const c = cut(g, i % 4 * 250, Math.floor(i / 4) * 250, 250, 250), b = box(c); if (b) ART.gears.push({ im: c, across: Math.max(b[2], b[3]) }); }
     ART.face = f(2); ART.ring = f(2);
     let c = ART.ring.getContext('2d'); c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.arc(CLOCK.x, CLOCK.y, CLOCK.gap, 0, TAU); c.fill();
     c = ART.face.getContext('2d'); c.globalCompositeOperation = 'destination-in'; c.beginPath(); c.arc(CLOCK.x, CLOCK.y, CLOCK.gap, 0, TAU); c.fill();
-    fitArt(); buildEye(f); buildPads();
+    fitArt(); buildEye(f); buildPads(); skyBake = null; ART.skyBg = skyBg; ART.arches = arches; M.setArt(puffs); O.setColor(C.bossColor); O.setArt(orph); hang();
     Object.assign(IMG, { idle, run, jump }); for (const k in IMG) { feet[k] = footGaps(IMG[k]); LINE[k] = outlined(IMG[k]); }
   } catch (e) { $('status').dataset.err = e.message; }
 }
@@ -214,6 +240,49 @@ function drawClockRoom(c) {
 }
 function drawFrontLayers(c) { if (C.sArch) wide(c, ART.arch); if (C.sFront) drawGears(c, true); }
 
+/* ---------- THE CLOUD ROOM: ORPHRAEL, PAPER CLOUDS ON STRINGS, THUNDER, RAIN ----------
+   js/orphrael.js + js/hangingClouds.js DO THE MOVING. SKY, ARCHES, FLOOR AND THE FAR CLOUDS (ROW 0) GO THROUGH THE DATAMOSH, THE REST IS DRAWN CLEAN ON TOP. */
+function hang() { M.setLayout(Array.from({ length: C.bays }, (_, b) => C.clouds.map(([art, x, y, size, row]) => ({ art, x: x + b * RW, y, size, row: row && row + b * 10 }))).flat()); if (typeof N.on === 'number') N.on = null; }
+let skyBake = null;   // SKY + ARCHES + FLOOR NEVER MOVE, SO THEY ARE PAINTED ONCE AT THE BACKDROP'S SIZE
+function bakeSky() {
+  const key = [Q, C.night, C.sArches].join(); if (skyBake && skyBake.key === key) return skyBake; const { s, x, y } = ART.fit, top = 850, b = skyBake = canvas(RW * Q, H * Q), c = b.getContext('2d'); b.key = key; c.scale(Q, Q); c.imageSmoothingQuality = 'high';
+  c.drawImage(ART.skyBg, 4, 4, FR - 8, FR * .72, 0, 0, RW, H); c.fillStyle = `rgba(23,0,50,${C.night})`; c.fillRect(0, 0, RW, H); if (C.sArches) c.drawImage(ART.arches, 0, 0, RW, ART.arches.height * RW / ART.arches.width);
+  c.drawImage(ART.arch, x, y + top / s, RW / s, (H - top) / s, 0, top, RW, H - top); const q = c.createLinearGradient(0, top - 250, 0, H); q.addColorStop(0, 'rgba(23,0,50,0)'); q.addColorStop(1, `rgba(23,0,50,${C.night * .8})`); c.fillStyle = q; c.fillRect(0, top - 250, RW, H - top + 250); return b;
+}
+function drawSkyRoom(c) {
+  const im = bakeSky(); for (let b = 0; b < C.bays; b++) c.drawImage(im, b * RW, 0, RW, H);
+  if (glare > .02 && C.flash) { c.globalAlpha = Math.min(1, glare * C.flash); c.fillStyle = '#c4b5fd'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; } M.draw(c, o => !o.row, .6);
+}
+function thunder(x, y, power) {
+  if (!sky()) return; shake = Math.max(shake, power * .9); glare = Math.max(glare, power); noise(1.2 + power * 1.6, 110 + power * 160, power);
+  if (C.rainGlitch && D) for (let i = 0; i < 7; i++) { const a = i / 7 * TAU; D.stamp((x + Math.cos(a) * 130) * Q, (y + Math.sin(a) * 90) * Q, 130 * C.rainGlitch * Q, Math.cos(a) * 9 * Q, Math.sin(a) * 9 * Q); }
+}
+function boltHit(x, y) {
+  shake = 1; glare = 1; noise(.5, 1800, .7, 'highpass'); noise(1.8, 210, .9); if (D) D.stamp(x * Q, y * Q, 230 * Q, 0, -10 * Q, 1.4);
+  M.c.forEach((c, i) => { const p = M.pos(c), d = Math.hypot(p.x - x, p.y - y); if (d < 420) M.push(i, Math.sign(p.x - x || 1) * (420 - d) * 1.3); }); if (Math.abs(N.x - x) < 75 && y > N.y - 210 && y < N.y + 60) hurt = .7;
+}
+function clap() { const p = M.pairs(); if (p.length) M.gust(...p[Math.floor(Math.random() * p.length)]); }
+const strike = () => O.strike(N.x, N.y - 75);
+function moves(dt) {   // HIS FIGHT FOR NOW: MOSTLY STRIKES, SOMETIMES SHUTS HIS SHIELDS, PEEKS OUT AND THEN STRIKES
+  if (!C.sBoss || !C.bossAuto) { plan = []; return; } wait -= dt; if (wait > 0) return;
+  if (!plan.length) plan = Math.random() < .6 ? [[strike, C.bossGap + C.warn]] : [[() => { O.S.guard = true; O.S.peek = false; }, 1.8], [() => { O.S.peek = true; }, 1.5], [() => { O.S.peek = false; }, 1], [strike, C.bossGap + C.warn]];
+  const [go, t] = plan.shift(); go(); wait = t; show();
+}
+function stepSky(dt) {
+  if (C.thunderGap > 0 && (storm -= dt) <= 0) { storm = C.thunderGap * (.6 + Math.random() * .8); clap(); }
+  if (typeof N.on === 'number' && M.c[N.on]) M.c[N.on].load = 1;
+  else M.c.forEach((c, i) => { if (!c.row || C.stand && N.vy >= 0) return; const p = M.pos(c), [w, h] = M.half(c); if (Math.hypot((N.x - p.x) / (w + 20), (N.y - 80 - p.y) / (h + 60)) < 1) M.push(i, (N.vx * 1.6 + Math.sign(p.x - N.x) * 60) * dt * (C.stand ? .4 : 5)); });   // JUMPING THROUGH ONE NUDGES IT, OR SHOVES IT WHEN SHE CAN'T STAND ON THEM
+  M.step(dt, { wind: C.wind, rain: C.rain, floor: C.floor }); moves(dt);
+  Object.assign(O.S, { warn: C.warn, drift: C.bossDrift, glow: C.bossGlow }); O.x = C.bossX; O.y = C.bossY; O.k = C.bossSize; if (C.sBoss) O.step(dt, N.x, N.y - 80);
+}
+function drawSkyFront(c) { M.drawRain(c); M.draw(c, o => o.row % 10 > 1); M.draw(c, o => o.row % 10 === 1); if (C.sBoss) O.draw(c); }
+/* PLACEHOLDER SOUNDS: FILTERED NOISE. SWAP FOR REAL FILES (js/audio.js) LATER */
+let AC = null, HISS = null; const wake = () => { if (!C.sound || AC) return; try { AC = new AudioContext(); HISS = AC.createBuffer(1, AC.sampleRate * 3, AC.sampleRate); const d = HISS.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } catch (_) { AC = null; } };
+function noise(len, freq, gain, type = 'lowpass') {
+  if (!AC || !C.sound || AC.state !== 'running') return; const t = AC.currentTime, n = AC.createBufferSource(), f = AC.createBiquadFilter(), v = AC.createGain(); n.buffer = HISS; f.type = type; f.frequency.setValueAtTime(freq * 1.8, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, freq * .45), t + len);
+  v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(gain * C.vol * (type === 'lowpass' ? 1.6 : .35), t + .02); v.gain.exponentialRampToValueAtTime(.001, t + len); n.connect(f).connect(v).connect(AC.destination); n.start(t, Math.random() * .2, len + .05);
+}
+
 /* ---------- WHAT IT BREAKS INTO (PLACEHOLDERS) ---------- */
 function eyeArt(c, r, tilt, wx, wy, shut, pendulum) {   // MK'S EYE, MIDDLE AT 0, 0. r = RADIUS OF THE WHOLE DISC. wx, wy = WHERE IT IS IN THE ROOM, SO IT CAN LOOK AT NOVA
   const E = ART.eye[r > 60 ? 500 : 125], R0 = pendulum ? EYE.r : 228, k = r / R0, put = (im, dx = 0, dy = 0) => c.drawImage(im, (dx - EYE.x) * k, (dy - EYE.y) * k, FR * k, FR * k);
@@ -240,8 +309,9 @@ function drawEyesRoom(c) {   // IN GAME PX
     for (const [y, h] of [[-10, top], [H + 10, -(H - fy) * .85]]) { c.beginPath(); c.moveTo(x + 4, y); c.quadraticCurveTo(x + w * .15, y + h * .7, x + w / 2, y + h); c.quadraticCurveTo(x + w * .85, y + h * .7, x + w - 4, y); c.fill(); c.stroke(); } }
 }
 function drawPicture(c) { const s = Math.max(W / picture.width, H / picture.height); c.fillStyle = '#0A0314'; c.fillRect(0, 0, W, H); c.drawImage(picture, (W - picture.width * s) / 2, (H - picture.height * s) / 2, picture.width * s, picture.height * s); }
+function enter() { if (typeof N.on === 'number') N.on = null; grabbed = -1; M.c.forEach(c => { c.held = null; }); plan = []; wait = 2.5; O.S.guard = O.S.peek = false; show(); }   // A FRESH START IN WHICHEVER ROOM THIS IS
 function breakRoom() {
-  const into = C.into === 'pic' && picture ? 'pic' : 'eyes'; room = room === 'clock' ? into : 'clock'; D.breakRoom(N.x * Q, (N.y - 80) * Q, { swirl: C.swirl, push: C.push }); cool = 2.5; renderScene();
+  const into = C.into === 'pic' && picture ? 'pic' : C.into === 'pic' || C.into === C.home ? 'eyes' : C.into; room = room === C.home ? into : C.home; enter(); D.breakRoom(N.x * Q, (N.y - 80) * Q, { swirl: C.swirl, push: C.push }); cool = 2.5; renderScene();
 }
 
 /* ---------- BACKDROP -> DATAMOSH ---------- */
@@ -251,7 +321,7 @@ function rebuild() {   // NEW SIZE, SHARPNESS OR BLOCKS
 }
 function renderScene() {
   const c = sctx; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#0A0314'; c.fillRect(0, 0, scene.width, scene.height);
-  c.setTransform(Q, 0, 0, Q, 0, 0); if (room === 'clock') drawClockRoom(c); else if (room === 'pic') drawPicture(c); else drawEyesRoom(c);
+  c.setTransform(Q, 0, 0, Q, 0, 0); if (room === 'clock') drawClockRoom(c); else if (sky()) drawSkyRoom(c); else if (room === 'pic') drawPicture(c); else drawEyesRoom(c);
 }
 function backdrop(dt) {
   renderScene(); if (C.drip) D.drip(C.drip * C.bays, dt); let g = null;
@@ -261,8 +331,8 @@ function backdrop(dt) {
 
 /* ---------- PLATFORMS + PENDULUM ---------- */
 const PADW = 116;
-function pads(t) {   // [X MIDDLE, TOP] IN GAME PX. THEY RIDE AROUND THE CLOCK BUT STAY LEVEL
-  const out = []; if (C.sPlat) for (let b = 0; b < C.bays; b++) for (let i = 0; i < C.pads; i++) { const a = i / C.pads * TAU + t * C.numSpeed; out.push([b * RW + ART.clock.x + Math.sin(a) * C.padR, ART.clock.y - Math.cos(a) * C.padR]); } return out;
+function pads(t) {   // [X MIDDLE, TOP, HALF WIDTH IF NOT PADW / 2] IN GAME PX. THEY RIDE AROUND THE CLOCK BUT STAY LEVEL
+  if (sky()) return C.stand ? M.tops().map((p, i) => M.c[i].row ? p : [-9999, -9999, 1]) : []; const out = []; if (C.sPlat) for (let b = 0; b < C.bays; b++) for (let i = 0; i < C.pads; i++) { const a = i / C.pads * TAU + t * C.numSpeed; out.push([b * RW + ART.clock.x + Math.sin(a) * C.padR, ART.clock.y - Math.cos(a) * C.padR]); } return out;
 }
 function drawPads(c) { pads(clk).forEach(([x, y], i) => { c.fillStyle = '#0b0a2b'; c.fillRect(x - PADW / 2 - 3, y - 1, PADW + 6, 34); c.drawImage(ART.pads[i % ART.pads.length], x - PADW / 2, y, PADW, 30); }); }
 function bob(b) { const a = Math.sin((C.timeFollows ? clk : real) * 1.5 + b) * C.swing, px = b * RW + RW / 2, py = -40; return { a, px, py, x: px - Math.sin(a) * C.eyeLen, y: py + Math.cos(a) * C.eyeLen }; }   // x, y = MIDDLE OF THE EYE
@@ -281,21 +351,21 @@ function drawPendulum(c) {
 const N = { x: 330, y: DEF.floor, vx: 0, vy: 0, face: 1, t: 0, on: 'floor' }, GRAV = 2400, JUMP = 940, SPEED = 320, keys = {};
 function step(dt) {
   const d = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), fy = C.floor, was = pads(clk); real += dt; cool -= dt; N.vx = d * SPEED; if (d) N.face = d; N.t += dt;
-  clk += dt * C.speed * (C.timeFollows ? d : 1); const now = pads(clk);
-  if (typeof N.on === 'number') { if (now[N.on] && was[N.on]) { N.x += now[N.on][0] - was[N.on][0]; N.y = now[N.on][1]; if (Math.abs(N.x - now[N.on][0]) > PADW / 2 + 12) N.on = null; } else N.on = null; }
+  clk += dt * C.speed * (C.timeFollows ? d : 1); if (sky()) stepSky(dt); hurt -= dt; shake *= Math.exp(-dt * 4.5); glare *= Math.exp(-dt * 5); const now = pads(clk);
+  if (typeof N.on === 'number') { if (now[N.on] && was[N.on]) { N.x += now[N.on][0] - was[N.on][0]; N.y = now[N.on][1]; if (Math.abs(N.x - now[N.on][0]) > (now[N.on][2] || PADW / 2) + 12) N.on = null; } else N.on = null; }
   if (keys.jump && N.on !== null) { N.vy = -JUMP; N.on = null; } keys.jump = false;
   N.x = Math.max(25, Math.min(W - 25, N.x + N.vx * dt));
   if (N.on === 'floor') N.y = fy;
   if (N.on === null) { const y0 = N.y; N.vy = Math.min(N.vy + GRAV * dt, 1100); N.y += N.vy * dt;
-    if (N.vy > 0) now.forEach(([x, y], i) => { if (N.on === null && Math.abs(N.x - x) < PADW / 2 + 12 && y0 <= was[i][1] + 2 && N.y >= y) { N.on = i; N.y = y; N.vy = 0; } });
+    if (N.vy > 0) now.forEach(([x, y, half = PADW / 2], i) => { if (N.on === null && was[i] && Math.abs(N.x - x) < half + 12 && y0 <= was[i][1] + 2 && N.y >= y) { N.on = i; N.y = y; if (sky() && M.c[i]) M.c[i].dv += N.vy * .16; N.vy = 0; } });
     if (N.on === null && N.y >= fy) { N.y = fy; N.vy = 0; N.on = 'floor'; } }
   const vy = N.on === null ? N.vy : 0; if (C.trail > 0 && Math.hypot(N.vx, vy) > 60) D.stamp(N.x * Q, (N.y - 80) * Q, C.trailR * Q, N.vx * C.trail * .06 * Q, vy * C.trail * .04 * Q);
-  if (C.sEye && C.eyeBreaks && cool <= 0) for (let b = 0; b < C.bays; b++) { const p = bob(b); const dx = Math.max(0, Math.abs(p.x - N.x) - 20), dy = Math.max(0, N.y - 148 - p.y, p.y - N.y); if (Math.hypot(dx, dy) < C.eyeSize / 2) { breakRoom(); break; } }
+  if (C.sEye && !sky() && C.eyeBreaks && cool <= 0) for (let b = 0; b < C.bays; b++) { const p = bob(b); const dx = Math.max(0, Math.abs(p.x - N.x) - 20), dy = Math.max(0, N.y - 148 - p.y, p.y - N.y); if (Math.hypot(dx, dy) < C.eyeSize / 2) { breakRoom(); break; } }
 }
 function drawNova() {
   const k = N.on === null ? 'jump' : N.vx ? 'run' : 'idle', im = IMG[k]; if (!im) return;
   const f = k === 'jump' ? (N.vy < 0 ? 1 : 5) : Math.floor(N.t * (k === 'run' ? 11 : 7)) % Math.floor(im.width / 400), drop = k === 'idle' ? feet[k][f] || 0 : Math.min(...feet[k]);
-  ctx.save(); ctx.translate(N.x, N.y); ctx.scale(N.face * .5, .5); if (C.outline) ctx.drawImage(LINE[k], f * 400, 0, 400, 400, -200, -400 + drop, 400, 400); ctx.drawImage(im, f * 400, 0, 400, 400, -200, -400 + drop, 400, 400); ctx.restore();
+  ctx.save(); ctx.translate(N.x, N.y); ctx.scale(N.face * .5, .5); if (C.outline || hurt > 0 && Math.floor(hurt * 16) % 2) ctx.drawImage(LINE[k], f * 400, 0, 400, 400, -200, -400 + drop, 400, 400); ctx.drawImage(im, f * 400, 0, 400, 400, -200, -400 + drop, 400, 400); ctx.restore();
 }
 
 /* ---------- DRAWING ---------- */
@@ -305,19 +375,21 @@ function resize() {
 }
 function draw() {
   const { s, ox, oy } = view; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(s, 0, 0, s, ox, oy); ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); ctx.imageSmoothingQuality = 'high';
+  if (shake > .02 && C.shake) ctx.translate(Math.sin(real * 71) * 20 * shake * C.shake, Math.cos(real * 57) * 15 * shake * C.shake);
   ctx.drawImage(D.out, 0, 0, W, H);
   if (C.tear > 0) { const t = Math.floor(real * 9); for (let i = 0; i < 9; i++) if (hash(t, i) < C.tear * .7) { const y = hash(t, i + 9) * H, h = 6 + hash(t, i + 18) * 70, off = (hash(t, i + 27) - .5) * 260 * C.tear; ctx.drawImage(D.out, 0, y * Q, D.w, h * Q, off, y, W, h); ctx.fillStyle = off > 0 ? 'rgba(0,255,255,.16)' : 'rgba(220,76,232,.16)'; ctx.fillRect(0, y, W, h); } }
   if (C.dim > 0) { ctx.fillStyle = `rgba(23,0,50,${C.dim})`; ctx.fillRect(0, 0, W, H); }
   if (C.archClean && room === 'clock') for (let b = 0; b < C.bays; b++) { ctx.save(); ctx.translate(b * RW, 0); ctx.beginPath(); ctx.rect(0, 0, RW, H); ctx.clip(); drawFrontLayers(ctx); ctx.restore(); }
-  if (C.sEye) drawPendulum(ctx); if (C.sPlat) drawPads(ctx); drawNova();
+  if (sky()) drawSkyFront(ctx); else { if (C.sEye) drawPendulum(ctx); if (C.sPlat) drawPads(ctx); } drawNova();
   if (tool === 'Gears') C.gears.forEach(([, x, y, size, , f], i) => { ctx.strokeStyle = i === pick ? '#00ffff' : f ? '#ff69b4' : '#67FEBD'; ctx.lineWidth = i === pick ? 6 : 2; ctx.beginPath(); ctx.arc(x, y, size / 2, 0, TAU); ctx.stroke(); });
+  if (tool === 'Clouds' && sky()) M.c.forEach((o, i) => { const p = M.pos(o), [w, h] = M.half(o); ctx.strokeStyle = i % C.clouds.length === cpick ? '#00ffff' : ['#9090C0', '#67FEBD', '#ff69b4'][o.row % 10] || '#fecd39'; ctx.lineWidth = i % C.clouds.length === cpick ? 6 : 2; ctx.beginPath(); ctx.ellipse(p.x, p.y, w, h, 0, 0, TAU); ctx.stroke(); });
   ctx.restore();
 }
 let last = 0, acc = 0, bgAcc = 0, fps = 60;
 function frame(t) {
   const dt = Math.min((t - last) / 1000, .1); last = t; if (dt > 0) fps += (1 / dt - fps) * .05; acc += dt; while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; }
   bgAcc += dt; if (bgAcc >= 1 / C.fps - .002) { backdrop(bgAcc); bgAcc = 0; } draw();
-  $('status').textContent = $('status').dataset.err || `${Math.round(fps)} FPS  |  ${Math.round(D.active / (D.cols * D.rows) * 100)}% MOSHED  |  ` + (tool === 'Gears' ? (pick < 0 ? 'CLICK A GEAR TO PICK IT' : `GEAR ${C.gears[pick][0] + 1}  X ${Math.round(C.gears[pick][1])}  Y ${Math.round(C.gears[pick][2])}  ${C.gears[pick][5] ? 'FRONT' : 'BACK'}`) : ART.eye ? 'PLATFORMS ARE PLACEHOLDERS' : 'PLATFORMS + EYE ARE PLACEHOLDERS');
+  $('status').textContent = $('status').dataset.err || `${Math.round(fps)} FPS  |  ${Math.round(D.active / (D.cols * D.rows) * 100)}% MOSHED  |  ` + (sky() ? `ORPHRAEL: ${C.sBoss ? O.state.toUpperCase() : 'HIDDEN'}  |  ${M.drops.length} RAINDROPS` : tool === 'Gears' ? (pick < 0 ? 'CLICK A GEAR TO PICK IT' : `GEAR ${C.gears[pick][0] + 1}  X ${Math.round(C.gears[pick][1])}  Y ${Math.round(C.gears[pick][2])}  ${C.gears[pick][5] ? 'FRONT' : 'BACK'}`) : ART.eye ? 'PLATFORMS ARE PLACEHOLDERS' : 'PLATFORMS + EYE ARE PLACEHOLDERS');
   requestAnimationFrame(frame);
 }
 
@@ -327,10 +399,13 @@ $('auto').innerHTML = Object.entries(PANEL).map(([h, rows]) => `<div class="box"
 const inputs = [...document.querySelectorAll('[data-k]')];
 function show() {
   for (const el of inputs) { const k = el.dataset.k; if (el.type === 'checkbox') el.checked = C[k]; else { el.value = C[k]; if ($('v_' + k)) $('v_' + k).textContent = +(+C[k]).toFixed(2); } }
-  $('into').value = C.into; $('gearBox').style.display = tool === 'Gears' ? '' : 'none'; for (const t of ['Smear', 'Gears']) $('t' + t).classList.toggle('on', t === tool);
+  $('into').value = C.into; $('home').value = C.home; const inSky = room === 'sky' || C.home === 'sky'; $('bossBox').style.display = inSky ? '' : 'none'; $('oGuard').classList.toggle('on', O.S.guard); $('oPeek').classList.toggle('on', O.S.peek); $('tClouds').classList.toggle('on', tool === 'Clouds'); $('tGears').style.display = $('undo').style.display = room === 'clock' ? '' : 'none';
+  for (const h of $('auto').querySelectorAll('h2')) h.parentNode.style.display = (/^(CLOUD ROOM|ORPHRAEL)$/.test(h.textContent) ? inSky : inSky && C.home === 'sky' ? /^DATAMOSH$/.test(h.textContent) : true) ? '' : 'none';
+  const q = C.clouds[cpick]; $('csizeBox').style.display = tool === 'Clouds' ? '' : 'none'; $('csize').disabled = !q; if (q) $('csize').value = q[3]; $('v_csize').textContent = q ? q[3] : '';
+  $('gearBox').style.display = tool === 'Gears' ? '' : 'none'; for (const t of ['Smear', 'Gears']) $('t' + t).classList.toggle('on', t === tool);
   const g = C.gears[pick]; $('gsize').disabled = !g; if (g) $('gsize').value = g[3]; $('v_gsize').textContent = g ? Math.round(g[3]) : '';
 }
-for (const el of inputs) el.oninput = () => { const k = el.dataset.k; C[k] = el.type === 'checkbox' ? el.checked : el.type === 'color' ? el.value : +el.value; if (k === 'bays' || k === 'sharp' || k === 'block') rebuild(); show(); save(); };
+for (const el of inputs) el.oninput = () => { const k = el.dataset.k; C[k] = el.type === 'checkbox' ? el.checked : el.type === 'color' ? el.value : +el.value; if (k === 'bays') hang(); if (k === 'bossColor') O.setColor(C.bossColor); if (k === 'bays' || k === 'sharp' || k === 'block') rebuild(); show(); save(); };
 const snap = () => { undoStack.push(clone(C.gears)); if (undoStack.length > 60) undoStack.shift(); }, onGear = fn => () => { if (!C.gears[pick]) return; snap(); fn(C.gears[pick]); show(); save(); };
 for (const t of ['Smear', 'Gears']) $('t' + t).onclick = () => { tool = t; show(); };
 $('undo').onclick = () => { if (undoStack.length) { C.gears = undoStack.pop(); pick = -1; show(); save(); } };
@@ -338,10 +413,15 @@ $('gAdd').onclick = () => { snap(); C.gears.push([C.gears.length % Math.max(1, A
 $('gDel').onclick = onGear(() => { C.gears.splice(pick, 1); pick = -1; });
 $('gKind').onclick = onGear(g => { g[0] = (g[0] + 1) % ART.gears.length; }); $('gSide').onclick = onGear(g => { g[5] = g[5] ? 0 : 1; }); $('gFlip').onclick = onGear(g => { g[4] = -g[4]; });
 $('gsize').onpointerdown = () => { if (C.gears[pick]) snap(); }; $('gsize').oninput = () => { if (C.gears[pick]) { C.gears[pick][3] = +$('gsize').value; show(); save(); } };
-$('break').onclick = breakRoom; $('clean').onclick = () => { D.clear(); room = 'clock'; }; $('into').onchange = () => { C.into = $('into').value; save(); if (C.into === 'pic' && !picture) $('file').click(); };
-$('reload').onclick = loadArt; $('reset').onclick = () => { snap(); C = clone(DEF); pick = -1; room = 'clock'; rebuild(); show(); save(); };
+$('home').onchange = () => { C.home = $('home').value; if (tool !== 'Smear') tool = 'Smear'; if (room !== C.home) { room = C.home; enter(); D.breakRoom(N.x * Q, (N.y - 80) * Q, { swirl: C.swirl, push: C.push }); cool = 2.5; renderScene(); } show(); save(); };
+$('oStrike').onclick = strike; $('oGuard').onclick = () => { O.S.guard = !O.S.guard; O.S.peek = false; plan = []; wait = 4; show(); }; $('oPeek').onclick = () => { O.S.peek = !(O.S.guard && O.S.peek); O.S.guard = true; plan = []; wait = 4; show(); }; $('oFlare').onclick = () => O.flare(); $('oThunder').onclick = clap;
+const onCloud = fn => () => { fn(); hang(); show(); save(); }; $('tClouds').onclick = () => { tool = tool === 'Clouds' ? 'Smear' : 'Clouds'; cpick = -1; show(); };
+$('cAdd').onclick = onCloud(() => { tool = 'Clouds'; C.clouds.push([C.clouds.length % 4, 960, 400, 220, 2]); cpick = C.clouds.length - 1; }); $('cDel').onclick = onCloud(() => { if (C.clouds[cpick]) C.clouds.splice(cpick, 1); cpick = -1; }); $('cKind').onclick = onCloud(() => { const c = C.clouds[cpick]; if (c) c[0] = (c[0] + 1) % 4; });
+$('cReset').onclick = onCloud(() => { C.clouds = clone(CLOUDS0); cpick = -1; }); $('csize').oninput = onCloud(() => { if (C.clouds[cpick]) C.clouds[cpick][3] = +$('csize').value; });
+$('break').onclick = breakRoom; $('clean').onclick = () => { D.clear(); room = C.home; enter(); }; $('into').onchange = () => { C.into = $('into').value; save(); if (C.into === 'pic' && !picture) $('file').click(); };
+$('reload').onclick = loadArt; $('reset').onclick = () => { snap(); const at = C.home; C = clone(DEF); C.home = at; pick = cpick = -1; room = C.home; hang(); O.setColor(C.bossColor); enter(); rebuild(); show(); save(); };
 $('copy').onclick = async () => { const b = $('copy'); try { await navigator.clipboard.writeText(JSON.stringify(C)); b.textContent = 'COPIED'; } catch (_) { b.textContent = 'COPY FAILED'; } setTimeout(() => { b.textContent = 'COPY SETTINGS'; }, 1500); };
-function usePicture(f) { if (!f || !/^image\//.test(f.type)) return; const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { picture = im; C.into = 'pic'; show(); if (room !== 'clock') room = 'pic'; URL.revokeObjectURL(u); }; im.onerror = () => { URL.revokeObjectURL(u); }; im.src = u; }
+function usePicture(f) { if (!f || !/^image\//.test(f.type)) return; const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { picture = im; C.into = 'pic'; show(); if (room !== C.home) room = 'pic'; URL.revokeObjectURL(u); }; im.onerror = () => { URL.revokeObjectURL(u); }; im.src = u; }
 $('pick').onclick = () => $('file').click(); $('file').onchange = e => { usePicture(e.target.files[0]); e.target.value = ''; };
 addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drop'); }); addEventListener('dragleave', () => document.body.classList.remove('drop')); addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop'); usePicture(e.dataTransfer.files[0]); });
 
@@ -349,19 +429,23 @@ addEventListener('dragover', e => { e.preventDefault(); document.body.classList.
 let drag = null; const at = e => { const b = cv.getBoundingClientRect(); return { x: ((e.clientX - b.left) * view.d - view.ox) / view.s, y: ((e.clientY - b.top) * view.d - view.oy) / view.s }; };
 cv.onpointerdown = e => {
   if (e.button) return; document.activeElement.blur(); cv.setPointerCapture(e.pointerId); const p = at(e);
+  if (sky()) { const i = M.at(p.x, p.y); if (tool === 'Clouds') { cpick = i < 0 ? -1 : i % C.clouds.length; show(); if (i < 0) return; grabbed = i; drag = p; return; } if (i >= 0 && M.c[i].row) { grabbed = i; M.c[i].held = p; drag = p; return; } }
   if (tool === 'Gears') { pick = -1; for (const front of [1, 0]) for (let i = C.gears.length - 1; i >= 0 && pick < 0; i--) { const g = C.gears[i]; if (g[5] === front && Math.hypot(p.x % RW - g[1], p.y - g[2]) < g[3] / 2) pick = i; } show(); if (pick < 0) return; snap(); }
   drag = p;
 };
 cv.onpointermove = e => {
-  if (!drag) return; const p = at(e), dx = p.x - drag.x, dy = p.y - drag.y; if (tool === 'Gears') { const g = C.gears[pick]; if (g) { g[1] += dx; g[2] += dy; } }
+  if (!drag) return; const p = at(e), dx = p.x - drag.x, dy = p.y - drag.y;
+  if (grabbed >= 0 && M.c[grabbed]) { if (tool === 'Clouds') { const c = C.clouds[cpick]; if (c) { c[1] = Math.round(c[1] + dx); c[2] = Math.max(80, Math.round(c[2] + dy)); for (let b = 0; b < C.bays; b++) Object.assign(M.c[cpick + b * C.clouds.length], { x: c[1] + b * RW, y: c[2] }); } } else M.c[grabbed].held = p; drag = p; return; }
+  if (tool === 'Gears') { const g = C.gears[pick]; if (g) { g[1] += dx; g[2] += dy; } }
   else { const lim = 40, d = Math.hypot(dx, dy) || 1, k = Math.min(1, lim / d), n = Math.ceil(d / 40); for (let i = 1; i <= n; i++) D.stamp((drag.x + dx * i / n) * Q, (drag.y + dy * i / n) * Q, C.trailR * Q, dx * k * Q * .5, dy * k * Q * .5, 1.2); }
   drag = p;
 };
-cv.onpointerup = cv.onpointercancel = () => { if (drag && tool === 'Gears') save(); drag = null; };
-addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (/^(range|color|file)$/.test(e.target.type) || e.target.tagName === 'SELECT') return; if (/^Arrow|^Space$/.test(e.code)) { e.preventDefault(); if (e.target.blur) e.target.blur(); } if (!e.repeat && /^(Space|ArrowUp|KeyW)$/.test(e.code)) keys.jump = true; if (!e.repeat && e.code === 'KeyG') breakRoom(); keys[e.code] = true; });
+cv.onpointerup = cv.onpointercancel = () => { if (grabbed >= 0) { if (M.c[grabbed]) M.c[grabbed].held = null; grabbed = -1; if (tool === 'Clouds') save(); drag = null; return; } if (drag && tool === 'Gears') save(); drag = null; };
+addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (/^(range|color|file)$/.test(e.target.type) || e.target.tagName === 'SELECT') return; if (/^Arrow|^Space$/.test(e.code)) { e.preventDefault(); if (e.target.blur) e.target.blur(); } if (!e.repeat && /^(Space|ArrowUp|KeyW)$/.test(e.code)) keys.jump = true; if (!e.repeat && e.code === 'KeyG') breakRoom(); if (!e.repeat && sky()) { if (e.code === 'KeyT') clap(); if (e.code === 'KeyB') strike(); } keys[e.code] = true; });
 addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-new ResizeObserver(resize).observe(stage); show();
-loadArt().then(() => { if (!ART.bg) { $('status').textContent = $('status').dataset.err; return; } rebuild(); window.__glitch = { N, get C() { return C; }, get D() { return D; }, get room() { return room; }, get clk() { return clk; }, breakRoom }; requestAnimationFrame(t => { last = t; frame(t); }); });
+for (const n of ['pointerdown', 'keydown']) addEventListener(n, wake);
+new ResizeObserver(resize).observe(stage); room = C.home; show();
+loadArt().then(() => { if (!ART.bg) { $('status').textContent = $('status').dataset.err; return; } rebuild(); window.__glitch = { N, M, O, strike, clap, step, backdrop, draw, setPlan(p, w) { plan = p; wait = w; }, get fx() { return { shake, glare, hurt }; }, get C() { return C; }, get D() { return D; }, get room() { return room; }, get clk() { return clk; }, breakRoom }; requestAnimationFrame(t => { last = t; frame(t); }); });
 </script>
 </body>
 </html>
