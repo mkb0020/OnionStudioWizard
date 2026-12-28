@@ -13,6 +13,7 @@
 <script src="js/flySwarm.js"></script>
 <script src="js/critterLimbs.js"></script>  <!-- MANTICORE WING + TAIL: CHAINED FROM DRAWN PIECES IN CODE -->  <!-- SWARM'S FLIES + DISSOLVING GHOST: SAME CODE AS SWARM LAB -->
 <script src="js/spiritRibbons.js"></script>  <!-- OSSRYAH'S FLOATING CLOTH -->
+<script src="js/shatter.js"></script>  <!-- BREAKABLES: CUTS A SPRITE INTO PIECES OF ITS OWN ART (PRECISION VASES) -->
 <script src="js/inbetween.js"></script>  <!-- SMOOTH IN-BETWEENS FOR LOW-FPS SHEETS (OSSRYAH) -->
 <title>PLAY - Sprite Playground</title>
 <style>
@@ -595,7 +596,7 @@ function mapSolids(g, C) {   // MERGE RUNS OF '#' INTO RECTS (ROW RUNS, THEN STA
 function loadDefaultLevel() {
   solids.length = walls.length = oneWays.length = lamps.length = 0; MAP.on = false; MAP.grid = null; buildLevel(); lamps.push(...defaultLamps()); buildDecor();
   LEVEL_MIN_X = 0; LEVEL_MAX_X = 13500; FALL_Y = GROUND_Y + 300; FLOOR_MAX = GROUND_Y; SPAWN = { x: 100, y: GROUND_Y };
-  spawnCritters(); resetWorm();
+  spawnCritters(); spawnVases(); resetWorm();
 }
 async function loadMapLevel(m, name) {   // -> true WHEN THE MAP LOADED
   const def = OSWTiles.TILESETS[m && m.tileset] || OSWTiles.TILESETS.basic;
@@ -621,7 +622,7 @@ async function loadMapLevel(m, name) {   // -> true WHEN THE MAP LOADED
   LEVEL_MIN_X = 0; LEVEL_MAX_X = g.cols * C; FALL_Y = g.rows * C + 400; FLOOR_MAX = Infinity;
   const sp = (Array.isArray(m.spawn) && g.kind(m.spawn[0], m.spawn[1]) !== '#') ? m.spawn : defaultSpawn(g);
   SPAWN = { x: (sp[0] + 0.5) * C, y: (sp[1] + 1) * C };
-  spawnCritters(); resetWorm();
+  spawnCritters(); spawnVases(); resetWorm();
   return true;
 }
 function drawMapLevel(vl, vr) {
@@ -692,6 +693,7 @@ async function loadAssets() {
   }
   IMG.spell = await loadImg(SPELL.src); try { IMG.catSpell = await loadImg(CAT_SPELL.src); } catch (e) { console.warn('[play] no cat spell sheet (' + e.message + ')'); } IMG.puff = await loadImg(PUFF.src); await loadDust(); IMG.spawn = await loadImg(SPAWN_FX.src); IMG.torch = await loadImg(TORCH.src); IMG.flame = await loadImg(TORCH.flameSrc);
   try { IMG.decor = await loadImg(DECOR.src); } catch (e) { console.warn('[play] no decor (' + e.message + ')'); }
+  try { cutVases(await loadImg(VASES.src)); } catch (e) { console.warn('[play] no vases (' + e.message + ')'); }   // OPTIONAL
   try { IMG.platformColumns = await loadImg(PLATFORM_V2.columns.src); } catch (e) { console.warn('[play] no columns.png, using the v2 columns (' + e.message + ')'); PLATFORM_V2.columns.on = false; }
   try { IMG.platformColV2 = await loadImg(PLATFORM_V2.src); } catch (e) { console.warn('[play] no v2 platform columns, falling back (' + e.message + ')'); PLATFORM_V2.on = false; if (!MAP.on) loadDefaultLevel(); }   // THE LEVEL IS BUILT BEFORE THE ART LOADS, SO REBUILD WITHOUT v2
   try { IMG.platformCol = await loadImg(PLATFORM_COLS.src); } catch (e) { console.warn('[play] no platform columns, using the tileTest slabs (' + e.message + ')'); PLATFORM_COLS.on = false; }
@@ -768,7 +770,7 @@ function spawnPlayer(x = SPAWN.x, y = SPAWN.y) {
   dashTimer = 0; dashCooldown = 0; airDashReady = airJumpReady = airKickReady = true; jumpStartTimer = landTimer = 0; wasAirborne = false; airPeakFall = 0; coyoteT = 0; jumpBufT = 0; jumpCutReady = false; P.vx = 0;
   slide.on = false; slide.cool = 0; P.hw = HIT_W; P.hh = HIT_H; stopTimer = runTime = 0;
   airKick.t = 0; resetKick(); resetSlash(); resetBeam(); doubleJump.t = doubleJump.pre = doubleJump.post = 0; spells.length = 0; catSpells.length = 0; catFx.length = 0; catCool = 0; catPending = -1; resetFx(); resetCape(); doubleJump.angVel = 0;
-  playAnim('idle');
+  playAnim('idle'); resetVases();
   wasWallSliding = false; sfx('respawn');
   startSpawnDissolve(); if (FX.on) puffs.push({ img: 'spawn', frames: SPAWN_FX.frames, fps: SPAWN_FX.fps, front: true, x, y, t: 0, s: SPAWN_FX.scale });
 }
@@ -2379,7 +2381,7 @@ function tick(dt) {
   if (currentAnim === 'run') updateRun(dt);
   stepFx(dt); stepSlashSparks(dt); stepBeamFx(dt); stepDissolve(dt); stepCape(dt);
   spells.forEach(s => s.t += dt); for (let i = spells.length - 1; i >= 0; i--) if (spells[i].t * SPELL.fps >= SPELL.frames) spells.splice(i, 1);
-  stepCatSpells(dt);
+  stepCatSpells(dt); stepVases(dt);
   if (P.x < LEVEL_MIN_X) P.x = LEVEL_MIN_X; if (P.x > LEVEL_MAX_X) P.x = LEVEL_MAX_X;
   if (P.y > FALL_Y) spawnPlayer();
 }
@@ -2507,6 +2509,7 @@ const SFX = {
   slash:      { src: null, volume: 0.9, pitch: [0.95, 1.05] },   // F: FIRST SWING
   slashCombo: { src: null, volume: 0.9, pitch: [0.95, 1.05] },   // F AGAIN IN TIME: THE SECOND SWING STARTS
   slashHit:   { src: null, volume: 0.9, pitch: [0.95, 1.05] },   // A SLASH FRAME WITH hit: (FRAME 5 AND THE FRAME 15 SLAM)
+  vaseBreak:  { src: null, volume: 0.9, pitch: [0.92, 1.08] },   // A PRECISION VASE SHATTERS
   beamCharge: { src: null, volume: 0.8 },                        // Q: THE WIND-UP STARTS
   beam:       { src: null, volume: 0.9 },                        // Q: THE BEAM LEAVES HER HANDS (THE BIG SPARK FRAME)
   respawn:    { src: null, volume: 0.7 },                        // THE SPAWN BEAM (R, FALLING OFF, A NEW MAP)
@@ -2765,6 +2768,90 @@ function drawCatSpells() {
   ctx.restore();
 }
 function catLights() { return catSpells.filter(c => !c.done && c.hx !== null).slice(0, 2).map(c => ({ x: c.hx + c.dir * 40 * CAT_SPELL.scale, y: c.hy, r: CAT_SPELL.light.radius * (0.4 + 0.6 * CAT_SPELL.headSize[c.f]) * (1 + 0.05 * Math.sin(clockT * 37)), color: CAT_SPELL.light.color })); }
+
+/* ---------- PRECISION VASES: BREAKABLE PROPS ----------
+   ART: map/precisionVases.png, 2 x 2 CELLS (0 WIDE + ROUND HANDLES, 1 TALL + SQUARE HANDLES, 2 SLIM, 3 WIDE SHOULDERS). EACH VASE IS FOUND INSIDE ITS CELL BY ITS PIXELS,
+   SO THE SHEET CAN BE REDRAWN (NEW COLOURS, HIGHER RESOLUTION, NOT CENTRED) WITHOUT TOUCHING ANY NUMBERS HERE.
+   cell = WORLD PX ONE CELL IS DRAWN AT. hit = HITBOX AS A SHARE OF THE VASE'S OWN WIDTH / HEIGHT. NOVA WALKS PAST THEM, ONLY A BLOW BREAKS THEM.
+   test = [VASE, WORLD X, TILES ABOVE THE GROUND]; map = [VASE, CELLS RIGHT OF THE PLAYER SPAWN]. respawn = SECONDS UNTIL A BROKEN ONE IS BACK (0 = ONLY R / A NEW LEVEL BRINGS IT BACK).
+   THE BLOW: strikeBoxes() IS NOVA'S REAL REACH RIGHT NOW. SLASH / KICK ONLY COUNT ON THE FRAMES LISTED IN STRIKE (SHEET NUMBERS), SO A WIND-UP BREAKS NOTHING.
+   box = [x0, y0, x1, y1] ART PX IN THE 400 PX CELL, FACING RIGHT. F1 SHOWS THE VASE BOXES (YELLOW) AND THE STRIKE BOXES (ORANGE). TEST HOOKS window.__play.vases / strikeBoxes(). */
+const VASES = {
+  on: true, src: 'assets/images/map/precisionVases.png', cols: 2, rows: 2, cell: 100, hit: { w: 0.9, h: 0.96 },
+  test: [[0, 215, 0], [2, 300, 0], [1, 455, 5], [3, 545, 5], [1, 850, 0], [0, 930, 0], [3, 1200, 0]],
+  map: [[0, 3], [2, 5], [1, 9], [3, 12], [0, 18]],
+  pieces: 20, edge: 'rgba(255,199,255,.6)', life: [5, 7], respawn: 12, fadeIn: 0.5,
+  shake: [0.12, 5], stop: 0.05, dust: 5, chips: 14, chipColors: ['#FFC7FF', '#c4b5fd', '#A55AFF', '#dc4ce8'],
+};
+const STRIKE = {
+  slash: { frames: [5, 6, 7, 14, 15, 16], box: [200, 60, 400, 400] },
+  kick: { frames: [4, 11], box: [200, 90, 400, 390] },
+  airKick: { frames: [4, 5, 6, 7], box: [180, 120, 370, 390] },
+};
+const vases = [], vaseBursts = [];   // vases: { i (WHICH ONE), x, y (FLOOR), broken, t }
+function spawnVases() {
+  vases.length = vaseBursts.length = 0; if (!VASES.on) return;
+  const list = MAP.on ? VASES.map.map(([i, c]) => [i, SPAWN.x + c * MAP.cell, critGround(SPAWN.x + c * MAP.cell, SPAWN.y - MAP.cell, 0)]) : VASES.test.map(([i, x, h]) => [i, x, critGround(x, GROUND_Y - h * TILE, 2)]);
+  for (const [i, x, y] of list) if (isFinite(y) && x > LEVEL_MIN_X + 30 && x < LEVEL_MAX_X - 30 && !solids.some(s => x > s.x && x < s.x + s.w && s.y < y && s.y + s.h > y - VASES.cell * 0.5)) vases.push({ i, x, y, broken: false, t: VASES.fadeIn });
+}
+function resetVases() { vaseBursts.length = 0; for (const v of vases) { v.broken = false; v.t = VASES.fadeIn; } }
+function cutVases(im) {   // SHEET -> ONE TIGHT CANVAS PER VASE
+  const V = VASES, cw = Math.floor(im.naturalWidth / V.cols), ch = Math.floor(im.naturalHeight / V.rows); V.art = [];
+  for (let i = 0; i < V.cols * V.rows; i++) {
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, (i % V.cols) * cw, Math.floor(i / V.cols) * ch, cw, ch, 0, 0, cw, ch);
+    const d = g.getImageData(0, 0, cw, ch).data; let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (d[(y * cw + x) * 4 + 3] > 60) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) { V.art.push(null); continue; }   // EMPTY CELL
+    const t = document.createElement('canvas'); t.width = x1 - x0 + 1; t.height = y1 - y0 + 1; t.getContext('2d').drawImage(c, -x0, -y0);
+    const k = V.cell / cw; V.art.push({ img: t, k, w: t.width * k, h: t.height * k });
+  }
+}
+const vaseArt = v => VASES.art && VASES.art[v.i];
+function vaseBox(v) { const a = vaseArt(v), w = a.w * VASES.hit.w, h = a.h * VASES.hit.h; return { x: v.x - w / 2, y: v.y - h, w, h }; }
+function strikeBoxes() {   // -> [{ x, y, w, h, dir }] WORLD PX: EVERYTHING OF NOVA'S THAT HURTS THIS TICK
+  const out = [], face = P.flip ? -1 : 1;
+  const art = S => { if (!S.frames.includes(P.frame + 1)) return; const a = slashArtToWorld(S.box[0], S.box[1]), b = slashArtToWorld(S.box[2], S.box[3]); out.push({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y), dir: face }); };
+  if (slash.on) art(STRIKE.slash);
+  if (kick.on) art(STRIKE.kick);
+  if (airKick.t > 0) art(STRIKE.airKick);
+  if (slide.on) out.push({ x: P.x - P.hw / 2 - 8, y: P.y - P.hh, w: P.hw + 16, h: P.hh, dir: slide.dir });   // BOOTS FIRST
+  if (beamFiring()) { const r = beamRay(); if (Math.abs(r.x1 - r.x0) > 1) out.push({ x: Math.min(r.x0, r.x1), y: r.y - r.h / 2, w: Math.abs(r.x1 - r.x0), h: r.h, dir: r.dir }); }
+  for (const s of spells) { const f = s.t * SPELL.fps; if (f >= 1 && f < 6) out.push({ x: s.x - 90 * SPELL.scale, y: s.y - 80 * SPELL.scale, w: 180 * SPELL.scale, h: 160 * SPELL.scale, dir: s.dir }); }
+  for (const c of catSpells) if (!c.done && c.hx !== null && c.f >= 2 && c.f < 9) { const r = (c.f >= CAT_SPELL.chompFrame ? 80 : 60 * CAT_SPELL.headSize[c.f]) * CAT_SPELL.scale; out.push({ x: c.hx + c.dir * 45 * CAT_SPELL.scale - r, y: c.hy - r, w: r * 2, h: r * 2, dir: c.dir }); }   // THE CHOMP REACHES AS FAR AS ITS RING (80 PX)
+  return out;
+}
+function breakVase(v, s) {   // s = THE STRIKE BOX THAT GOT IT. THE CRACKS START WHERE IT TOUCHED
+  const V = VASES, a = vaseArt(v), left = v.x - a.w / 2, top = v.y - a.h, cl = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+  const hx = cl(s.dir > 0 ? s.x : s.x + s.w, left + a.w * 0.12, left + a.w * 0.88), hy = cl(s.y + s.h / 2, top + a.h * 0.25, top + a.h * 0.75);
+  v.broken = true; v.t = 0;
+  vaseBursts.push(new Shatter.Burst(Shatter.bake(a.img, { x: (hx - left) / a.k, y: (hy - top) / a.k, count: V.pieces, edge: V.edge, edgeWidth: 0.9 / a.k }), { x: left, y: top, scale: a.k, dir: s.dir, life: V.life }));
+  for (let i = 0; i < V.dust && critterParts.length < WORM_FX.max; i++) wormSmoke(v.x + rnd(-0.4, 0.4) * a.w, v.y - rnd(0.1, 0.7) * a.h, s.dir * rnd(0, 90) + rnd(-40, 40), -rnd(10, 60), 0.45, critterParts);
+  if (FX.on) for (let i = 0; i < V.chips; i++) { const th = rnd(-Math.PI, 0), sp = rnd(120, 420); spawnTrail(hx, hy, Math.cos(th) * sp + s.dir * 120, Math.sin(th) * sp, { color: V.chipColors[i % V.chipColors.length], life: rnd(0.25, 0.5), size: rnd(1.5, 3.5), drag: 2.5 }); }
+  if (shake.t <= 0 || shake.str < V.shake[1]) shakeCamera(V.shake[0], V.shake[1]);   // DON'T CUT A BIGGER SHAKE SHORT (THE SLAM)
+  hitStop(V.stop); sfx('vaseBreak');
+}
+function stepVases(dt) {
+  if (!VASES.art) return;
+  const hits = strikeBoxes();
+  for (const v of vases) {
+    if (!vaseArt(v)) continue; v.t += dt;
+    if (v.broken) { if (VASES.respawn && v.t >= VASES.respawn && Math.abs(P.x - v.x) > 60) { v.broken = false; v.t = 0; } continue; }
+    if (v.t < VASES.fadeIn) continue;
+    const b = vaseBox(v), s = hits.find(o => o.x < b.x + b.w && o.x + o.w > b.x && o.y < b.y + b.h && o.y + o.h > b.y); if (s) breakVase(v, s);
+  }
+  for (let i = vaseBursts.length - 1; i >= 0; i--) { vaseBursts[i].step(dt, (x, y) => critGround(x, y, 3)); if (vaseBursts[i].done) vaseBursts.splice(i, 1); }
+}
+function drawVases(vl, vr) {
+  for (const v of vases) {
+    const a = vaseArt(v); if (!a || v.broken || v.x + a.w < vl || v.x - a.w > vr) continue;
+    ctx.globalAlpha = Math.min(1, v.t / VASES.fadeIn); ctx.drawImage(a.img, v.x - a.w / 2, v.y - a.h, a.w, a.h);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawVaseBoxes() {   // F1
+  ctx.lineWidth = 1; ctx.strokeStyle = '#fecd39'; for (const v of vases) if (!v.broken && vaseArt(v)) { const b = vaseBox(v); ctx.strokeRect(b.x + .5, b.y + .5, b.w, b.h); }
+  ctx.strokeStyle = '#ff6200'; for (const s of strikeBoxes()) ctx.strokeRect(s.x + .5, s.y + .5, s.w, s.h);
+}
 
 /* ---------- FX (VISUAL ONLY: NOTHING HERE TOUCHES P.x / P.y / P.vx / P.vy OR THE HITBOX) ----------
    PORTED FROM THE KAPLAY FILE WITH THE SAME NUMBERS. THE STEPPING RUNS INSIDE tick() (FIXED 1/50 s), SO HIT-STOP FREEZES IT TOO;
@@ -3693,11 +3780,13 @@ function render(alpha) {
   ctx.save(); ctx.translate(Math.round(W / 2 - cam.x - shake.x), Math.round(H / 2 - cam.y - shake.y));
   drawLevel(cam.x - W / 2 - 60, cam.x + W / 2 + 60);
   drawTorches(cam.x - W / 2, cam.x + W / 2);                              // z 3
+  drawVases(cam.x - W / 2, cam.x + W / 2);                                // z 3.5: PRECISION VASES
   drawWorm(alpha);                                                        // z 4: THE WORM, ITS HOLES AND THE DEBRIS BEHIND HIM (CLIPPED AT THE FLOOR)
   drawTimeField(); drawSlime(false);                                      // z 4.8: TIME SNAIL RIPPLES + SLIME TRAILS, ON THE FLOOR BEHIND HIM
   drawWormParts(false, critterParts);                                     // z 4.9: OGRE RUBBLE / DUST BEHIND HIM
   drawCritters(alpha);                                                    // z 5: WANDERING CRITTERS, BEHIND THE PLAYER AND HER FX
   drawWormParts(true, critterParts);                                      // z 5.1: OGRE RUBBLE / DUST IN FRONT OF HIM
+  for (const b of vaseBursts) b.draw(ctx, false);                         // z 5.2: VASE SHARDS BEHIND NOVA
   drawWormFront();                                                        // z 5.5: ROCKS / SMOKE IN FRONT OF THE WORM
   drawParticles();                                                        // z 8
   drawDust(false);                                                        // z 8.5: STOP / SLIDE DUST BEHIND HER
@@ -3711,11 +3800,13 @@ function render(alpha) {
   drawPlayer(x, y);
   if (capeFront) drawCloth(x, y);                                         // z 10.1: HER BACK IS TO US, SO THE CAPE GOES OVER HER
   drawDust(true);                                                         // z 10.2: STOP / SLIDE DUST IN FRONT OF HER
+  for (const b of vaseBursts) b.draw(ctx, true);                          // z 10.3: A FEW VASE SHARDS IN FRONT OF HER
   drawSlashFx(x, y);                                                      // z 10.5: IMPACT FLASH OVER THE CLIPPED TIP + SPARK STREAKS
   drawBeam(x, y);                                                         // z 10.6: MAGIC BEAM (VECTOR) + IMPACT + SPARKS
   drawBeamSpark(x, y);                                                    // z 10.7: spark.png OVER HER HANDS, RIGHT BEFORE THE BEAM
   drawOneShots(true);                                                     // z 11: THE SPAWN BEAM
   if (showHitboxes) {
+    drawVaseBoxes();
     ctx.lineWidth = 1; ctx.strokeStyle = '#ff69b4'; solids.forEach(s => ctx.strokeRect(s.x + .5, s.y + .5, s.w, s.h));
     ctx.strokeStyle = '#58e84c'; oneWays.forEach(o => ctx.strokeRect(o.x + .5, o.y + .5, o.w, o.h));
     ctx.strokeStyle = '#00ffff'; ctx.strokeRect(x - P.hw / 2 + .5, y - P.hh + .5, P.hw, P.hh);
@@ -3889,7 +3980,7 @@ function showError(e) { const d = document.createElement('div'); d.id = 'err'; d
   spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET;
   initCharacters(); initMaps(); initAudio(); initUiToggle(); initBackgroundFlip();
   cv.focus(); addEventListener('pointerdown', () => cv.focus());
-  window.__play = { slide, trySlide, canStand, SLIDE, STOP, DUST, dust, loadRibbons, ribbonKit: k => (CRITTER_KINDS[k] || {})._ribbons, limbs: k => (CRITTER_KINDS[k] || {})._limbs, limbsOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K._limbsSaved) return false; if (on != null) K._limbs = on ? K._limbsSaved : null; return !!K._limbs; }, limbInfo, CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, stepSwarmCritter, drawSwarmCritter, novaHits, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, DOUBLE_KICK, kick, pressKick, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, stopTimer, sliding: slide.on, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
+  window.__play = { vases, vaseBursts, VASES, strikeBoxes, breakVase, slide, trySlide, canStand, SLIDE, STOP, DUST, dust, loadRibbons, ribbonKit: k => (CRITTER_KINDS[k] || {})._ribbons, limbs: k => (CRITTER_KINDS[k] || {})._limbs, limbsOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K._limbsSaved) return false; if (on != null) K._limbs = on ? K._limbsSaved : null; return !!K._limbs; }, limbInfo, CREEP_DEFAULTS, stepHead, headLayers, stepStalk, puppet: k => (CRITTER_KINDS[k] || {})._pup, puppetOn: (k, on) => { const K = CRITTER_KINDS[k]; if (!K || !K.puppet) return false; if (on != null) { K.puppet.on = !!on; if (on && K._pup) usePuppet(K, K._pup); else useSheets(K); } return puppetOn(K); }, stepPuppetGlitch, drawPuppetCritter, stepSwarmCritter, drawSwarmCritter, novaHits, creepLevel: v => { if (v != null) setCreepLevel(v); return creepLevel; }, smashNearest, startCritterSmash, TIME_SNAIL, timeScale: () => timeScale, snails: () => critters.filter(c => c.slime), stepTimeSnails, PLATFORM, PLATFORM_COLS, PLATFORM_V2, DECOR, buildDecor, decorItems: () => decorItems, PLATS, DOUBLE_SLASH, slash, slashSparks, pressSlash, DOUBLE_KICK, kick, pressKick, MAGIC_BEAM, beam, pressBeam, beamRay, CAT_SPELL, catSpells, catFx, castCat, audio: () => window.OSWAudio, SFX, MUSIC, music: () => music, mus, stepMusic, sfx, toggleMusic, toggleBlips, worm, WORM, WORM_FX, wormParts, wormGo, resetWorm, ARCADE, BG_BOTTOM, BACKDROP, buildArcade, cam, PET, PET_ARM, petArm, pressPet, cancelPet, solveArm, critters, CRITTER_KINDS, spawnCritters, capeProf, loadCapeProfile, CAPE_CLOTH, capePins, capePinCache, CAPE_PIN_POSES, capeCfgApply, capeCfgBuild, CAPE_CFG_BUILTIN, CAPE_SIM_DEFAULT, IDLE_CAPE, ATTACK_CAPE, JUMP_CAPE, capeCfgSrc: () => capeCfgSrc, SUMMON_CAPE, releaseCat, capeLook: () => CAPE_LOOK, liningRgb: () => LINING_RGB, useCharacter, MAP, loadMap: async (m, n) => { await loadMapLevel(m, n); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, loadDefault: () => { loadDefaultLevel(); spawnPlayer(); cam.x = P.x; cam.y = cam.fy = P.y - CAM_Y_OFFSET; }, get SPAWN() { return SPAWN; }, lighting, lamps, render: () => render(0.5), collectLights, dissolve: () => ({ amount: dissolveAmount, out: dissolvingOut }), doubleJump, cape, cloth, CAPE_DISSOLVE, FX, squash, particles, ghosts, puffs, shake, hitStop: () => hitStopT, P, PHYS, keys, tick, solids, walls, oneWays, spawnPlayer, applyPhysics, state: () => ({ currentAnim, isAttacking, touching, dashTimer, stopTimer, sliding: slide.on, airJumpReady, airKickReady, wallSlideHOffset, landTimer, physSource, doubleJump: { t: doubleJump.t, angle: doubleJump.angle } }), pause: v => { paused = v; } };
   last = performance.now(); requestAnimationFrame(frame);
 })();
 </script>
