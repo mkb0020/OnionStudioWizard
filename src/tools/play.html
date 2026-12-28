@@ -2772,12 +2772,12 @@ function catLights() { return catSpells.filter(c => !c.done && c.hx !== null).sl
 /* ---------- PRECISION VASES: BREAKABLE PROPS ----------
    ART: map/precisionVases.png, 2 x 2 CELLS (0 WIDE + ROUND HANDLES, 1 TALL + SQUARE HANDLES, 2 SLIM, 3 WIDE SHOULDERS). EACH VASE IS FOUND INSIDE ITS CELL BY ITS PIXELS,
    SO THE SHEET CAN BE REDRAWN (NEW COLOURS, HIGHER RESOLUTION, NOT CENTRED) WITHOUT TOUCHING ANY NUMBERS HERE.
-   cell = WORLD PX ONE CELL IS DRAWN AT. hit = HITBOX AS A SHARE OF THE VASE'S OWN WIDTH / HEIGHT. NOVA WALKS PAST THEM, ONLY A BLOW BREAKS THEM.
+   cell = WORLD PX ONE CELL IS DRAWN AT. maxCell = BIGGER SHEETS ARE SHRUNK TO THIS MANY PX PER CELL ON LOAD, SO CUTTING THE SHARDS NEVER HITCHES. hit = HITBOX AS A SHARE OF THE VASE'S OWN WIDTH / HEIGHT. NOVA WALKS PAST THEM, ONLY A BLOW BREAKS THEM.
    test = [VASE, WORLD X, TILES ABOVE THE GROUND]; map = [VASE, CELLS RIGHT OF THE PLAYER SPAWN]. respawn = SECONDS UNTIL A BROKEN ONE IS BACK (0 = ONLY R / A NEW LEVEL BRINGS IT BACK).
    THE BLOW: strikeBoxes() IS NOVA'S REAL REACH RIGHT NOW. SLASH / KICK ONLY COUNT ON THE FRAMES LISTED IN STRIKE (SHEET NUMBERS), SO A WIND-UP BREAKS NOTHING.
    box = [x0, y0, x1, y1] ART PX IN THE 400 PX CELL, FACING RIGHT. F1 SHOWS THE VASE BOXES (YELLOW) AND THE STRIKE BOXES (ORANGE). TEST HOOKS window.__play.vases / strikeBoxes(). */
 const VASES = {
-  on: true, src: 'assets/images/map/precisionVases.png', cols: 2, rows: 2, cell: 100, hit: { w: 0.9, h: 0.96 },
+  on: true, src: 'assets/images/map/precisionVases.png', cols: 2, rows: 2, cell: 100, maxCell: 300, hit: { w: 0.9, h: 0.96 },
   test: [[0, 215, 0], [2, 300, 0], [1, 455, 5], [3, 545, 5], [1, 850, 0], [0, 930, 0], [3, 1200, 0]],
   map: [[0, 3], [2, 5], [1, 9], [3, 12], [0, 18]],
   pieces: 20, edge: 'rgba(255,199,255,.6)', life: [5, 7], respawn: 12, fadeIn: 0.5,
@@ -2796,9 +2796,9 @@ function spawnVases() {
 }
 function resetVases() { vaseBursts.length = 0; for (const v of vases) { v.broken = false; v.t = VASES.fadeIn; } }
 function cutVases(im) {   // SHEET -> ONE TIGHT CANVAS PER VASE
-  const V = VASES, cw = Math.floor(im.naturalWidth / V.cols), ch = Math.floor(im.naturalHeight / V.rows); V.art = [];
+  const V = VASES, sw = Math.floor(im.naturalWidth / V.cols), sh = Math.floor(im.naturalHeight / V.rows), f = Math.min(1, V.maxCell / sw), cw = Math.round(sw * f), ch = Math.round(sh * f); V.art = [];
   for (let i = 0; i < V.cols * V.rows; i++) {
-    const c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, (i % V.cols) * cw, Math.floor(i / V.cols) * ch, cw, ch, 0, 0, cw, ch);
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(im, (i % V.cols) * sw, Math.floor(i / V.cols) * sh, sw, sh, 0, 0, cw, ch);
     const d = g.getImageData(0, 0, cw, ch).data; let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (d[(y * cw + x) * 4 + 3] > 60) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     if (x1 < 0) { V.art.push(null); continue; }   // EMPTY CELL
