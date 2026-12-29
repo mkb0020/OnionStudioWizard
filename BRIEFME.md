@@ -138,6 +138,8 @@
  - [x] PLAY first pass: plain-JS Canvas 2D port of the Kaplay playground (core loop, movement, sprites, physics from character.json). (tested in a headless browser; needs a first look in the real app)
  - [x] Tile Lab (TILE//LAB) as a Wizard tool, first pass. (tested in a headless browser; needs a first look in the real app)
  - [x] Glitch Lab cloud room with Orphrael, hanging clouds, thunder and rain (Step 26, Dec 27)
+ - [x] Glitch Lab giant chess room: a giant hand moves crystal pieces (Step 27, Dec 29)
+ - [ ] Giant chess: decide what the landings do (glitches, datamosh, game rules). `onLand` / `onTouch` are ready for it
  - [ ] Orphrael next: MK to judge fps + feel in the real app; more strange things for his room; more attacks (feather shots, hoof slam), his health + damage to Nova; then copy orphrael.js, hangingClouds.js and datamosh.js into AstralRelicism
  - [x] Maps drive PLAY: save a Tile Lab map to the library, pick it in PLAY (Step 8).
  - [x] Cape Lab as a Wizard tool, first pass (Step 9). (tested in a headless browser; needs a first look in the real app)
@@ -585,6 +587,16 @@
 - **Sky** = `bg.png` darkened + `arches.png` + the checkered floor from `clocks.png`, painted once per size. Sounds are filtered-noise placeholders.
 - No damage yet: a bolt that lands only makes Nova flicker.
 - Tests: `tests/hangingClouds.test.mjs`, `tests/orphrael.test.mjs`. Checked in headless Chrome; needs a first look in the real app (frame rate on the Dell).
+
+### Step 27 as built (Glitch Lab: giant chess room, Dec 29 2026)
+- **Files:** `src/js/giantChess.js` (`window.GiantChess`, no DOM besides canvases, API in its header), third choice in the ROOM picker and in BREAKS INTO. Tests: `tests/giantChess.test.mjs`.
+- **What it is:** a giant clawed arm (no body, ever) plays with green crystal pieces in the purple hall. Four pawns stand in the z-direction, with king, queen, bishop, knight and rook behind them, starting on the right. Click a piece then a lit tile, press M for a random move, or let her play on her own. No chess rules yet.
+- **The hand** is a code puppet cut from MK's parts and turned around MK's joint dots. Four drawn poses (pinch, half open, wide open, bent wrist) are blended. The wrist is a "sleeve" of thin slices, each turned a little more than the last, so there are no gaps or corners. When she reaches, the wrist leads: the hand tips up and opens, the wrist drops, the pointer closes first, then middle, ring, pinky.
+- **Art:** `chessHandRig.png` + `json_files/glitchRooms/chess_hand_rig.json` are baked from `parts.png` + `chessHand.png`. After redrawing the hand run `python scripts/bake_chess_hand.py` (needs pillow, numpy, scipy). If the joints move, update REST / HALF / OPEN / BENT in `giantChess.js` from the dots sheet. Pieces and room load straight from their sheets. `hand.png` is the CLOCK's hand.
+- **Landing:** the near edge touches first (`onTouch`), then gravity drops the far side (`onLand(name, x, y, power)`, king = 1). The screen shakes by piece weight; reduced motion turns that off. Glitches are not hooked up yet.
+- **Layers:** the room and back mist go through the datamosh; pieces and hand, then Nova, then the columns and near mist are drawn clean. Nova walks on the ledge in front (`chessFloor`).
+- The floor shows four rows, so the five back pieces squeeze up. The room art is 1000 px wide shown at 1920, so a 1920 version would look sharper.
+- Not yet seen in the real Tauri window or checked for speed on MK's laptop. MIST = 0 is the first thing to try if it is slow.
 
 ### Rig Lab: hood, scarf and part visibility (Nov 24 2026)
 - Hood and scarf are their own parts (`ART_NAMES`, frames 1 and 2). Draw order at the top: head, then scarf, then hood (the scarf goes under the hood). The hood rides the head exactly; the scarf rides a blend of chest and head set by **Body → Scarf follows head** (`scarfFollow`, 0 = chest, 1 = head, default .5, saved in `shared.body`). **Body → Scarf tilt °** (`scarfTilt`, default 0) adds a fixed rotation about the scarf pivot. The chest/head angle blend wraps the short way round (chRot can be about -295° = +65°).

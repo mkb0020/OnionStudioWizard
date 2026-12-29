@@ -68,14 +68,14 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
 <body>
 <header>
   <h1>GLITCH<span>//</span>LAB</h1>
-  <p>Drag on the room to smear it. Arrow keys walk Nova, Space jumps, G breaks the room. In the cloud room: grab and throw the clouds, T = thunder, B = Orphrael strikes.</p>
+  <p>Drag on the room to smear it. Arrow keys walk Nova, Space jumps, G breaks the room. In the cloud room: grab and throw the clouds, T = thunder, B = Orphrael strikes. In the chess room: click a piece, then a lit tile, or M for a random move.</p>
 </header>
 <main>
   <div id="stage"><canvas id="view"></canvas><div id="status">LOADING...</div></div>
   <aside>
     <div class="box">
       <h2>ROOM</h2>
-      <select id="home" aria-label="Room"><option value="clock">Inside the clock</option><option value="sky">Clouds + Orphrael</option></select>
+      <select id="home" aria-label="Room"><option value="clock">Inside the clock</option><option value="sky">Clouds + Orphrael</option><option value="chess">Giant chess</option></select>
     </div>
     <div class="box" id="bossBox">
       <h2>ORPHRAEL + CLOUDS</h2>
@@ -84,6 +84,12 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
       <p class="hint">Drag a cloud to throw it. Two clouds hitting hard = thunder. Nova can stand on them.</p>
       <button id="tClouds">MOVE CLOUDS</button><button id="cAdd">ADD</button><button id="cDel">REMOVE</button><button id="cKind">NEXT CLOUD</button><button id="cReset">RESET CLOUDS</button>
       <div class="sl" id="csizeBox"><b>SIZE OF THE PICKED CLOUD <i id="v_csize"></i></b><input type="range" id="csize" min="90" max="460" step="2" aria-label="Size of the picked cloud"></div>
+    </div>
+    <div class="box" id="chessBox">
+      <h2>GIANT CHESS</h2>
+      <button id="gMove">RANDOM MOVE (M)</button><button id="gSetup">SET UP AGAIN</button>
+      <label class="row"><input type="checkbox" data-k="chessAuto"> SHE PLAYS ON HER OWN</label>
+      <p class="hint">Click a piece, then a lit tile, and she moves it there. Drag anywhere else to smear.</p>
     </div>
     <div class="box">
       <h2>PEN</h2>
@@ -97,7 +103,7 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
     <div class="box">
       <h2>BREAK THE ROOM</h2>
       <button id="break">BREAK IT (G)</button><button id="clean">CLEAN UP</button>
-      <div class="sl"><b>BREAKS INTO</b><select id="into" aria-label="Breaks into"><option value="eyes">Eyes + teeth (placeholder)</option><option value="sky">Clouds + Orphrael</option><option value="clock">Inside the clock</option><option value="pic">My picture</option></select></div>
+      <div class="sl"><b>BREAKS INTO</b><select id="into" aria-label="Breaks into"><option value="eyes">Eyes + teeth (placeholder)</option><option value="sky">Clouds + Orphrael</option><option value="clock">Inside the clock</option><option value="chess">Giant chess</option><option value="pic">My picture</option></select></div>
       <button id="pick">LOAD A PICTURE</button><input type="file" id="file" accept="image/*" hidden>
       <p class="hint">Or drop a picture on the window. It is not saved with the settings.</p>
       <label class="row"><input type="checkbox" data-k="eyeBreaks"> TOUCHING THE PENDULUM EYE BREAKS IT</label>
@@ -114,9 +120,10 @@ select{width:100%;background:#37025a;color:var(--cyan);border:1px solid var(--hi
 <script src="js/datamosh.js"></script>
 <script src="js/orphrael.js"></script>
 <script src="js/hangingClouds.js"></script>
+<script src="js/giantChess.js"></script>
 <script>
 'use strict';
-/* GLITCH LAB: TEST BENCH FOR THE SURREAL "FEVER DREAM" ROOMS. FIRST ROOM = INSIDE THE CLOCK, SECOND = CLOUDS + ORPHRAEL (SEE "THE CLOUD ROOM" BELOW).
+/* GLITCH LAB: TEST BENCH FOR THE SURREAL "FEVER DREAM" ROOMS. FIRST ROOM = INSIDE THE CLOCK, SECOND = CLOUDS + ORPHRAEL (SEE "THE CLOUD ROOM" BELOW), THIRD = GIANT CHESS (js/giantChess.js).
    ART: glitchRooms/clocks.png, 5 x 2 FRAMES OF 1000 PX: 0 BACKGROUND, 1 SMALL GEARS (4 x 4 GRID OF 250), 2 BIG CLOCK, 3 HAND, 4 ARCH + CHECKERS + STONE (16:9),
         5 CHECKERS, 6 EYEBALL, 7 EYELID OPEN, 8 EYELID CLOSED, 9 PENDULUM. PLATFORMS ARE PLACEHOLDERS CUT FROM THE STONE IN FRAME 4.
    LAYERS: [ BACKGROUND, BACK GEARS, CLOCK, NUMBERS, HAND, ARCH, FRONT GEARS ] -> js/datamosh.js -> [ PENDULUM, PLATFORMS, NOVA ] ALWAYS CLEAN ON TOP.
@@ -143,7 +150,8 @@ const DEF = {
   sBg: true, sBack: true, sClock: true, sNum: true, sHand: true, sArch: true, sFront: true, sPlat: true, sEye: true, archClean: false,
   bays: 1, floor: 980, pads: 12, padR: 346, eyeLen: 600, eyeSize: 230, swing: 0.5, blink: 3.5, chain: false, outline: false, dim: 0, eyeBreaks: true, into: 'eyes', gears: GEARS0,
   home: 'clock', clouds: CLOUDS0, stand: true, wind: 1, rain: 1, thunderGap: 9, shake: 1, flash: .5, sound: true, vol: .5, sArches: true, night: .5, rainGlitch: .5,
-  sBoss: true, bossAuto: true, bossGap: 3.5, bossSize: .62, bossX: 960, bossY: 370, warn: .8, bossColor: '#ffb066', bossDrift: 1, bossGlow: .8 };
+  sBoss: true, bossAuto: true, bossGap: 3.5, bossSize: .62, bossX: 960, bossY: 370, warn: .8, bossColor: '#ffb066', bossDrift: 1, bossGlow: .8,
+  chessAuto: true, chessGap: .8, chessSpeed: 1, pieceSize: .31, handSize: .8, armTilt: 30, handRest: 74, handReach: 46, fingerSpread: 285, landLean: 3.5, chessShake: 1, mist: 1, chessFloor: 960 };
 const PANEL = {
   'TIME': [['timeFollows', 'TIME ONLY MOVES WHEN NOVA DOES (LEFT = REWIND)'], ['speed', 'CLOCK SPEED', 0, 4, .05], ['gearSpeed', 'SMALL GEARS', 0, 3, .05], ['ringSpeed', 'OUTER RING OF THE BIG CLOCK', -1, 1, .01], ['numSpeed', 'NUMBERS AROUND THE CLOCK', -2, 2, .05], ['handSpeed', 'HAND (0 = STAYS PUT)', -2, 2, .05], ['fps', 'BACKDROP FRAMES PER SECOND (LOW = STOP-MOTION)', 4, 60, 1]],
   'NUMBERS': [['numR', 'DISTANCE FROM THE MIDDLE', 60, 400, 1], ['numSize', 'SIZE', 15, 120, 1], ['numGlitch', 'SCRAMBLE', 0, 1, .01], ['numColor', 'COLOR', 'color'], ['numUp', 'KEEP THE NUMBERS UPRIGHT']],
@@ -152,6 +160,7 @@ const PANEL = {
   'ROOM': [['bays', 'ROOM WIDTH (SCREENS)', 1, 3, 1], ['floor', 'FLOOR LINE', 800, 1070, 1], ['outline', 'LIGHT OUTLINE ON NOVA'], ['pads', 'PLATFORMS AROUND THE CLOCK', 0, 16, 1], ['padR', 'PLATFORM CIRCLE SIZE', 120, 500, 2]],
   'CLOUD ROOM': [['stand', 'NOVA CAN STAND ON THE CLOUDS'], ['wind', 'WIND', 0, 4, .05], ['rain', 'RAIN', 0, 4, .05], ['thunderGap', 'SECONDS BETWEEN THUNDER (0 = ONLY WHEN YOU DO IT)', 0, 30, .5], ['shake', 'SCREEN SHAKE', 0, 2.5, .05], ['flash', 'FLASH', 0, 1, .02], ['rainGlitch', 'THUNDER GLITCHES THE ROOM', 0, 2, .05], ['night', 'HOW DARK THE SKY IS', 0, .9, .02], ['sArches', 'ARCHES'], ['sound', 'SOUND (PLACEHOLDER)'], ['vol', 'VOLUME', 0, 1, .02]],
   'ORPHRAEL': [['sBoss', 'SHOW HIM'], ['bossGap', 'SECONDS BETWEEN MOVES', .5, 10, .1], ['warn', 'WARNING BEFORE THE BOLT', .35, 1.6, .05], ['bossSize', 'SIZE', .3, 1, .01], ['bossX', 'LEFT / RIGHT', 200, 1720, 5], ['bossY', 'UP / DOWN', 200, 700, 5], ['bossDrift', 'DRIFT', 0, 4, .05], ['bossGlow', 'LIGHTNING GLOW', 0, 1.5, .05], ['bossColor', 'LIGHTNING COLOR', 'color']],
+  'CHESS ROOM': [['chessGap', 'SECONDS BETWEEN MOVES', 0, 10, .1], ['chessSpeed', 'HER SPEED', .2, 2, .05], ['handSize', 'HAND SIZE', .4, 1.2, .01], ['pieceSize', 'PIECE SIZE', .18, .45, .01], ['armTilt', 'ARM: HOW STEEP', 10, 50, 1], ['handRest', 'HAND HANGS (AT REST)', 50, 100, 1], ['handReach', 'HAND TIPS UP WHEN REACHING (LOWER = MORE)', 30, 80, 1], ['fingerSpread', 'FINGERS OPEN WHEN REACHING', 150, 340, 5], ['landLean', 'PIECES LEAN WHEN THEY TOUCH DOWN', 0, 12, .5], ['chessShake', 'LANDING SHAKE', 0, 3, .05], ['mist', 'MIST', 0, 2, .05], ['chessFloor', 'WHERE NOVA WALKS', 930, 1060, 1]],
   'PENDULUM EYE': [['eyeSize', 'SIZE', 80, 420, 5], ['eyeLen', 'ROD LENGTH', 150, 900, 5], ['swing', 'SWING', 0, 1.2, .02], ['blink', 'SECONDS BETWEEN BLINKS', .4, 12, .1], ['chain', 'CHAIN INSTEAD OF A ROD']] };
 
 const $ = id => document.getElementById(id), cv = $('view'), ctx = cv.getContext('2d'), stage = $('stage'), clone = o => JSON.parse(JSON.stringify(o));
@@ -164,8 +173,10 @@ if (new URLSearchParams(location.search).has('fresh')) C = clone(DEF);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (_) {} };
 let W = RW, Q = 1, clk = 0, real = 0, room = 'clock', D = null, scene = null, sctx = null, crunched = null, view = { s: 1, d: 1, ox: 0, oy: 0 }, tool = 'Smear', pick = -1, undoStack = [], picture = null, cool = 0;
 const ART = {}, IMG = {}, LINE = {}, feet = {};
-const sky = () => room === 'sky';
+const sky = () => room === 'sky', chess = () => room === 'chess', ground = () => chess() ? C.chessFloor : C.floor;   // THE CHESS ROOM HAS ITS OWN LEDGE FOR NOVA
 const M = new HangingClouds([], { onThunder: thunder }), O = Orphrael.create({ onStrike: boltHit, onSlam: () => { shake = Math.max(shake, .45); noise(.5, 130, .35); }, onWarn: () => noise(.18, 2600, .5, 'bandpass') });
+const G = GiantChess.create();   // THE GIANT HAND. onLand(name, x, y, power) IS THE HOOK FOR LANDING GLITCHES
+let gpick = null, gover = null, gtile = null;
 let shake = 0, glare = 0, hurt = 0, storm = 4, wait = 2.5, plan = [], cpick = -1, grabbed = -1;
 
 /* ---------- ART ---------- */
@@ -179,14 +190,14 @@ const cut = (im, x, y, w, h) => { const c = canvas(w, h); c.getContext('2d').dra
 async function loadArt() {
   $('status').textContent = 'LOADING...'; delete $('status').dataset.err;
   try {
-    const [sh, idle, run, jump, orph, puffs, skyBg, arches] = await Promise.all([load(SHEET), ...['idle', 'run', 'jump'].map(n => load('assets/images/nova/sprites/' + n + '.png')), ...['Orphrael', 'clouds', 'bg', 'arches'].map(n => load(ROOMS + n + '.png'))]);
+    const [sh, idle, run, jump, orph, puffs, skyBg, arches, board, men, rig, info] = await Promise.all([load(SHEET), ...['idle', 'run', 'jump'].map(n => load('assets/images/nova/sprites/' + n + '.png')), ...['Orphrael', 'clouds', 'bg', 'arches', 'chessboard_sheet_1000px_3x1', 'chess_sheet_1000px_3x2', 'chessHandRig'].map(n => load(ROOMS + n + '.png')), fetch('json_files/glitchRooms/chess_hand_rig.json?v=' + Date.now()).then(r => { if (!r.ok) throw new Error('COULD NOT LOAD chess_hand_rig.json'); return r.json(); })]);
     const f = i => cut(sh, i % 5 * FR, Math.floor(i / 5) * FR, FR, FR);
     ART.bg = f(0); ART.hand = f(3); ART.arch = f(4); ART.check = f(5); const g = f(1);
     ART.gears = []; for (let i = 0; i < 16; i++) { const c = cut(g, i % 4 * 250, Math.floor(i / 4) * 250, 250, 250), b = box(c); if (b) ART.gears.push({ im: c, across: Math.max(b[2], b[3]) }); }
     ART.face = f(2); ART.ring = f(2);
     let c = ART.ring.getContext('2d'); c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.arc(CLOCK.x, CLOCK.y, CLOCK.gap, 0, TAU); c.fill();
     c = ART.face.getContext('2d'); c.globalCompositeOperation = 'destination-in'; c.beginPath(); c.arc(CLOCK.x, CLOCK.y, CLOCK.gap, 0, TAU); c.fill();
-    fitArt(); buildEye(f); buildPads(); skyBake = null; ART.skyBg = skyBg; ART.arches = arches; M.setArt(puffs); O.setColor(C.bossColor); O.setArt(orph); hang();
+    fitArt(); buildEye(f); buildPads(); skyBake = null; ART.skyBg = skyBg; ART.arches = arches; M.setArt(puffs); O.setColor(C.bossColor); O.setArt(orph); G.setArt({ room: board, pieces: men, rig, info }); hang();
     Object.assign(IMG, { idle, run, jump }); for (const k in IMG) { feet[k] = footGaps(IMG[k]); LINE[k] = outlined(IMG[k]); }
   } catch (e) { $('status').dataset.err = e.message; }
 }
@@ -275,6 +286,14 @@ function stepSky(dt) {
   M.step(dt, { wind: C.wind, rain: C.rain, floor: C.floor }); moves(dt);
   Object.assign(O.S, { warn: C.warn, drift: C.bossDrift, glow: C.bossGlow }); O.x = C.bossX; O.y = C.bossY; O.k = C.bossSize; if (C.sBoss) O.step(dt, N.x, N.y - 80);
 }
+/* ---------- THE CHESS ROOM ---------- js/giantChess.js DOES THE MOVING. THE ROOM GOES THROUGH THE DATAMOSH; PIECES, HAND, NOVA AND THE COLUMNS ARE DRAWN CLEAN ON TOP */
+function stepChess(dt) {
+  Object.assign(G.S, { auto: C.chessAuto && !gpick, wait: C.chessGap, speed: C.chessSpeed, piece: C.pieceSize, hand: C.handSize, arm: C.armTilt, rest: C.handRest, grab: C.handRest + 5, place: C.handRest + 3, reach: C.handReach, spread: C.fingerSpread, lean: C.landLean, shake: C.chessShake, mist: C.mist }); G.step(dt);
+}
+function chessPen(p) {   // TRUE = THE PEN WAS FOR THE GAME, NOT FOR SMEARING
+  const t = gpick && G.tileAt(p.x, p.y); if (t) { if (G.move(gpick, t)) gpick = null; return true; }
+  const m = G.pieceAt(p.x, p.y); if (m) { gpick = m === gpick ? null : m; return true; } gpick = null; return false;
+}
 function drawSkyFront(c) { M.drawRain(c); M.draw(c, o => o.row % 10 > 1); M.draw(c, o => o.row % 10 === 1); if (C.sBoss) O.draw(c); }
 /* PLACEHOLDER SOUNDS: FILTERED NOISE. SWAP FOR REAL FILES (js/audio.js) LATER */
 let AC = null, HISS = null; const wake = () => { if (!C.sound || AC) return; try { AC = new AudioContext(); HISS = AC.createBuffer(1, AC.sampleRate * 3, AC.sampleRate); const d = HISS.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } catch (_) { AC = null; } };
@@ -309,7 +328,7 @@ function drawEyesRoom(c) {   // IN GAME PX
     for (const [y, h] of [[-10, top], [H + 10, -(H - fy) * .85]]) { c.beginPath(); c.moveTo(x + 4, y); c.quadraticCurveTo(x + w * .15, y + h * .7, x + w / 2, y + h); c.quadraticCurveTo(x + w * .85, y + h * .7, x + w - 4, y); c.fill(); c.stroke(); } }
 }
 function drawPicture(c) { const s = Math.max(W / picture.width, H / picture.height); c.fillStyle = '#0A0314'; c.fillRect(0, 0, W, H); c.drawImage(picture, (W - picture.width * s) / 2, (H - picture.height * s) / 2, picture.width * s, picture.height * s); }
-function enter() { if (typeof N.on === 'number') N.on = null; grabbed = -1; M.c.forEach(c => { c.held = null; }); plan = []; wait = 2.5; O.S.guard = O.S.peek = false; show(); }   // A FRESH START IN WHICHEVER ROOM THIS IS
+function enter() { if (typeof N.on === 'number') N.on = null; gpick = gover = gtile = null; grabbed = -1; M.c.forEach(c => { c.held = null; }); plan = []; wait = 2.5; O.S.guard = O.S.peek = false; show(); }   // A FRESH START IN WHICHEVER ROOM THIS IS
 function breakRoom() {
   const into = C.into === 'pic' && picture ? 'pic' : C.into === 'pic' || C.into === C.home ? 'eyes' : C.into; room = room === C.home ? into : C.home; enter(); D.breakRoom(N.x * Q, (N.y - 80) * Q, { swirl: C.swirl, push: C.push }); cool = 2.5; renderScene();
 }
@@ -321,7 +340,7 @@ function rebuild() {   // NEW SIZE, SHARPNESS OR BLOCKS
 }
 function renderScene() {
   const c = sctx; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#0A0314'; c.fillRect(0, 0, scene.width, scene.height);
-  c.setTransform(Q, 0, 0, Q, 0, 0); if (room === 'clock') drawClockRoom(c); else if (sky()) drawSkyRoom(c); else if (room === 'pic') drawPicture(c); else drawEyesRoom(c);
+  c.setTransform(Q, 0, 0, Q, 0, 0); if (room === 'clock') drawClockRoom(c); else if (sky()) drawSkyRoom(c); else if (chess()) for (let b = 0; b < C.bays; b++) { c.save(); c.translate(b * RW, 0); c.beginPath(); c.rect(0, 0, RW, H); c.clip(); G.drawBack(c); c.restore(); } else if (room === 'pic') drawPicture(c); else drawEyesRoom(c);
 }
 function backdrop(dt) {
   renderScene(); if (C.drip) D.drip(C.drip * C.bays, dt); let g = null;
@@ -332,7 +351,7 @@ function backdrop(dt) {
 /* ---------- PLATFORMS + PENDULUM ---------- */
 const PADW = 116;
 function pads(t) {   // [X MIDDLE, TOP, HALF WIDTH IF NOT PADW / 2] IN GAME PX. THEY RIDE AROUND THE CLOCK BUT STAY LEVEL
-  if (sky()) return C.stand ? M.tops().map((p, i) => M.c[i].row ? p : [-9999, -9999, 1]) : []; const out = []; if (C.sPlat) for (let b = 0; b < C.bays; b++) for (let i = 0; i < C.pads; i++) { const a = i / C.pads * TAU + t * C.numSpeed; out.push([b * RW + ART.clock.x + Math.sin(a) * C.padR, ART.clock.y - Math.cos(a) * C.padR]); } return out;
+  if (chess()) return []; if (sky()) return C.stand ? M.tops().map((p, i) => M.c[i].row ? p : [-9999, -9999, 1]) : []; const out = []; if (C.sPlat) for (let b = 0; b < C.bays; b++) for (let i = 0; i < C.pads; i++) { const a = i / C.pads * TAU + t * C.numSpeed; out.push([b * RW + ART.clock.x + Math.sin(a) * C.padR, ART.clock.y - Math.cos(a) * C.padR]); } return out;
 }
 function drawPads(c) { pads(clk).forEach(([x, y], i) => { c.fillStyle = '#0b0a2b'; c.fillRect(x - PADW / 2 - 3, y - 1, PADW + 6, 34); c.drawImage(ART.pads[i % ART.pads.length], x - PADW / 2, y, PADW, 30); }); }
 function bob(b) { const a = Math.sin((C.timeFollows ? clk : real) * 1.5 + b) * C.swing, px = b * RW + RW / 2, py = -40; return { a, px, py, x: px - Math.sin(a) * C.eyeLen, y: py + Math.cos(a) * C.eyeLen }; }   // x, y = MIDDLE OF THE EYE
@@ -350,8 +369,8 @@ function drawPendulum(c) {
 /* ---------- NOVA (SAME NUMBERS AS ROOM LAB) ---------- */
 const N = { x: 330, y: DEF.floor, vx: 0, vy: 0, face: 1, t: 0, on: 'floor' }, GRAV = 2400, JUMP = 940, SPEED = 320, keys = {};
 function step(dt) {
-  const d = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), fy = C.floor, was = pads(clk); real += dt; cool -= dt; N.vx = d * SPEED; if (d) N.face = d; N.t += dt;
-  clk += dt * C.speed * (C.timeFollows ? d : 1); if (sky()) stepSky(dt); hurt -= dt; shake *= Math.exp(-dt * 4.5); glare *= Math.exp(-dt * 5); const now = pads(clk);
+  const d = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), fy = ground(), was = pads(clk); real += dt; cool -= dt; N.vx = d * SPEED; if (d) N.face = d; N.t += dt;
+  clk += dt * C.speed * (C.timeFollows ? d : 1); if (sky()) stepSky(dt); if (chess()) stepChess(dt); hurt -= dt; shake *= Math.exp(-dt * 4.5); glare *= Math.exp(-dt * 5); const now = pads(clk);
   if (typeof N.on === 'number') { if (now[N.on] && was[N.on]) { N.x += now[N.on][0] - was[N.on][0]; N.y = now[N.on][1]; if (Math.abs(N.x - now[N.on][0]) > (now[N.on][2] || PADW / 2) + 12) N.on = null; } else N.on = null; }
   if (keys.jump && N.on !== null) { N.vy = -JUMP; N.on = null; } keys.jump = false;
   N.x = Math.max(25, Math.min(W - 25, N.x + N.vx * dt));
@@ -360,7 +379,7 @@ function step(dt) {
     if (N.vy > 0) now.forEach(([x, y, half = PADW / 2], i) => { if (N.on === null && was[i] && Math.abs(N.x - x) < half + 12 && y0 <= was[i][1] + 2 && N.y >= y) { N.on = i; N.y = y; if (sky() && M.c[i]) M.c[i].dv += N.vy * .16; N.vy = 0; } });
     if (N.on === null && N.y >= fy) { N.y = fy; N.vy = 0; N.on = 'floor'; } }
   const vy = N.on === null ? N.vy : 0; if (C.trail > 0 && Math.hypot(N.vx, vy) > 60) D.stamp(N.x * Q, (N.y - 80) * Q, C.trailR * Q, N.vx * C.trail * .06 * Q, vy * C.trail * .04 * Q);
-  if (C.sEye && !sky() && C.eyeBreaks && cool <= 0) for (let b = 0; b < C.bays; b++) { const p = bob(b); const dx = Math.max(0, Math.abs(p.x - N.x) - 20), dy = Math.max(0, N.y - 148 - p.y, p.y - N.y); if (Math.hypot(dx, dy) < C.eyeSize / 2) { breakRoom(); break; } }
+  if (C.sEye && !sky() && !chess() && C.eyeBreaks && cool <= 0) for (let b = 0; b < C.bays; b++) { const p = bob(b); const dx = Math.max(0, Math.abs(p.x - N.x) - 20), dy = Math.max(0, N.y - 148 - p.y, p.y - N.y); if (Math.hypot(dx, dy) < C.eyeSize / 2) { breakRoom(); break; } }
 }
 function drawNova() {
   const k = N.on === null ? 'jump' : N.vx ? 'run' : 'idle', im = IMG[k]; if (!im) return;
@@ -376,11 +395,12 @@ function resize() {
 function draw() {
   const { s, ox, oy } = view; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(s, 0, 0, s, ox, oy); ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); ctx.imageSmoothingQuality = 'high';
   if (shake > .02 && C.shake) ctx.translate(Math.sin(real * 71) * 20 * shake * C.shake, Math.cos(real * 57) * 15 * shake * C.shake);
+  if (chess()) { const j = G.shake(); if (j[0] || j[1]) { ctx.drawImage(D.out, 0, 0, W, H); ctx.translate(...j); } }   // THE STILL COPY UNDERNEATH FILLS THE EDGES
   ctx.drawImage(D.out, 0, 0, W, H);
   if (C.tear > 0) { const t = Math.floor(real * 9); for (let i = 0; i < 9; i++) if (hash(t, i) < C.tear * .7) { const y = hash(t, i + 9) * H, h = 6 + hash(t, i + 18) * 70, off = (hash(t, i + 27) - .5) * 260 * C.tear; ctx.drawImage(D.out, 0, y * Q, D.w, h * Q, off, y, W, h); ctx.fillStyle = off > 0 ? 'rgba(0,255,255,.16)' : 'rgba(220,76,232,.16)'; ctx.fillRect(0, y, W, h); } }
   if (C.dim > 0) { ctx.fillStyle = `rgba(23,0,50,${C.dim})`; ctx.fillRect(0, 0, W, H); }
   if (C.archClean && room === 'clock') for (let b = 0; b < C.bays; b++) { ctx.save(); ctx.translate(b * RW, 0); ctx.beginPath(); ctx.rect(0, 0, RW, H); ctx.clip(); drawFrontLayers(ctx); ctx.restore(); }
-  if (sky()) drawSkyFront(ctx); else { if (C.sEye) drawPendulum(ctx); if (C.sPlat) drawPads(ctx); } drawNova();
+  if (sky()) drawSkyFront(ctx); else if (chess()) G.draw(ctx, { picked: gpick, over: gover, tile: gtile }); else { if (C.sEye) drawPendulum(ctx); if (C.sPlat) drawPads(ctx); } drawNova(); if (chess()) for (let b = 0; b < C.bays; b++) { ctx.save(); ctx.translate(b * RW, 0); G.drawFront(ctx); ctx.restore(); }
   if (tool === 'Gears') C.gears.forEach(([, x, y, size, , f], i) => { ctx.strokeStyle = i === pick ? '#00ffff' : f ? '#ff69b4' : '#67FEBD'; ctx.lineWidth = i === pick ? 6 : 2; ctx.beginPath(); ctx.arc(x, y, size / 2, 0, TAU); ctx.stroke(); });
   if (tool === 'Clouds' && sky()) M.c.forEach((o, i) => { const p = M.pos(o), [w, h] = M.half(o); ctx.strokeStyle = i % C.clouds.length === cpick ? '#00ffff' : ['#9090C0', '#67FEBD', '#ff69b4'][o.row % 10] || '#fecd39'; ctx.lineWidth = i % C.clouds.length === cpick ? 6 : 2; ctx.beginPath(); ctx.ellipse(p.x, p.y, w, h, 0, 0, TAU); ctx.stroke(); });
   ctx.restore();
@@ -389,7 +409,7 @@ let last = 0, acc = 0, bgAcc = 0, fps = 60;
 function frame(t) {
   const dt = Math.min((t - last) / 1000, .1); last = t; if (dt > 0) fps += (1 / dt - fps) * .05; acc += dt; while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; }
   bgAcc += dt; if (bgAcc >= 1 / C.fps - .002) { backdrop(bgAcc); bgAcc = 0; } draw();
-  $('status').textContent = $('status').dataset.err || `${Math.round(fps)} FPS  |  ${Math.round(D.active / (D.cols * D.rows) * 100)}% MOSHED  |  ` + (sky() ? `ORPHRAEL: ${C.sBoss ? O.state.toUpperCase() : 'HIDDEN'}  |  ${M.drops.length} RAINDROPS` : tool === 'Gears' ? (pick < 0 ? 'CLICK A GEAR TO PICK IT' : `GEAR ${C.gears[pick][0] + 1}  X ${Math.round(C.gears[pick][1])}  Y ${Math.round(C.gears[pick][2])}  ${C.gears[pick][5] ? 'FRONT' : 'BACK'}`) : ART.eye ? 'PLATFORMS ARE PLACEHOLDERS' : 'PLATFORMS + EYE ARE PLACEHOLDERS');
+  $('status').textContent = $('status').dataset.err || `${Math.round(fps)} FPS  |  ${Math.round(D.active / (D.cols * D.rows) * 100)}% MOSHED  |  ` + (sky() ? `ORPHRAEL: ${C.sBoss ? O.state.toUpperCase() : 'HIDDEN'}  |  ${M.drops.length} RAINDROPS` : chess() ? (gpick ? `PICKED THE ${gpick.name.toUpperCase()}: CLICK A LIT TILE` : G.moving ? `MOVING THE ${G.moving.name.toUpperCase()}` : 'CLICK A PIECE TO MOVE IT') : tool === 'Gears' ? (pick < 0 ? 'CLICK A GEAR TO PICK IT' : `GEAR ${C.gears[pick][0] + 1}  X ${Math.round(C.gears[pick][1])}  Y ${Math.round(C.gears[pick][2])}  ${C.gears[pick][5] ? 'FRONT' : 'BACK'}`) : ART.eye ? 'PLATFORMS ARE PLACEHOLDERS' : 'PLATFORMS + EYE ARE PLACEHOLDERS');
   requestAnimationFrame(frame);
 }
 
@@ -399,8 +419,8 @@ $('auto').innerHTML = Object.entries(PANEL).map(([h, rows]) => `<div class="box"
 const inputs = [...document.querySelectorAll('[data-k]')];
 function show() {
   for (const el of inputs) { const k = el.dataset.k; if (el.type === 'checkbox') el.checked = C[k]; else { el.value = C[k]; if ($('v_' + k)) $('v_' + k).textContent = +(+C[k]).toFixed(2); } }
-  $('into').value = C.into; $('home').value = C.home; const inSky = room === 'sky' || C.home === 'sky'; $('bossBox').style.display = inSky ? '' : 'none'; $('oGuard').classList.toggle('on', O.S.guard); $('oPeek').classList.toggle('on', O.S.peek); $('tClouds').classList.toggle('on', tool === 'Clouds'); $('tGears').style.display = $('undo').style.display = room === 'clock' ? '' : 'none';
-  for (const h of $('auto').querySelectorAll('h2')) h.parentNode.style.display = (/^(CLOUD ROOM|ORPHRAEL)$/.test(h.textContent) ? inSky : inSky && C.home === 'sky' ? /^DATAMOSH$/.test(h.textContent) : true) ? '' : 'none';
+  $('into').value = C.into; $('home').value = C.home; const inSky = room === 'sky' || C.home === 'sky', inChess = room === 'chess' || C.home === 'chess'; $('chessBox').style.display = inChess ? '' : 'none'; $('bossBox').style.display = inSky ? '' : 'none'; $('oGuard').classList.toggle('on', O.S.guard); $('oPeek').classList.toggle('on', O.S.peek); $('tClouds').classList.toggle('on', tool === 'Clouds'); $('tGears').style.display = $('undo').style.display = room === 'clock' ? '' : 'none';
+  for (const h of $('auto').querySelectorAll('h2')) h.parentNode.style.display = (/^(CLOUD ROOM|ORPHRAEL)$/.test(h.textContent) ? inSky : /^CHESS ROOM$/.test(h.textContent) ? inChess : /^(sky|chess)$/.test(C.home) ? /^DATAMOSH$/.test(h.textContent) : true) ? '' : 'none';
   const q = C.clouds[cpick]; $('csizeBox').style.display = tool === 'Clouds' ? '' : 'none'; $('csize').disabled = !q; if (q) $('csize').value = q[3]; $('v_csize').textContent = q ? q[3] : '';
   $('gearBox').style.display = tool === 'Gears' ? '' : 'none'; for (const t of ['Smear', 'Gears']) $('t' + t).classList.toggle('on', t === tool);
   const g = C.gears[pick]; $('gsize').disabled = !g; if (g) $('gsize').value = g[3]; $('v_gsize').textContent = g ? Math.round(g[3]) : '';
@@ -415,6 +435,7 @@ $('gKind').onclick = onGear(g => { g[0] = (g[0] + 1) % ART.gears.length; }); $('
 $('gsize').onpointerdown = () => { if (C.gears[pick]) snap(); }; $('gsize').oninput = () => { if (C.gears[pick]) { C.gears[pick][3] = +$('gsize').value; show(); save(); } };
 $('home').onchange = () => { C.home = $('home').value; if (tool !== 'Smear') tool = 'Smear'; if (room !== C.home) { room = C.home; enter(); D.breakRoom(N.x * Q, (N.y - 80) * Q, { swirl: C.swirl, push: C.push }); cool = 2.5; renderScene(); } show(); save(); };
 $('oStrike').onclick = strike; $('oGuard').onclick = () => { O.S.guard = !O.S.guard; O.S.peek = false; plan = []; wait = 4; show(); }; $('oPeek').onclick = () => { O.S.peek = !(O.S.guard && O.S.peek); O.S.guard = true; plan = []; wait = 4; show(); }; $('oFlare').onclick = () => O.flare(); $('oThunder').onclick = clap;
+$('gMove').onclick = () => { gpick = null; G.random(); }; $('gSetup').onclick = () => { gpick = null; G.setup(); };
 const onCloud = fn => () => { fn(); hang(); show(); save(); }; $('tClouds').onclick = () => { tool = tool === 'Clouds' ? 'Smear' : 'Clouds'; cpick = -1; show(); };
 $('cAdd').onclick = onCloud(() => { tool = 'Clouds'; C.clouds.push([C.clouds.length % 4, 960, 400, 220, 2]); cpick = C.clouds.length - 1; }); $('cDel').onclick = onCloud(() => { if (C.clouds[cpick]) C.clouds.splice(cpick, 1); cpick = -1; }); $('cKind').onclick = onCloud(() => { const c = C.clouds[cpick]; if (c) c[0] = (c[0] + 1) % 4; });
 $('cReset').onclick = onCloud(() => { C.clouds = clone(CLOUDS0); cpick = -1; }); $('csize').oninput = onCloud(() => { if (C.clouds[cpick]) C.clouds[cpick][3] = +$('csize').value; });
@@ -430,10 +451,12 @@ let drag = null; const at = e => { const b = cv.getBoundingClientRect(); return 
 cv.onpointerdown = e => {
   if (e.button) return; document.activeElement.blur(); cv.setPointerCapture(e.pointerId); const p = at(e);
   if (sky()) { const i = M.at(p.x, p.y); if (tool === 'Clouds') { cpick = i < 0 ? -1 : i % C.clouds.length; show(); if (i < 0) return; grabbed = i; drag = p; return; } if (i >= 0 && M.c[i].row) { grabbed = i; M.c[i].held = p; drag = p; return; } }
+  if (chess() && chessPen(p)) return;
   if (tool === 'Gears') { pick = -1; for (const front of [1, 0]) for (let i = C.gears.length - 1; i >= 0 && pick < 0; i--) { const g = C.gears[i]; if (g[5] === front && Math.hypot(p.x % RW - g[1], p.y - g[2]) < g[3] / 2) pick = i; } show(); if (pick < 0) return; snap(); }
   drag = p;
 };
 cv.onpointermove = e => {
+  if (chess() && !drag) { const p = at(e); gtile = gpick && G.tileAt(p.x, p.y); gover = gtile ? null : G.pieceAt(p.x, p.y); cv.style.cursor = gtile || gover ? 'pointer' : ''; return; } cv.style.cursor = '';
   if (!drag) return; const p = at(e), dx = p.x - drag.x, dy = p.y - drag.y;
   if (grabbed >= 0 && M.c[grabbed]) { if (tool === 'Clouds') { const c = C.clouds[cpick]; if (c) { c[1] = Math.round(c[1] + dx); c[2] = Math.max(80, Math.round(c[2] + dy)); for (let b = 0; b < C.bays; b++) Object.assign(M.c[cpick + b * C.clouds.length], { x: c[1] + b * RW, y: c[2] }); } } else M.c[grabbed].held = p; drag = p; return; }
   if (tool === 'Gears') { const g = C.gears[pick]; if (g) { g[1] += dx; g[2] += dy; } }
@@ -441,11 +464,11 @@ cv.onpointermove = e => {
   drag = p;
 };
 cv.onpointerup = cv.onpointercancel = () => { if (grabbed >= 0) { if (M.c[grabbed]) M.c[grabbed].held = null; grabbed = -1; if (tool === 'Clouds') save(); drag = null; return; } if (drag && tool === 'Gears') save(); drag = null; };
-addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (/^(range|color|file)$/.test(e.target.type) || e.target.tagName === 'SELECT') return; if (/^Arrow|^Space$/.test(e.code)) { e.preventDefault(); if (e.target.blur) e.target.blur(); } if (!e.repeat && /^(Space|ArrowUp|KeyW)$/.test(e.code)) keys.jump = true; if (!e.repeat && e.code === 'KeyG') breakRoom(); if (!e.repeat && sky()) { if (e.code === 'KeyT') clap(); if (e.code === 'KeyB') strike(); } keys[e.code] = true; });
+addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (/^(range|color|file)$/.test(e.target.type) || e.target.tagName === 'SELECT') return; if (/^Arrow|^Space$/.test(e.code)) { e.preventDefault(); if (e.target.blur) e.target.blur(); } if (!e.repeat && /^(Space|ArrowUp|KeyW)$/.test(e.code)) keys.jump = true; if (!e.repeat && e.code === 'KeyG') breakRoom(); if (!e.repeat && sky()) { if (e.code === 'KeyT') clap(); if (e.code === 'KeyB') strike(); } if (!e.repeat && chess() && e.code === 'KeyM') { gpick = null; G.random(); } keys[e.code] = true; });
 addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 for (const n of ['pointerdown', 'keydown']) addEventListener(n, wake);
-new ResizeObserver(resize).observe(stage); room = C.home; show();
-loadArt().then(() => { if (!ART.bg) { $('status').textContent = $('status').dataset.err; return; } rebuild(); window.__glitch = { N, M, O, strike, clap, step, backdrop, draw, setPlan(p, w) { plan = p; wait = w; }, get fx() { return { shake, glare, hurt }; }, get C() { return C; }, get D() { return D; }, get room() { return room; }, get clk() { return clk; }, breakRoom }; requestAnimationFrame(t => { last = t; frame(t); }); });
+new ResizeObserver(resize).observe(stage); room = C.home; G.S.still = matchMedia('(prefers-reduced-motion: reduce)').matches; show();
+loadArt().then(() => { if (!ART.bg) { $('status').textContent = $('status').dataset.err; return; } rebuild(); window.__glitch = { N, M, O, G, strike, clap, step, backdrop, draw, setPlan(p, w) { plan = p; wait = w; }, get fx() { return { shake, glare, hurt }; }, get C() { return C; }, get D() { return D; }, get room() { return room; }, get clk() { return clk; }, breakRoom }; requestAnimationFrame(t => { last = t; frame(t); }); });
 </script>
 </body>
 </html>
