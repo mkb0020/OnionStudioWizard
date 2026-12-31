@@ -344,6 +344,46 @@ export function createLibrary(storage) {
       });
     },
 
+    // POSES: poses/<pose>.json IS A POSE RIG POSE (osw-pose). FREE-FORM JSON OBJECT, NOT IN THE MANIFEST.
+    listPoses() {
+      return serial(async () => {
+        let entries = [];
+        try { entries = await storage.list('poses', false); } catch (e) { entries = []; }
+        return entries.filter((e) => !e.isDir).map((e) => e.path.split('/').pop()).filter((n) => /\.json$/.test(n)).map((n) => n.replace(/\.json$/, '')).filter((n) => SLUG_RE.test(n)).sort();
+      });
+    },
+
+    readPose(pose) {
+      return serial(async () => {
+        if (!SLUG_RE.test(pose || '')) throw new Error('BAD_POSE: pose must be lowercase letters, numbers, _ or - (max 40)');
+        const raw = await storage.read('poses/' + pose + '.json');
+        if (!raw) return null;
+        try { return JSON.parse(new TextDecoder().decode(raw)); }
+        catch (e) { throw new Error('BAD_DATA: poses/' + pose + '.json is not valid JSON (' + e.message + '). Nothing was changed.'); }
+      });
+    },
+
+    savePose(pose, data) {
+      return serial(async () => {
+        if (!SLUG_RE.test(pose || '')) throw new Error('BAD_POSE: pose must be lowercase letters, numbers, _ or - (max 40)');
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('BAD_DATA: a pose must be a JSON object');
+        const bytes = new TextEncoder().encode(JSON.stringify(data) + '\n');
+        if (bytes.length > 1024 * 1024) throw new Error('BAD_DATA: the pose is larger than 1 MB');
+        await storage.write('poses/' + pose + '.json', bytes);
+        emit({ kind: 'pose', id: pose });
+        return { pose, bytes: bytes.length };
+      });
+    },
+
+    removePose(pose) {
+      return serial(async () => {
+        if (!SLUG_RE.test(pose || '')) throw new Error('BAD_POSE: pose must be lowercase letters, numbers, _ or - (max 40)');
+        await storage.remove('poses/' + pose + '.json');
+        emit({ kind: 'pose', id: pose });
+        return { pose };
+      });
+    },
+
     // MUSIC: music/<name>.json (DJ BOOTH MIX PRESETS, e.g. music/mixPresets.json, THE FILE THE GAME LOADS). FREE-FORM JSON OBJECT, NOT IN THE MANIFEST.
     readMusic(name) {
       return serial(async () => {

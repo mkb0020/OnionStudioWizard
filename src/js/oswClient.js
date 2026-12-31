@@ -23,6 +23,10 @@
    OSWClient.library.cape.list()          -> [cape slug]                (library/capes/<slug>.json, CAPE LAB SETTINGS)
    OSWClient.library.cape.get(slug)       -> object | null
    OSWClient.library.cape.save(slug, obj)                               (FREE-FORM JSON OBJECT, MAX 1 MB)
+   OSWClient.library.pose.list()          -> [pose slug]                (library/poses/<slug>.json, POSE RIG POSES)
+   OSWClient.library.pose.get(slug)       -> object | null
+   OSWClient.library.pose.save(slug, obj)                               (FREE-FORM JSON OBJECT, MAX 1 MB)
+   OSWClient.library.pose.remove(slug)
    OSWClient.library.music.get(name)      -> object | null              (library/music/<name>.json, e.g. 'mixPresets' FROM THE DJ BOOTH)
    OSWClient.library.music.save(name, obj)                              (FREE-FORM JSON OBJECT, MAX 1 MB)
    OSWClient.exports.info()               -> { dir, isDefault, defaultDir }      WHERE EXPORTS GO (DEFAULT <OneDrive>/OnionStudioWizardExports IF IT EXISTS, ELSE <Downloads>/Onion Studio Wizard)
@@ -35,7 +39,7 @@
                                           GOES OVER BroadcastChannel 'osw-canvas-pop'). FAILS WITH "NOT_DESKTOP" IN A PLAIN BROWSER.
    OSWClient.canvasPop.close()
    OSWClient.on('export.changed', fn)     fn(info) WHEN THE FOLDER CHANGES (FROM ANY TOOL)
-   OSWClient.on('library.changed', fn)    fn({kind:'added'|'updated'|'removed'|'adopted'|'root'|'character'|'map'|'cape', id?})
+   OSWClient.on('library.changed', fn)    fn({kind:'added'|'updated'|'removed'|'adopted'|'root'|'character'|'map'|'cape'|'pose', id?})
    OSWClient.off(name, fn)
 
    EVERY CALL RETURNS A PROMISE. ERRORS ARE Error OBJECTS WHOSE MESSAGE STARTS WITH A CODE ("NOT_PNG: ...",
@@ -95,6 +99,12 @@
         list: function () { return request('library.cape.list'); },
         get: function (slug) { return request('library.cape.get', { cape: slug }); },
         save: function (slug, data) { return request('library.cape.save', { cape: slug, data: data }); },
+      },
+      pose: {
+        list: function () { return request('library.pose.list'); },
+        get: function (slug) { return request('library.pose.get', { pose: slug }); },
+        save: function (slug, data) { return request('library.pose.save', { pose: slug, data: data }); },
+        remove: function (slug) { return request('library.pose.remove', { pose: slug }); },
       },
       music: {
         get: function (name) { return request('library.music.get', { name: name }); },

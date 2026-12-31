@@ -1,0 +1,258 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="../">  <!-- OSW: RESOLVES assets/, js/ AND json_files/ FROM src/ WHETHER RUN IN THE APP OR OPENED FROM src/tools/. MUST COME BEFORE THE IMPORT MAP -->
+<title>Pose Rig</title>
+<link rel="stylesheet" href="css/fonts.css">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box;min-width:0}
+html,body{height:100%}body{margin:0;background:#170032;color:#c4b5fd;font:15px/1.4 'Share Tech Mono',Consolas,monospace;overflow:hidden}
+h1{font:600 20px/1.1 Orbitron,sans-serif;letter-spacing:.1em;margin:0;color:#00ffff;text-shadow:0 0 12px rgba(0,255,255,.5)}h1 span{color:#ff69b4}h2{font:600 14px/1.2 Orbitron,sans-serif;margin:0 0 8px;color:#ff69b4}
+main{display:grid;grid-template-columns:minmax(0,1fr) 330px;height:100%}
+#stage{position:relative;background:radial-gradient(circle at 50% 42%,#6a4bb0,#37025a 58%,#1d0440)}
+#stage canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#views{position:absolute;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:8px}
+#msg{position:absolute;left:12px;right:12px;top:12px;pointer-events:none;text-shadow:0 1px 6px #170032}
+aside{overflow-y:auto;padding:14px;display:grid;gap:18px;align-content:start;background:rgba(29,3,64,.85);border-left:1px solid #830cde;box-shadow:0 0 22px rgba(131,12,222,.45);scrollbar-width:thin;scrollbar-color:#830cde #170032}
+#name{width:100%;height:40px;margin-bottom:8px;padding:0 10px;background:#170032;color:#67FEBD;border:1px solid #830cde;border-radius:4px;font:inherit}
+.r{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;min-height:40px;padding:0 11px;border-radius:4px;border:1px solid #A55AFF;background:#37025a;color:#c4b5fd;cursor:pointer}
+button:hover{background:#4b1280}button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{background:#00ffff;color:#170032;border-color:#00ffff}
+#views button{background:#37025acc}#views button[aria-pressed=true]{background:#00ffff}
+:focus-visible{outline:3px solid #ff69b4;outline-offset:2px}
+.s{display:grid;grid-template-columns:minmax(0,1fr) 3.4em;align-items:center}.s input{grid-column:1/-1;width:100%;height:36px;margin:0;accent-color:var(--c,#00ffff)}.s output{text-align:right}
+.s label::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c,transparent);margin-right:7px}.s.n label::before{display:none}
+p{margin:0}.two>button{flex:1}.slot{display:flex}.slot button:first-child{border-radius:4px 0 0 4px}.slot button:last-child{border-radius:0 4px 4px 0;border-left:0}
+</style></head><body><main>
+<div id="stage"><p id="msg">Loading the mannequin…</p><div id="views"></div></div>
+<aside>
+<h1>POSE<span>//</span>RIG</h1>
+<section><h2 id="sel">Click a body part</h2>
+<div class="r two" style="margin-bottom:12px"><button id="turn" aria-pressed="true">Turn</button><button id="move" aria-pressed="false">Move</button></div>
+<div id="sliders"></div>
+<div class="r two" style="margin-top:10px"><button id="reset">Reset part</button><button id="plant" aria-pressed="true">Keep feet planted</button></div></section>
+<section><h2>Poses</h2><div class="r" id="poses"></div>
+<div class="r two" style="margin-top:8px"><button id="undo">Undo</button><button id="redo">Redo</button><button id="mirror">Mirror</button></div></section>
+<section><h2>Light</h2>
+<div class="s n"><label for="az">Direction</label><output id="azo"></output><input id="az" type="range" min="-180" max="180" value="38"></div>
+<div class="s n"><label for="el">Height</label><output id="elo"></output><input id="el" type="range" min="-30" max="85" value="42"></div>
+<div class="r two"><button id="rim" aria-pressed="true">Rim light</button><button id="floor" aria-pressed="true">Floor</button></div></section>
+<section><h2>My poses</h2><input id="name" maxlength="40" placeholder="Pose name" aria-label="Pose name" autocomplete="off" spellcheck="false">
+<div class="r two"><button id="save" title="Saves to library/poses. The same name overwrites it">Save pose</button><button id="send" title="Adds a 1000 x 1000 picture of this view to the library. In the drawing tool: PARTS menu, click it, and it lands as a new layer">Send to Draw</button><button id="png" title="1000 x 1000, see-through background, saved to your exports folder">Export PNG</button></div><div class="r" id="slots" style="margin-top:8px"></div></section>
+</aside></main>
+<script src="js/oswClient.js"></script>
+<script type="importmap">{"imports":{"three":"./js/vendor/three/three.module.min.js"}}</script>
+<script type="module">
+// POSE RIG: MK'S MANNEQUIN AS A 3D RIG. TURN ANY JOINT IN 3 DIRECTIONS, OR DRAG A HAND / FOOT / THE BODY IN X, Y, Z AND THE LIMB BENDS TO FOLLOW (TWO-BONE IK).
+// SHAPES + TEXTURES ARE BAKED FROM HER DRAWINGS BY scripts/bake_pose_mannequin.py. three.js 0.170.0 IS BUNDLED IN js/vendor/three (WORKS OFFLINE).
+// UNITS: 1 UNIT = 100 DRAWING PX. A POSE IS { at: [x, y, z] OF THE HIPS, joints: { <joint>: [forward, twist, side] IN DEGREES } }, THE SAME SIGNS FOR LEFT AND RIGHT LIMBS.
+// ONLY DRAWS WHEN SOMETHING CHANGES (NO LOOP), SO IT COSTS NOTHING WHILE YOU LOOK AT IT.
+import * as THREE from 'three';
+import {OrbitControls} from './js/vendor/three/OrbitControls.js';
+import {TransformControls} from './js/vendor/three/TransformControls.js';
+const $=i=>document.getElementById(i),M=await fetch('json_files/mannequin3d.json').then(r=>{if(!r.ok)throw new Error('mannequin3d.json: '+r.status);return r.json()}),U=.01,RAD=Math.PI/180,V3=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
+const say=t=>$('msg').textContent=t;
+
+// ---------- SCENE ----------
+const stage=$('stage'),renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;stage.prepend(renderer.domElement);
+const scene=new THREE.Scene(),persp=new THREE.PerspectiveCamera(32,1,.1,100),ortho=new THREE.OrthographicCamera(-5,5,5,-5,-50,100);let cam=persp;
+const CENTER=V3(0,4.2,0);
+scene.add(new THREE.HemisphereLight(0xd9ccff,0x6a3350,1.9));
+const key=new THREE.DirectionalLight(0xfff0dc,3.5);key.castShadow=true;key.shadow.mapSize.set(2048,2048);Object.assign(key.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:4,far:32});key.shadow.bias=-.0004;key.shadow.normalBias=.07;key.shadow.radius=3;
+const rim=new THREE.DirectionalLight(0xdc4ce8,1.3);scene.add(key,key.target,rim,rim.target);key.target.position.copy(CENTER);rim.target.position.copy(CENTER);
+const floor=new THREE.Group(),grid=new THREE.GridHelper(16,16,0x00ffff,0x764ba2);grid.material.transparent=true;grid.material.opacity=.35;
+const catcher=new THREE.Mesh(new THREE.PlaneGeometry(40,40),new THREE.ShadowMaterial({opacity:.42,color:0x12002a}));catcher.rotation.x=-Math.PI/2;catcher.receiveShadow=true;floor.add(grid,catcher);scene.add(floor);
+
+// ---------- SHAPES, BUILT FROM THE FRONT AND SIDE DRAWINGS ----------
+const load=(u,color=true)=>{const t=new THREE.TextureLoader().load(u,()=>draw());if(color)t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;t.anisotropy=4;return t};
+const wood=(map,bump,k=4)=>new THREE.MeshStandardMaterial({map:load(map),bumpMap:bump?load(bump,false):null,bumpScale:k,roughness:.62,metalness:0});
+// Skin a stack of rings. ring(row, turn) gives a point; turn runs all the way round from the back.
+function skin(rows,ring,vOf,seg=72){const p=[],uv=[],ix=[];
+  for(let j=0;j<rows;j++)for(let i=0;i<=seg;i++){const t=(i/seg*2-1)*Math.PI;p.push(...ring(j,t));uv.push(i/seg,1-vOf(j))}
+  for(let j=0;j<rows-1;j++)for(let i=0;i<seg;i++){const a=j*(seg+1)+i,b=a+seg+1;ix.push(a,b,a+1,a+1,b,b+1)}
+  for(const j of[0,rows-1]){const c=p.length/3;let x=0,y=0,z=0;for(let i=0;i<seg;i++){const q=(j*(seg+1)+i)*3;x+=p[q];y+=p[q+1];z+=p[q+2]}
+    // caps get their own points, so the cut end stays a crisp edge
+    p.push(x/seg,y/seg,z/seg);uv.push(.5,1-vOf(j));for(let i=0;i<=seg;i++){const q=(j*(seg+1)+i)*3;p.push(p[q],p[q+1],p[q+2]);uv.push(i/seg,1-vOf(j))}
+    for(let i=0;i<seg;i++)j?ix.push(c,c+2+i,c+1+i):ix.push(c,c+1+i,c+2+i)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(ix);g.computeVertexNormals();
+  const n=g.attributes.normal;for(let j=0;j<rows;j++){const a=j*(seg+1),b=a+seg,v=V3(n.getX(a)+n.getX(b),n.getY(a)+n.getY(b),n.getZ(a)+n.getZ(b)).normalize();n.setXYZ(a,v.x,v.y,v.z);n.setXYZ(b,v.x,v.y,v.z)}
+  return g}
+const pw=(v,e)=>Math.sign(v)*Math.abs(v)**e;
+function coreGeo(c,pivotY){const e=2/c.pw,n=c.y.length;
+  return skin(n,(j,t)=>{const s=Math.sin(t),k=Math.cos(t),b=.5+.5*k,x=pw(s,e)*(c.xf[j]*b+c.xb[j]*(1-b));
+    const z=(c.z0[j]+c.z1[j])/2+pw(k,e)*(c.z1[j]-c.z0[j])/2+(k>0?c.nose[j]*Math.exp(-((x/9)**2)):0);return[x*U,(pivotY-c.y[j])*U,z*U]},j=>(c.y[j]-c.y[0])/(c.y[n-1]-c.y[0]),96)}
+function limbGeo(l,side){const n=l.s.length;return skin(n,(j,t)=>[(Math.sin(t)*l.r[j]+l.o[j]*side)*U,-l.s[j]*U,Math.cos(t)*l.r[j]*U],j=>(l.s[j]-l.s[0])/(l.s[n-1]-l.s[0]),40)}
+
+// ---------- SKELETON ----------
+// at: where the joint sits on the drawing (x, height on the page, depth). Children move with their parent.
+const JOINTS={
+  hips:{name:'Hips',at:[0,405,0],axes:'trunk'},
+  chest:{name:'Chest',parent:'hips',at:[0,345,0],axes:'trunk'},
+  neck:{name:'Neck',parent:'chest',at:[0,196,-4],axes:'trunk'},
+  head:{name:'Head',parent:'neck',at:[0,162,0],axes:'trunk'}};
+for(const[s,S,N]of[[-1,'R','Right'],[1,'L','Left']])Object.assign(JOINTS,{
+  ['arm'+S]:{name:N+' upper arm',parent:'chest',at:[80*s,226,-10],axes:'arm',side:s},
+  ['fore'+S]:{name:N+' forearm',parent:'arm'+S,len:M.limb.upperarm.len,axes:'arm',side:s},
+  ['hand'+S]:{name:N+' hand',parent:'fore'+S,len:M.limb.forearm.len,axes:'arm',side:s},
+  ['leg'+S]:{name:N+' thigh',parent:'hips',at:[48*s,444,0],axes:'arm',side:s},
+  ['shin'+S]:{name:N+' shin',parent:'leg'+S,len:M.limb.thigh.len,axes:'knee',side:s},
+  ['foot'+S]:{name:N+' foot',parent:'shin'+S,len:M.limb.shin.len,axes:'arm',side:s}});
+// The three directions, named for what they do. Numbers in a pose are always [forward, twist, side].
+const AXES={trunk:{names:['Lean forward','Turn','Lean sideways'],sign:[1,1,-1],order:'YXZ'},arm:{names:['Swing forward','Twist','Lift to the side'],sign:[-1,1,1],order:'XZY',mirror:true},knee:{names:['Bend back','Twist','Tilt sideways'],sign:[1,1,1],order:'XZY',mirror:true}};
+const root=new THREE.Group();scene.add(root);
+for(const k in JOINTS){const j=JOINTS[k],o=j.o=new THREE.Group();o.name=k;o.rotation.order=AXES[j.axes].order;
+  if(!j.parent){root.add(o)}else{const p=JOINTS[j.parent];p.o.add(o);if(j.len)o.position.set(0,-j.len*U,0);else o.position.set((j.at[0]-p.at[0])*U,(p.at[1]-j.at[1])*U,(j.at[2]-p.at[2])*U)}}
+const FLOOR=62,STAND=(M.limb.thigh.len+M.limb.shin.len+FLOOR+(444-405))*U; // hips height when standing
+const parts=[];function add(k,geo,mat,x=0,y=0,z=0){const m=new THREE.Mesh(geo,mat);m.position.set(x*U,y*U,z*U);m.castShadow=m.receiveShadow=true;m.userData.joint=k;JOINTS[k].o.add(m);parts.push(m);return m}
+const ballMat=()=>wood(M.ball),ball=(k,r,x,y,z,sy=1)=>add(k,new THREE.SphereGeometry(r*U,32,24),ballMat(),x,y,z).scale.set(1,sy,1);
+const T=JOINTS;add('hips',coreGeo(M.core.hips,405),wood(M.core.hips.map,M.core.hips.bump,2.5));add('chest',coreGeo(M.core.torso,345),wood(M.core.torso.map,M.core.torso.bump,2.5));add('head',coreGeo(M.core.head,162),wood(M.core.head.map));
+ball('chest',31,0,0,2,.72);add('neck',new THREE.CylinderGeometry(16.5*U,19*U,62*U,36),ballMat(),0,23,0);
+// Stand-in hands and feet: a simple mitten and wedge until the drawn ones arrive.
+const oval=(rows,at)=>skin(rows.length,(j,t)=>at(rows[j],Math.sin(t),Math.cos(t)),j=>j/(rows.length-1),36);
+const mitten=s=>oval([[-9,5,7],[-13,7.5,10],[-22,9.5,15],[-34,9.5,17],[-46,8.5,16.5],[-58,7,14.5],[-68,5,10.5],[-74,2.4,5]],(r,a,b)=>[a*r[1]*U-(r[0]<-40?(r[0]+40)**2*.004*s*U:0),r[0]*U,b*r[2]*U]);
+const thumb=()=>oval([[0,3,3],[-4,5,5],[-14,5.4,5.6],[-24,4.6,5],[-30,2.2,2.6]],(r,a,b)=>[a*r[1]*U,r[0]*U,b*r[2]*U]);
+const wedge=()=>{const R=[[-30,9,12,-26],[-26,14,24,-22],[-16,17,38,-14],[0,18.5,47,-11],[16,20,40,-16],[34,23,29,0],[54,25,22,0],[70,22,17,0],[80,14,12,0],[84,6,7,0]];
+  return skin(R.length,(j,t)=>{const r=R[j],s=Math.sin(t),k=Math.cos(t),h=r[2];return[pw(s,.75)*r[1]*U,(-FLOOR+h/2+pw(k,.75)*h/2)*U,r[0]*U]},j=>j/(R.length-1),40).rotateY(0)};
+for(const S of['R','L']){const s=S=='L'?1:-1,L=M.limb;
+  ball('arm'+S,20.5,0,0,0);add('arm'+S,limbGeo(L.upperarm,s),wood(L.upperarm.map));ball('fore'+S,13.5,0,0,0);add('fore'+S,limbGeo(L.forearm,s),wood(L.forearm.map));
+  ball('hand'+S,11,0,0,0);add('hand'+S,mitten(s),ballMat());const t=add('hand'+S,thumb(),ballMat(),-2*s,-20,11);t.rotation.set(-.62,0,-.12*s);
+  ball('leg'+S,21,0,0,0);add('leg'+S,limbGeo(L.thigh,s),wood(L.thigh.map));ball('shin'+S,20.5,0,0,0);add('shin'+S,limbGeo(L.shin,s),wood(L.shin.map));
+  ball('foot'+S,15,0,0,0);const f=add('foot'+S,wedge(),ballMat());f.material.side=THREE.DoubleSide}
+
+// ---------- POSE: READ, WRITE ----------
+const pose={};for(const k in JOINTS)pose[k]=[0,0,0];
+const wrap=v=>((v+180)%360+360)%360-180;
+function apply(k){const j=JOINTS[k],A=AXES[j.axes],m=A.mirror?j.side:1,p=pose[k];j.o.rotation.set(p[0]*A.sign[0]*RAD,p[1]*A.sign[1]*m*RAD,p[2]*A.sign[2]*m*RAD)}
+function readBack(k){const j=JOINTS[k],A=AXES[j.axes],m=A.mirror?j.side:1,r=j.o.rotation;pose[k]=[r.x*A.sign[0]/RAD,r.y*A.sign[1]*m/RAD,r.z*A.sign[2]*m/RAD].map(v=>Math.round(wrap(v)*10)/10)}
+const state=()=>({at:root.position.toArray().map(v=>+v.toFixed(3)),joints:JSON.parse(JSON.stringify(pose))});
+function setState(s){root.position.fromArray(s.at);for(const k in pose){const v=s.joints?.[k];pose[k]=Array.isArray(v)&&v.length==3?v.map(Number):[0,0,0];apply(k)}sync()}
+const wpos=o=>o.getWorldPosition(V3()),wquat=o=>o.getWorldQuaternion(new THREE.Quaternion());
+function ground(lift=0){scene.updateMatrixWorld(true);let low=1e9;for(const m of parts)low=Math.min(low,new THREE.Box3().setFromObject(m,true).min.y);root.position.y+=lift-low}
+
+// ---------- REACHING: THE ARM OR LEG BENDS SO ITS END LANDS WHERE YOU PUT IT ----------
+const CHAINS={handR:['armR','foreR',1],handL:['armL','foreL',1],footR:['legR','shinR',-1],footL:['legL','shinL',-1]};
+function reachTo(end,target,keep){
+  const[a,b,fwd]=CHAINS[end],A=JOINTS[a].o,B=JOINTS[b].o,E=JOINTS[end].o;scene.updateMatrixWorld(true);
+  const l1=JOINTS[b].len*U,l2=JOINTS[end].len*U,p0=wpos(A),p1=wpos(B),hold=keep||wquat(E),dir=target.clone().sub(p0),d=THREE.MathUtils.clamp(dir.length(),Math.abs(l1-l2)+.05,l1+l2-.004);dir.normalize();
+  // stay in the plane the joint already bends in; if it is straight, elbows go back and knees go forward
+  const q=wquat(A),zAx=V3(0,0,1).applyQuaternion(q);let pole=p1.clone().sub(p0);pole.addScaledVector(dir,-pole.dot(dir));if(pole.length()<.06)pole=zAx.clone().multiplyScalar(-fwd);pole.addScaledVector(dir,-pole.dot(dir));if(pole.length()<1e-4)pole.set(0,0,-fwd).addScaledVector(dir,fwd*dir.z);pole.normalize();
+  const c=(l1*l1+d*d-l2*l2)/(2*l1*d),elbow=p0.clone().addScaledVector(dir,l1*c).addScaledVector(pole,l1*Math.sqrt(Math.max(0,1-c*c))),tip=p0.clone().addScaledVector(dir,d);
+  const Y=p0.clone().sub(elbow).normalize(),low=tip.clone().sub(elbow).normalize();let Z=low.clone().addScaledVector(Y,-low.dot(Y));if(Z.length()<.02)Z=pole.clone().multiplyScalar(-1).addScaledVector(Y,pole.dot(Y));Z.normalize().multiplyScalar(fwd);
+  const X=Y.clone().cross(Z).normalize();const Q=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X,Y,Z));
+  A.quaternion.copy(wquat(A.parent).invert().multiply(Q));readBack(a);
+  pose[b]=[Math.acos(THREE.MathUtils.clamp(-low.dot(Y),-1,1))/RAD,0,0];apply(b);scene.updateMatrixWorld(true);
+  E.quaternion.copy(wquat(E.parent).invert().multiply(hold));readBack(end)}
+
+// ---------- PICKING AND HANDLES ----------
+let sel='armR',act='turn',flat=false;
+const orbit=new OrbitControls(cam,renderer.domElement);orbit.target.copy(CENTER);orbit.enableDamping=false;orbit.minDistance=4;orbit.maxDistance=40;orbit.addEventListener('change',()=>light());
+const giz=new TransformControls(cam,renderer.domElement);giz.setSize(.85);scene.add(giz.getHelper());const proxy=new THREE.Object3D();scene.add(proxy);
+const dots={};for(const k of['handR','handL','footR','footL','hips']){const m=new THREE.Mesh(new THREE.SphereGeometry(k=='hips'?.16:.13,20,16),new THREE.MeshBasicMaterial({color:0x00ffff,depthTest:false,transparent:true,opacity:.85}));m.renderOrder=5;m.userData.joint=k;scene.add(m);dots[k]=m}
+const mover=k=>/^(arm|fore|hand)/.test(k)?'hand'+k.slice(-1):/^(leg|shin|foot)/.test(k)?'foot'+k.slice(-1):'hips';
+function placeProxy(){const k=mover(sel);proxy.position.copy(k=='hips'?wpos(root):wpos(JOINTS[k].o));proxy.quaternion.identity();proxy.updateMatrixWorld()}
+function attach(){if(act=='turn'){giz.setMode('rotate');giz.setSpace('local');giz.attach(JOINTS[sel].o)}else{placeProxy();giz.setMode('translate');giz.setSpace('world');giz.attach(proxy)}}
+let plant=true,pins=null;const pin=()=>pins=['footR','footL'].map(k=>[k,wpos(JOINTS[k].o),wquat(JOINTS[k].o)]);
+const unpin=()=>{if(plant&&pins)for(const[k,p,q]of pins)reachTo(k,p,q)};
+giz.addEventListener('mouseDown',()=>{orbit.enabled=false;scene.updateMatrixWorld(true);pin();remember()});
+giz.addEventListener('mouseUp',()=>{orbit.enabled=true;pins=null;if(act=='move')placeProxy();commit()});
+giz.addEventListener('dragging-changed',e=>orbit.enabled=!e.value);
+giz.addEventListener('objectChange',()=>{
+  if(act=='turn'){readBack(sel);if(sel=='hips')unpin()}
+  else{const k=mover(sel);if(k=='hips'){root.position.copy(proxy.position);unpin()}else reachTo(k,proxy.position.clone())}
+  sync()});
+giz.addEventListener('change',()=>draw());
+const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();let down=null;
+renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY,!!giz.axis]);
+renderer.domElement.addEventListener('pointerup',e=>{if(!down||down[2]||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return down=null;down=null;
+  const b=renderer.domElement.getBoundingClientRect();mouse.set((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2);ray.setFromCamera(mouse,cam);
+  const h=(act=='move'?ray.intersectObjects(Object.values(dots))[0]:null)||ray.intersectObjects(parts)[0];if(h)select(h.object.userData.joint)});
+function select(k){sel=k;build();sync()}
+function setAct(m){act=m;$('turn').setAttribute('aria-pressed',m=='turn');$('move').setAttribute('aria-pressed',m=='move');build();sync()}
+const COL=['#ff6b6b','#58e84c','#667eea'];
+function build(){attach();const box=$('sliders');box.textContent='';$('reset').disabled=false;
+  const row=(id,label,c,min,max,step,on)=>{const d=document.createElement('div');d.className='s';d.style.setProperty('--c',c);const l=document.createElement('label');l.htmlFor=id;l.textContent=label;const o=document.createElement('output');o.id=id+'o';const i=document.createElement('input');Object.assign(i,{type:'range',id,min,max,step});
+    i.onpointerdown=i.onkeydown=()=>{if(!pins){scene.updateMatrixWorld(true);pin();remember()}};i.oninput=()=>{if(!pins){scene.updateMatrixWorld(true);pin();remember()}on(+i.value);sync()};i.onchange=()=>{pins=null;commit()};d.append(l,o,i);box.append(d)};
+  if(act=='turn'){$('sel').textContent=JOINTS[sel].name;AXES[JOINTS[sel].axes].names.forEach((n,i)=>row('ax'+i,n,COL[i],-180,180,1,v=>{pose[sel][i]=v;apply(sel);if(sel=='hips')unpin()}))}
+  else{const k=mover(sel);$('sel').textContent=k=='hips'?'Whole body':JOINTS[k].name;['Left and right (x)','Up and down (y)','Forward and back (z)'].forEach((n,i)=>row('ax'+i,n,COL[i],-6,9,.02,v=>{const p=proxy.position.clone();p.setComponent(i,v);if(k=='hips'){root.position.copy(p);unpin()}else reachTo(k,p)}))}}
+let showUi=true;
+function sync(){scene.updateMatrixWorld(true);if(act=='move'&&!giz.dragging)placeProxy();
+  for(const k in dots){dots[k].visible=showUi&&act=='move';dots[k].position.copy(k=='hips'?wpos(root):wpos(JOINTS[k].o));dots[k].material.color.set(k==mover(sel)?0xff69b4:0x00ffff)}
+  const hot=act=='turn'?[sel]:[];for(const m of parts)m.material.emissive.set(showUi&&hot.includes(m.userData.joint)?0x0b4a5a:0);
+  const v=act=='turn'?pose[sel]:proxy.position.toArray();for(let i=0;i<3;i++){const s=$('ax'+i);if(s){s.value=v[i];$('ax'+i+'o').textContent=act=='turn'?Math.round(v[i])+'°':v[i].toFixed(1)}}
+  draw()}
+
+// ---------- UNDO, POSES, SAVING ----------
+const past=[],future=[];let before=null;
+const remember=()=>before=JSON.stringify(state());
+function commit(){const now=JSON.stringify(state());if(before&&before!=now){past.push(before);if(past.length>80)past.shift();future.length=0}before=null;marks()}
+const change=f=>{remember();f();commit()};
+function marks(){keep();$('undo').disabled=!past.length;$('redo').disabled=!future.length}
+$('undo').onclick=()=>{if(past.length){future.push(JSON.stringify(state()));setState(JSON.parse(past.pop()));marks()}};
+$('redo').onclick=()=>{if(future.length){past.push(JSON.stringify(state()));setState(JSON.parse(future.pop()));marks()}};
+$('reset').onclick=()=>change(()=>{scene.updateMatrixWorld(true);pin();const st=POSES.Stand;
+  if(act=='turn'){pose[sel]=[...(st[sel]||[0,0,0])];apply(sel);if(sel=='hips')unpin()}
+  else{const k=mover(sel);if(k=='hips'){root.position.set(0,STAND,0);unpin()}else for(const n of[CHAINS[k][0],CHAINS[k][1],k]){pose[n]=[...(st[n]||[0,0,0])];apply(n)}}pins=null;sync()});
+$('mirror').onclick=()=>change(()=>{const s=state(),n={};for(const k in s.joints){const m=JOINTS[k].side;n[m?k.slice(0,-1)+(k.endsWith('L')?'R':'L'):k]=m?s.joints[k]:[s.joints[k][0],-s.joints[k][1],-s.joints[k][2]]}setState({at:[-s.at[0],s.at[1],s.at[2]],joints:n})});
+const both=(o)=>{const r={};for(const k in o)if(/B$/.test(k)){r[k.slice(0,-1)+'L']=o[k];r[k.slice(0,-1)+'R']=[...o[k]]}else r[k]=o[k];return r};
+const POSES={
+  Stand:both({armB:[2,0,12],foreB:[8,0,2],legB:[0,0,2],shinB:[0,0,-1],footB:[0,12,-1]}),
+  'T-pose':both({armB:[0,0,90],legB:[0,0,2],footB:[0,8,-2]}),
+  Walk:both({chest:[4,-8,0],head:[-2,6,0],hips:[2,6,0],armR:[26,0,8],foreR:[22,0,0],armL:[-24,0,8],foreL:[12,0,0],legL:[26,0,1],shinL:[6,0,0],footL:[2,4,0],legR:[-18,0,1],shinR:[20,0,0],footR:[-14,4,0]}),
+  Run:both({hips:[10,12,0],chest:[8,-22,0],neck:[-4,0,0],head:[-8,8,0],armR:[48,0,12],foreR:[92,0,0],armL:[-52,0,14],foreL:[88,0,0],legL:[72,0,0],shinL:[82,0,0],footL:[6,0,0],legR:[-24,0,0],shinR:[28,0,0],footR:[-34,0,0]}),
+  Jump:both({hips:[-6,0,0],chest:[-10,0,0],head:[-8,0,0],armB:[-165,0,-22],foreB:[18,0,0],legL:[58,0,6],shinL:[86,0,0],footL:[-20,0,0],legR:[-12,0,4],shinR:[34,0,0],footR:[-42,0,0],lift:.9}),
+  Crouch:both({hips:[24,0,0],chest:[22,0,0],neck:[-12,0,0],head:[-22,0,0],armB:[52,0,22],foreB:[46,0,0],handB:[0,0,0],legB:[112,0,16],shinB:[118,0,0],footB:[30,10,-14]}),
+  Punch:both({hips:[6,24,0],chest:[4,34,0],neck:[0,-20,0],head:[0,-34,0],armR:[88,0,12],foreR:[4,0,0],armL:[22,0,16],foreL:[122,0,0],legL:[40,-10,12],shinL:[44,0,0],footL:[-2,0,-10],legR:[-26,-30,14],shinR:[14,0,0],footR:[-6,10,-8]}),
+  Cast:both({hips:[-2,-14,0],chest:[-8,-10,-4],neck:[4,10,0],head:[2,14,0],armR:[104,0,18],foreR:[24,0,0],handR:[-40,0,0],armL:[-34,0,38],foreL:[58,0,0],handL:[-20,0,0],legR:[30,0,10],shinR:[34,0,0],footR:[4,12,-8],legL:[-20,0,12],shinL:[16,0,0],footL:[-8,20,-8]})};
+function usePose(n){const p=POSES[n],j={};for(const k in pose)j[k]=[...(p[k]||[0,0,0])];setState({at:[0,STAND,0],joints:j});ground(p.lift||0);sync()}
+for(const n in POSES){const b=document.createElement('button');b.textContent=n;b.onclick=()=>change(()=>usePose(n));$('poses').append(b)}
+// ---- MY POSES: library/poses/<slug>.json IN THE WIZARD, localStorage WHEN THE PAGE IS OPENED ON ITS OWN
+const LIB=window.OSWClient?.hosted?OSWClient.library:null,LOCAL='poseRig_poses_v1',LAST='poseRig_v1';
+const slug=t=>t.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,34).replace(/_+$/,'')||'pose';
+const local=()=>{try{return JSON.parse(localStorage.getItem(LOCAL)||'{}')}catch{return{}}},putLocal=o=>{try{localStorage.setItem(LOCAL,JSON.stringify(o))}catch{}};
+const store=LIB?.pose||{list:async()=>Object.keys(local()).sort(),get:async k=>local()[k]||null,save:async(k,v)=>{const o=local();o[k]=v;putLocal(o)},remove:async k=>{const o=local();delete o[k];putLocal(o)}};
+const why=e=>String(e?.message||e).replace(/^[A-Z_]+:\s*/,'');
+let sayT;const flash=(t,ms=3500)=>{say(t);clearTimeout(sayT);sayT=setTimeout(()=>say(''),ms)};
+async function slots(){let list=[];try{list=await store.list()}catch(e){flash('Could not read the poses: '+why(e))}
+  $('slots').textContent='';for(const k of list){const d=document.createElement('div');d.className='slot';const a=document.createElement('button'),x=document.createElement('button');a.textContent=k.replace(/_/g,' ');x.textContent='×';x.title='Delete';x.setAttribute('aria-label','Delete '+k);
+    a.onclick=async()=>{try{const p=await store.get(k);if(!p)throw new Error('that pose is gone');change(()=>setState(p));$('name').value=p.name||k}catch(e){flash('Could not open it: '+why(e))}};
+    let armed=0;x.onclick=async()=>{if(!armed){armed=setTimeout(()=>{armed=0;x.textContent='×'},2500);x.textContent='Delete?';return}clearTimeout(armed);try{await store.remove(k)}catch(e){flash('Could not delete it: '+why(e))}slots()};d.append(a,x);$('slots').append(d)}}
+async function poseName(){const t=$('name').value.trim();if(t)return t;const have=new Set(await store.list().catch(()=>[]));let n=1;while(have.has('pose_'+n))n++;return $('name').value='Pose '+n}
+$('save').onclick=async()=>{const name=await poseName();try{await store.save(slug(name),{format:'osw-pose',version:1,name,...state()});flash('Saved "'+name+'"');if(!LIB)slots()}catch(e){flash('Not saved: '+why(e),6000)}};
+window.OSWClient?.on('library.changed',c=>{if(c.kind=='pose'||c.kind=='root')slots()});
+const png=()=>new Promise((ok,no)=>picture().toBlob(b=>b?ok(b):no(new Error('the picture could not be made')),'image/png'));
+$('png').onclick=async()=>{try{const name=slug(await poseName())+'_'+viewName()+'.png',blob=await png();
+  if(window.OSWClient?.hosted)try{const r=await OSWClient.exports.save({name,blob});return flash('Exported to '+r.path,6000)}catch(e){if(!/^NOT_DESKTOP/.test(e.message))throw e}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);flash('Downloaded '+name)}catch(e){flash('Not exported: '+why(e),6000)}};
+// canvas + origin = THE DRAWING TOOL'S "DROP IT WHERE IT WAS DRAWN" CONVENTION, SO EVERY POSE LANDS ON THE SAME SPOT
+$('send').disabled=!LIB;if(!LIB)$('send').title='Works inside Onion Studio Wizard';
+$('send').onclick=async()=>{try{const name=await poseName(),v=viewName();await LIB.save({type:'part',id:('pose_'+slug(name).slice(0,25)+'_'+v).slice(0,40),name:name+' '+v.replace('_',' '),blob:await png(),tags:['pose'],meta:{canvas:[1000,1000],origin:[0,0],source:'poseRig',pose:state()}});flash('Sent. In Draw, open PARTS and click "'+name+'"',6000)}catch(e){flash('Not sent: '+why(e),6000)}};
+const viewName=()=>{const d=((Math.round(-Math.atan2(cam.position.x-orbit.target.x,cam.position.z-orbit.target.z)/RAD)%360)+360)%360;return({0:'front',45:'front_right',90:'right',135:'back_right',180:'back',225:'back_left',270:'left',315:'front_left'})[d]||'turn'+d};
+function picture(){ // 1000 x 1000, see-through background, no handles or floor
+  const f=floor.visible;floor.visible=false;showUi=false;giz.getHelper().visible=false;sync();const pr=renderer.getPixelRatio();renderer.setPixelRatio(1);renderer.setSize(1000,1000,false);frame(1);renderer.render(scene,cam);
+  const c=document.createElement('canvas');c.width=c.height=1000;c.getContext('2d').drawImage(renderer.domElement,0,0);renderer.setPixelRatio(pr);showUi=true;giz.getHelper().visible=true;floor.visible=f;size();sync();return c}
+
+// ---------- CAMERA, LIGHT, DRAWING ----------
+const DIST=19.5,VIEWS={Front:0,'3/4':45,Side:90,Back:180};
+for(const n in VIEWS){const b=document.createElement('button');b.textContent=n;b.onclick=()=>look(-VIEWS[n]);$('views').append(b)}
+{const b=document.createElement('button');b.textContent='No perspective';b.setAttribute('aria-pressed',false);b.onclick=()=>{flat=!flat;b.setAttribute('aria-pressed',flat);const p=cam.position.clone();cam=flat?ortho:persp;cam.position.copy(p);orbit.object=cam;giz.camera=cam;size();orbit.update();draw()};$('views').append(b)}
+function look(deg){const a=deg*RAD;orbit.target.copy(CENTER);cam.position.set(Math.sin(a)*DIST,CENTER.y+.9,Math.cos(a)*DIST);cam.zoom=1;orbit.update();size();light()}
+function frame(asp){persp.aspect=asp;persp.fov=asp<.62?2*Math.atan(Math.tan(16*RAD)*.62/asp)/RAD:32;persp.updateProjectionMatrix();const h=5.6*(asp<.62?.62/asp:1);Object.assign(ortho,{left:-h*asp,right:h*asp,top:h,bottom:-h});ortho.updateProjectionMatrix()}
+function size(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);frame(w/h);draw()}
+function light(){const a=+$('az').value*RAD+Math.atan2(cam.position.x-orbit.target.x,cam.position.z-orbit.target.z),v=a-+$('az').value*RAD,e=+$('el').value*RAD,d=V3(Math.sin(a)*Math.cos(e),Math.sin(e),Math.cos(a)*Math.cos(e));key.position.copy(CENTER).addScaledVector(d,16);rim.position.copy(CENTER).add(V3(-d.x*12-Math.sin(v)*9,4,-d.z*12-Math.cos(v)*9));
+  const z=$('az').value;$('azo').textContent=Math.abs(z)>125?'Behind':Math.abs(z)<15?'Front':z<0?'Left':'Right';$('elo').textContent=$('el').value+'°';draw()}
+$('az').oninput=$('el').oninput=()=>{light();keep()};
+const flip=(id,f)=>$(id).onclick=()=>{$(id).setAttribute('aria-pressed',f());draw()};flip('rim',()=>rim.visible=!rim.visible);flip('floor',()=>floor.visible=!floor.visible);flip('plant',()=>plant=!plant);
+$('turn').onclick=()=>setAct('turn');$('move').onclick=()=>setAct('move');
+let queued=false;function draw(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;renderer.render(scene,cam)})}
+const ro=new ResizeObserver(size);ro.observe(stage);
+usePose('Stand');build();look(-28);light();slots();sync();say('');
+// THE LAST POSE COMES BACK NEXT TIME (A CONVENIENCE ONLY; REAL SAVES GO TO THE LIBRARY)
+try{const d=JSON.parse(localStorage.getItem(LAST)||'null');if(d?.pose){setState(d.pose);if(JOINTS[d.sel])sel=d.sel;$('az').value=d.az??38;$('el').value=d.el??42;light();setAct(d.act=='move'?'move':'turn')}}catch{}
+let keepT;const keep=()=>{clearTimeout(keepT);keepT=setTimeout(()=>{try{localStorage.setItem(LAST,JSON.stringify({pose:state(),sel,act,az:+$('az').value,el:+$('el').value}))}catch{}},400)};
+marks();
+window.poseRig={giz,key,parts,usePose,select,setAct,look,state,reachTo,JOINTS,THREE,wpos,sync,picture,draw,root,proxy,commit,pin,unpin};window.ready=true;
+</script>
+<script>for(const ev of['error','unhandledrejection'])addEventListener(ev,e=>{if(!window.ready)document.getElementById('msg').textContent='The mannequin could not load. Open it from the Wizard or a local server, not by double-clicking the file.'},true)</script>
+</body></html>

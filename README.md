@@ -28,11 +28,12 @@ src/
   css/                fonts.css (bundled fonts), prettyKit.css, shell.css
   tools/              drawingTool.html, animatedRig.html (copied from kinematics)
   assets/ json_files/ what those tools load
+  js/vendor/three/    three.js 0.170.0 (Pose Rig only)
   js/library/        storage adapters (disk via Tauri / memory) + manifest logic
   js/bridge.js        shell side of the postMessage bridge; js/oswClient.js is the tool side
   js/libraryPanel.js  Library drawer (folder setting, PNG import, browse/rename/delete)
 src-tauri/            Rust side: window commands for PrettyKit's buttons + the library file commands (library.rs)
-library/              created on first run: manifest.json + parts/, accessories/, characters/, maps/, capes/ (git-tracked)
+library/              created on first run: manifest.json + parts/, accessories/, characters/, maps/, capes/, poses/ (git-tracked)
 tests/                node tests for the library
 ```
 

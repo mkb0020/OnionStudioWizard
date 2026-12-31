@@ -311,6 +311,25 @@ test('capes: save, read back, list, and bad input is refused', async () => {
   assert.deepEqual((await lib.scan()).untracked, []);
 });
 
+test('poses: save, read back, list, remove, and bad input is refused', async () => {
+  const { storage, lib } = fresh();
+  const seen = [];
+  lib.onChange((c) => seen.push(c));
+  assert.deepEqual(await lib.listPoses(), []);
+  assert.equal(await lib.readPose('punch'), null);
+  const p = { format: 'osw-pose', version: 1, name: 'Punch', at: [0, 5, 0], joints: { chest: [4, 30, 0] } };
+  await lib.savePose('punch', p);
+  await lib.savePose('air-kick', p);
+  assert.deepEqual(await lib.listPoses(), ['air-kick', 'punch']);
+  assert.deepEqual(await lib.readPose('punch'), p);
+  assert.ok(storage.files.has('poses/punch.json'));
+  assert.deepEqual(seen[0], { kind: 'pose', id: 'punch' });
+  await lib.removePose('punch');
+  assert.deepEqual(await lib.listPoses(), ['air-kick']);
+  await assert.rejects(lib.savePose('Bad Name', {}), /BAD_POSE/);
+  await assert.rejects(lib.savePose('punch', [1]), /BAD_DATA/);
+});
+
 test('music: mixPresets round-trip keeps its camelCase name, bad names and arrays refused', async () => {
   const { storage, lib } = fresh();
   assert.equal(await lib.readMusic('mixPresets'), null);
