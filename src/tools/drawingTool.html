@@ -5,6 +5,7 @@
 <base href="../">  <!-- OSW: resolves assets/, json_files/, css/ from src/ whether run in the app or opened from src/tools/ -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <script>if(window.parent!==window)document.documentElement.classList.add('osw-embedded');  /* OSW: running inside the Wizard shell */</script>
+<script src="js/crispScale.js"></script>  <!-- enlarged exports -->
 <script src="js/oswClient.js"></script>  <!-- OSW: bridge to the shell (library save/load) -->
 <title>OSW</title>
 <link rel="stylesheet" href="css/fonts.css">  <!-- OSW: bundled Orbitron + Share Tech Mono (was Google Fonts) -->
@@ -987,8 +988,13 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
       </div>
       <div class="onion-row">
         <span class="lbl" style="width:40px">SIZE</span>
-        <input type="number" id="exSize" value="512" min="16" max="1000" step="16" list="exSizes"><span class="unit">px</span>
-        <datalist id="exSizes"><option value="64"><option value="128"><option value="256"><option value="512"><option value="1000"></datalist>
+        <input type="number" id="exSize" value="512" min="16" max="2000" step="16" list="exSizes"><span class="unit">px</span>
+        <datalist id="exSizes"><option value="64"><option value="128"><option value="256"><option value="512"><option value="1000"><option value="1920"><option value="2000"></datalist>
+        <button class="tgl" id="ex2x" style="width:auto;padding:0 10px" title="Export at twice the canvas size (tap again for 1x)">2X</button>
+      </div>
+      <div class="onion-row" id="exSharpRow" hidden>
+        <span class="lbl" style="width:40px">EDGES</span>
+        <button class="tgl on" id="exSharp" style="width:auto;flex:1" title="Sharpen each layer's edges while enlarging. Turn off for soft, painterly art">SHARPEN EDGES</button>
       </div>
       <div class="onion-row" id="exLayoutRow">
         <span class="lbl" style="width:40px">LAYOUT</span>
@@ -3345,7 +3351,30 @@ const Engine = (() => {
   }
 
   // Render a frame at a target width. Halves repeatedly first so big reductions stay smooth.
-  function exportFrame(project, frameIndex, targetW) {
+  // Bigger than the canvas + sharp: every layer is enlarged and sharpened on its own (js/crispScale.js), then stacked, so
+  // edges don't pick up the colors under them. One clip group at a time, to keep only a few big canvases alive.
+  function enlargeLayer(l, tw, th) {
+    const src = l.canvas, w = src.width, h = src.height, out = makeCanvas(tw, th), d = src.getContext('2d').getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0, i = 3; y < h; y++) for (let x = 0; x < w; x++, i += 4) if (d[i]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+    if (x1 < 0) return out;
+    out.getContext('2d').putImageData(new ImageData(CrispScale.scale(d, w, h, tw, th, CrispScale.SHARPEN, { x0, y0, x1, y1 }), tw, th), 0, 0);
+    return out;
+  }
+  function exportEnlarged(frame, tw, th) {
+    const out = makeCanvas(tw, th), oc = out.getContext('2d'), part = makeCanvas(tw, th), ls = frame.layers;
+    for (let i = 0; i < ls.length;) {
+      const group = [ls[i++]]; while (ls[i] && ls[i].clip) group.push(ls[i++]);
+      if (!group[0].visible) continue;                                 // hidden base = clipped layers hidden too
+      const big = group.filter((l, k) => !k || l.visible).map((l, k) => ({ visible: true, opacity: l.opacity, clip: k > 0, canvas: enlargeLayer(l, tw, th) }));
+      composite(part.getContext('2d'), { layers: big }); oc.drawImage(part, 0, 0);
+      big.forEach(l => { l.canvas.width = l.canvas.height = 0; });
+    }
+    part.width = part.height = 0; clipTmp = null;
+    return out;
+  }
+  function exportFrame(project, frameIndex, targetW, sharp = false) {
+    if (sharp && targetW > project.width) return exportEnlarged(project.frames[frameIndex], Math.round(targetW), Math.round(targetW * project.height / project.width));
     const full = makeCanvas(project.width, project.height);
     composite(full.getContext('2d'), project.frames[frameIndex]);
     const tw = Math.round(targetW), th = Math.round(targetW * project.height / project.width);
@@ -3370,12 +3399,15 @@ const Engine = (() => {
   }
 
   // Every frame at `size` px wide, laid out left to right, top to bottom, in frame order.
-  function exportSheet(project, size, cols) {
+  // Async so the screen can show progress: onFrame(i) is awaited before each frame.
+  async function exportSheet(project, size, cols, sharp = false, onFrame = null) {
     const n = project.frames.length, rows = Math.ceil(n / cols);
-    const first = exportFrame(project, 0, size), fw = first.width, fh = first.height;
+    if (onFrame) await onFrame(0);
+    const first = exportFrame(project, 0, size, sharp), fw = first.width, fh = first.height;
     const canvas = makeCanvas(fw * cols, fh * rows), c = canvas.getContext('2d');
     for (let i = 0; i < n; i++) {
-      const fc = i === 0 ? first : exportFrame(project, i, size);
+      if (i && onFrame) await onFrame(i);
+      const fc = i === 0 ? first : exportFrame(project, i, size, sharp);
       c.drawImage(fc, (i % cols) * fw, Math.floor(i / cols) * fh);
     }
     return { canvas, cols, rows, fw, fh };
@@ -7715,7 +7747,10 @@ const Pose = (() => {
 
   /* ---------- export ---------- */
   const MAX_SHEET = 16384;                       // browsers cap canvas size around here
-  const exSize = () => clamp(Math.round(+$('#exSize').value || 512), 16, project.width);
+  const MAX_ENLARGE = 2;                         // biggest export = this x the canvas size
+  const exSize = () => clamp(Math.round(+$('#exSize').value || 512), 16, project.width * MAX_ENLARGE);
+  let exSharp = true;                            // only matters when the export is bigger than the canvas
+  function applyExSharp(v) { exSharp = v; const b = $('#exSharp'); b.classList.toggle('on', v); b.textContent = v ? 'SHARPEN EDGES' : 'SMOOTH (NO SHARPEN)'; }
   const pad = i => String(i).padStart(Math.max(2, String(project.frames.length).length), '0');
   const toBlob = c => new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('PNG encode failed')), 'image/png'));
   function download(blob, filename) {
@@ -7787,6 +7822,8 @@ const Pose = (() => {
     $('#exLayoutRow').hidden = mode !== 'sheet';
     $('#exColsRow').hidden = !(mode === 'sheet' && $('#exLayout').value === 'grid');
     $('#exJsonRow').hidden = mode === 'frame';
+    $('#exSharpRow').hidden = size <= project.width;
+    $('#ex2x').classList.toggle('on', size === project.width * 2);
     const js = exJson && mode !== 'frame' ? ' · + timing.json' : '';
     let warn = false;
     if (mode === 'sheet') {
@@ -7803,10 +7840,13 @@ const Pose = (() => {
   }
   ['#exMode', '#exLayout'].forEach(id => $(id).addEventListener('change', e => { updateExportInfo(); e.target.blur(); }));
   ['#exSize', '#exCols'].forEach(id => $(id).addEventListener('input', updateExportInfo));
+  $('#ex2x').addEventListener('click', () => { $('#exSize').value = exSize() === project.width * 2 ? project.width : project.width * 2; updateExportInfo(); });
+  $('#exSharp').addEventListener('click', () => applyExSharp(!exSharp));
 
   $('#exportBtn').addEventListener('click', async () => {
     finishChain(); stopPlayback(); flushNudge();
-    const mode = $('#exMode').value, size = exSize(), n = project.frames.length, btn = $('#exportBtn');
+    const mode = $('#exMode').value, size = exSize(), n = project.frames.length, btn = $('#exportBtn'), sharp = exSharp && size > project.width;
+    const progress = async i => { flash(`Exporting frame ${i + 1} of ${n}...`); await new Promise(r => setTimeout(r, 30)); };   // lets the message show
     if (!(mode === 'sheet' && sheetDims().tooBig)) openExMenu(false);
     $('#exSize').value = size;
     const name = ($('#exName').value.trim() || 'sprite').replace(/[^\w-]+/g, '_');
@@ -7814,13 +7854,14 @@ const Pose = (() => {
     try {
       if (mode === 'frame') {
         const cur = project.currentFrame;
-        const path = await saveExport(await toBlob(Engine.exportFrame(project, cur, size)), `${name}_${pad(cur + 1)}.png`);
+        if (sharp) { flash('Exporting...'); await new Promise(r => setTimeout(r, 30)); }
+        const path = await saveExport(await toBlob(Engine.exportFrame(project, cur, size, sharp)), `${name}_${pad(cur + 1)}.png`);
         exDone(`Exported frame ${cur + 1}`, path);
       } else if (mode === 'seq') {
         const files = [];
         for (let i = 0; i < n; i++) {
-          flash(`Exporting frame ${i + 1} of ${n}...`);
-          const blob = await toBlob(Engine.exportFrame(project, i, size));
+          await progress(i);
+          const blob = await toBlob(Engine.exportFrame(project, i, size, sharp));
           files.push({ name: `${name}_${pad(i + 1)}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
         }
         if (exJson) files.push({ name: `${name}_timing.json`, data: new TextEncoder().encode(timingJson(name, size, { files: files.map(f => f.name) })) });
@@ -7829,7 +7870,7 @@ const Pose = (() => {
       } else {
         const d = sheetDims();
         if (d.tooBig) { flash('Sheet too big: lower the size or use a grid'); return; }
-        const { canvas } = Engine.exportSheet(project, size, d.cols);
+        const { canvas } = await Engine.exportSheet(project, size, d.cols, sharp, sharp ? progress : null);
         const sheetFile = `${name}_sheet_${size}px_${d.cols}x${d.rows}.png`;
         const path = await saveExport(await toBlob(canvas), sheetFile);
         if (exJson) await saveExport(new Blob([timingJson(name, size, { sheet: { file: sheetFile, cols: d.cols, rows: d.rows } })], { type: 'application/json' }), `${name}_timing.json`);
@@ -7933,7 +7974,7 @@ const Pose = (() => {
       sway: swManifest(),
       tile: tileManifest(),
       light: ltManifest(),
-      export: { name: $('#exName').value, size: exSize(), mode: $('#exMode').value, layout: $('#exLayout').value, cols: +$('#exCols').value || 4, timingJson: exJson },
+      export: { name: $('#exName').value, size: exSize(), mode: $('#exMode').value, layout: $('#exLayout').value, cols: +$('#exCols').value || 4, timingJson: exJson, sharpen: exSharp },
       frames: snap.map(s => ({
         hold: s.frame.hold, activeLayer: Math.min(s.frame.activeLayer, s.layers.length - 1),
         layers: s.layers.map(l => ({ name: l.name, visible: l.visible, opacity: Math.round(l.opacity * 1000) / 1000, locked: l.locked, onion: l.onion, clip: !!l.clip, file: fileOf(l) }))
@@ -8019,11 +8060,11 @@ const Pose = (() => {
     const ex = m.export;
     if (ex && typeof ex === 'object') {
       if (typeof ex.name === 'string') $('#exName').value = ex.name.slice(0, 32);
-      if (isFinite(+ex.size)) $('#exSize').value = clamp(Math.round(+ex.size), 16, project.width);
+      if (isFinite(+ex.size)) $('#exSize').value = clamp(Math.round(+ex.size), 16, project.width * MAX_ENLARGE);
       if (['sheet', 'seq', 'frame'].includes(ex.mode)) $('#exMode').value = ex.mode;
       if (['row', 'col', 'grid'].includes(ex.layout)) $('#exLayout').value = ex.layout;
       if (isFinite(+ex.cols)) $('#exCols').value = clamp(Math.round(+ex.cols), 1, 64);
-      applyExJson(ex.timingJson !== false);
+      applyExJson(ex.timingJson !== false); applyExSharp(ex.sharpen !== false);
     }
     setFps(fps);
     proj.handle = handle; proj.name = cleanName(name) || 'untitled';
