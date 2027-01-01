@@ -5,6 +5,7 @@
 <base href="../">  <!-- OSW: resolves assets/, json_files/, css/ from src/ whether run in the app or opened from src/tools/ -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <script>if(window.parent!==window)document.documentElement.classList.add('osw-embedded');  /* OSW: running inside the Wizard shell */</script>
+<script src="js/cleanEdges.js"></script>  <!-- CLEAN menu: specks + smooth edges -->
 <script src="js/crispScale.js"></script>  <!-- enlarged exports -->
 <script src="js/oswClient.js"></script>  <!-- OSW: bridge to the shell (library save/load) -->
 <title>OSW</title>
@@ -112,7 +113,7 @@ header .tb.hb svg{width:16px;height:16px}
 #world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 #world>*{position:absolute;left:0;top:0;width:1000px;height:1000px}
 #paper{background:#fff;box-shadow:0 0 0 1px var(--acc2),0 0 40px #830cde44,0 0 90px #00ffff22}
-#view,#overlay,#onion,#ruler,#guide,#bendPrev,#posePrev,#sqPrev,#jtPrev,#swPrev,#ltPrev{pointer-events:none}
+#view,#overlay,#onion,#ruler,#guide,#bendPrev,#posePrev,#sqPrev,#jtPrev,#swPrev,#ltPrev,#cleanPrev{pointer-events:none}
 #ruler[hidden]{display:none}
 /* tile mode grid: plain DOM over the canvases (no pixels, never exported) */
 #tileGrid{pointer-events:none;overflow:hidden;--cs:250px;
@@ -357,6 +358,7 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
     <button class="hbtn" id="fileMenuBtn">FILE &#9662;</button>
     <button class="hbtn" id="exportMenuBtn">EXPORT &#9662;</button>
     <button class="hbtn" id="layerMenuBtn">LAYER &#9662;</button>
+    <button class="hbtn" id="cleanMenuBtn">CLEAN &#9662;</button>
     <button class="hbtn" id="partsMenuBtn">PARTS &#9662;</button>
     <button class="hbtn active" id="touchAssist">TOUCH ASSIST</button>
     <span class="hsep"></span>
@@ -951,6 +953,7 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
       <canvas id="jtPrev" width="1000" height="1000"></canvas>
       <canvas id="swPrev" width="1000" height="1000"></canvas>
       <canvas id="ltPrev" width="1000" height="1000"></canvas>
+      <canvas id="cleanPrev" width="1000" height="1000"></canvas>
       <canvas id="overlay" width="1000" height="1000"></canvas>
       <div id="tileGrid" hidden><div id="tileSel" hidden></div></div>
     </div>
@@ -1063,6 +1066,44 @@ html.osw-embedded #app{grid-template-rows:30px 1fr var(--sh);grid-template-areas
         <div class="onion-row"><span class="lbl4">CHAR</span><input type="text" id="pmChar" class="libtxt" maxlength="40" value="nova">
           <button class="btn sm" id="pmSheetBtn" title="Slice the 14-frame sheet into library parts and the full right-facing view">SLICE INTO LIBRARY</button></div>
         <p class="note">Saves each part cropped, with its position on the 1000&times;1000 canvas, so it lands where it was drawn. Running it again overwrites the same items.</p>
+      </div>
+  </div>
+
+  <div id="cleanMenu" class="popmenu" hidden>
+      <h2>Stray pixels <span class="sub">active layer</span></h2>
+      <div class="onion-row" title="Islands of paint up to this many pixels count as strays">
+        <span class="lbl" style="width:40px">SIZE</span>
+        <input type="range" id="clSize" min="1" max="150" value="12" step="1" style="flex:1;min-width:0"><output id="clSizeOut" style="font-family:var(--mono);font-size:11px;color:var(--cy);min-width:38px;text-align:right">12 px</output>
+      </div>
+      <div class="onion-row" title="Islands that are never more opaque than this count as strays too, however big they are">
+        <span class="lbl" style="width:40px">FAINT</span>
+        <input type="range" id="clFaint" min="0" max="40" value="5" step="1" style="flex:1;min-width:0"><output id="clFaintOut" style="font-family:var(--mono);font-size:11px;color:var(--cy);min-width:38px;text-align:right">5%</output>
+      </div>
+      <div class="onion-row">
+        <span class="lbl" style="width:40px">VIEW</span>
+        <button class="tgl on" id="clXray" style="width:auto;flex:1" title="Shows everything painted on this layer as solid white on dark, even the faintest pixels">X-RAY</button>
+      </div>
+      <button class="btn" id="clGo" style="width:100%">ERASE STRAYS</button>
+      <p class="note" id="clInfo" style="margin-top:6px"></p>
+      <div class="libhr"></div>
+      <h2>Smooth edges <span class="sub">active layer</span></h2>
+      <div class="onion-row" title="Higher irons out longer bumps">
+        <span class="lbl" style="width:40px">AMOUNT</span>
+        <input type="range" id="clAmt" min="0" max="10" value="0" step="0.5" style="flex:1;min-width:0"><output id="clAmtOut" style="font-family:var(--mono);font-size:11px;color:var(--cy);min-width:38px;text-align:right">off</output>
+      </div>
+      <div class="onion-row">
+        <span class="lbl" style="width:40px">CORNERS</span>
+        <button class="tgl on" id="clCorners" style="width:auto;flex:1" title="Keep sharp points sharp, or round them off too">KEEP SHARP</button>
+      </div>
+      <div class="onion-row">
+        <span class="lbl" style="width:40px"></span>
+        <button class="btn sm" id="clApply" style="flex:1">APPLY</button>
+        <button class="btn sm" id="clReset" style="flex:1">RESET</button>
+      </div>
+      <p class="note">Smooths the outline of the paint. Colors inside the shape and soft brush edges don't change.</p>
+      <div class="onion-row" style="margin-bottom:0">
+        <span class="lbl" style="width:40px">ON</span>
+        <button class="tgl" id="clAll" style="width:auto;flex:1">THIS FRAME</button>
       </div>
   </div>
 
@@ -1828,6 +1869,35 @@ const Engine = (() => {
     }
   }
 
+
+  // Any whole-layer pixel filter: fn(ImageData, layer) -> new pixel array. preview(fn) shows it on the current layer without
+  // touching history, cancel() puts the pixels back, commit(label, fn) runs it on every target layer as one undo step
+  // (only the tiles that changed are stored). Returns how many layers changed.
+  class LayerFilter {
+    constructor(project, allFrames) {
+      this.p = project; this.r = project.region() || { x: 0, y: 0, w: project.width, h: project.height };   // tile mode: only the selected cell
+      this.layers = project.targetLayers(allFrames); this.cur = project.layer; this.frame = project.frame;
+      this.base = this._get(this.cur); this.shown = false;
+    }
+    _get(l) { const r = this.r; return l.ctx.getImageData(r.x, r.y, r.w, r.h); }
+    _run(im, l, fn) { return new ImageData(fn(im, l), im.width, im.height); }
+    preview(fn) { this.cur.ctx.putImageData(this._run(this.base, this.cur, fn), this.r.x, this.r.y); this.shown = true; }
+    cancel() { if (this.shown) { this.cur.ctx.putImageData(this.base, this.r.x, this.r.y); this.shown = false; } }
+    async commit(label, fn, onLayer = null) {
+      this.cancel(); const p = this.p, done = [];
+      for (let i = 0; i < this.layers.length; i++) {
+        if (onLayer) await onLayer(i, this.layers.length);
+        const l = this.layers[i], before = l === this.cur ? this.base : this._get(l), after = this._run(before, l, fn), tiles = changedTiles(before, after, this.r.x, this.r.y);
+        if (tiles.length) done.push({ l, tiles });
+      }
+      if (!done.length) return 0;
+      const put = k => done.forEach(o => o.tiles.forEach(t => o.l.ctx.putImageData(t[k], t.x, t.y))), layers = done.map(o => o.l);
+      put('after'); p.dirty = true; layers.forEach(l => l.ver++);
+      p.history.push({ label, frame: this.frame, layer: this.cur, touched: layers, thumbsAll: layers.length > 1 || layers[0] !== this.cur,
+        bytes: done.reduce((s, o) => s + o.tiles.reduce((q, t) => q + t.before.data.length * 2, 0), 0), undo: () => put('before'), redo: () => put('after') });
+      return done.length;
+    }
+  }
 
   // Whole-layer move by whole pixels. set(dx, dy) re-renders from the pixels as they were when the
   // shift began, so dragging off the edge and back loses nothing; commit() records one undo step.
@@ -3502,7 +3572,7 @@ const Engine = (() => {
     };
   }
 
-  return { compositeStroke, MAX_HOLD, Layer, Frame, readZip, Project, PixelEdit, LayerShift, LayerAdjust, adjustBrightness, drawFitted, StrokeDrawer, BlurDrawer, WrinkleDrawer, TextureDrawer, EdgeDrawer, CrackDrawer, StoneCrackDrawer, drawDot, drawSegment, drawShape, tidyStroke, composite, setLayerView, floodMask, dilateMask, bucketFill, renderThumb, renderLayerThumb, renderOnion, exportFrame, exportSheet, sheetLayout, makeZip };
+  return { compositeStroke, MAX_HOLD, Layer, Frame, readZip, Project, PixelEdit, LayerShift, LayerAdjust, LayerFilter, adjustBrightness, drawFitted, StrokeDrawer, BlurDrawer, WrinkleDrawer, TextureDrawer, EdgeDrawer, CrackDrawer, StoneCrackDrawer, drawDot, drawSegment, drawShape, tidyStroke, composite, setLayerView, floodMask, dilateMask, bucketFill, renderThumb, renderLayerThumb, renderOnion, exportFrame, exportSheet, sheetLayout, makeZip };
 })();
 
 
@@ -4150,10 +4220,12 @@ const Pose = (() => {
 
   /* ---------- rendering ---------- */
   let raf = 0;
+  const clean = { open: false, xray: true, corners: true, filter: null, found: null, layer: null, sig: '', timer: 0, busy: false, panning: false };   // CLEAN menu state
   function requestRender() {
     if (raf) return;
     raf = requestAnimationFrame(() => { raf = 0;
       if (stroke) Engine.compositeStroke(vctx, project.frame, stroke.edit.layer, stroke.edit); else Engine.composite(vctx, project.frame, false, true);
+      if (clean.open) cleanSync();
       mirrorPop(); if (!playing && !stroke) scheduleThumb();       // the thumbnails catch up when the stroke ends
     });
   }
@@ -6331,6 +6403,7 @@ const Pose = (() => {
     updateCursorSize();
     updateStatus();
     requestGuide();
+    if (clean.open && !clean.filter) requestRender();   // the rings keep their size on screen
   }
   function zoomAt(sx, sy, factor) {
     const z = clamp(state.zoom * factor, 0.1, 16);
@@ -6441,6 +6514,7 @@ const Pose = (() => {
   let adjust = null;
   function resetBrightUI() { $('#brightAmt').value = 0; $('#brightOut').textContent = '0'; }
   function cancelAdjust() {
+    if (!clean.panning) cleanCancel();
     if (!adjust) return;
     adjust.cancel(); adjust = null; resetBrightUI(); requestRender();
   }
@@ -6461,6 +6535,111 @@ const Pose = (() => {
     resetBrightUI(); requestRender(); updateStatus();
   });
   $('#brightReset').addEventListener('click', cancelAdjust);
+
+  /* ---------- CLEAN menu: erase stray pixels, smooth edges (the math is in js/cleanEdges.js) ----------
+     While the menu is open the strays on the active layer are ringed in pink. X-RAY covers the canvas and shows every painted
+     pixel of the layer in white, so faint ones and ones that match the paper show up. Tapping a ringed speck keeps it. The menu
+     stays open while you zoom, pan or tap on the canvas. Smoothing previews live on the layer itself and needs APPLY. */
+  const cleanEl = $('#cleanPrev'), cleanCtx = cleanEl.getContext('2d');
+  const cleanKept = new WeakMap();                     // layer -> [{x, y}] one pixel of every speck you chose to keep
+  const cleanOpts = () => ({ size: +$('#clSize').value, faint: +$('#clFaint').value / 100 });
+  const smoothOpts = () => ({ amount: +$('#clAmt').value, corners: clean.corners });
+  const cleanRegion = () => project.region() || { x: 0, y: 0, w: project.width, h: project.height };
+  const isKept = (found, r, layer) => {
+    const ids = new Set((cleanKept.get(layer) || []).filter(q => q.x >= r.x && q.y >= r.y && q.x < r.x + r.w && q.y < r.y + r.h).map(q => found.label[(q.y - r.y) * r.w + q.x - r.x]));
+    return sp => ids.has(sp.id);
+  };
+  function cleanSync(force) {
+    const l = project.layer, r = cleanRegion(), o = cleanOpts(), smoothing = !!clean.filter;
+    const sig = [l.id, project.currentFrame, l.ver, r.x, r.y, r.w, o.size, o.faint, clean.xray, smoothing, state.zoom.toFixed(3)].join();
+    if (!force && sig === clean.sig && clean.layer === l) return;
+    clean.sig = sig; clean.layer = l; cleanCtx.clearRect(0, 0, FRAME, FRAME); clean.found = null;
+    $('#clGo').disabled = smoothing;
+    if (smoothing) { $('#clInfo').textContent = 'APPLY or RESET the smoothing to see strays again.'; return; }
+    const d = l.ctx.getImageData(r.x, r.y, r.w, r.h).data, found = clean.found = CleanEdges.findSpecks(d, r.w, r.h, o), kept = isKept(found, r, l);
+    const ids = new Map(found.list.map(sp => [sp.id, kept(sp)])), im = cleanCtx.createImageData(r.w, r.h), px = new Uint32Array(im.data.buffer);
+    for (let i = 0; i < px.length; i++) {                                 // colors are 0xAABBGGRR
+      const k = ids.get(found.label[i]);
+      if (k === false) px[i] = 0xffb469ff; else if (clean.xray) px[i] = found.label[i] ? 0xffede2db : 0xf01f0010;
+    }
+    cleanCtx.putImageData(im, r.x, r.y);
+    const z = state.zoom, ring = Math.max(3, 9 / z);
+    for (const sp of found.list) {
+      const keep = ids.get(sp.id), x = r.x + (sp.x0 + sp.x1 + 1) / 2, y = r.y + (sp.y0 + sp.y1 + 1) / 2, R = Math.hypot(sp.x1 - sp.x0, sp.y1 - sp.y0) / 2 + ring;
+      for (const [w, c] of [[4, '#170032'], [2, keep ? '#67FEBD' : '#ff69b4']]) { cleanCtx.lineWidth = w / z; cleanCtx.strokeStyle = c; cleanCtx.beginPath(); cleanCtx.arc(x, y, R, 0, Math.PI * 2); cleanCtx.stroke(); }
+    }
+    const n = [...ids.values()].filter(k => !k).length, keptN = ids.size - n;
+    $('#clGo').textContent = n ? `ERASE ${n} STRAY${n > 1 ? 'S' : ''}` : 'ERASE STRAYS';
+    $('#clInfo').textContent = (n ? 'Ringed in pink. Tap one on the canvas to keep it.' : 'No strays on this layer' + (xfAll ? ' in this frame.' : '.')) + (keptN ? ` Keeping ${keptN}.` : '');
+  }
+  function cleanOpen(open) {
+    if (open === clean.open) return;
+    clean.open = open; cleanCancel(); clean.sig = '';
+    if (open) cleanSync(true); else { cleanCtx.clearRect(0, 0, FRAME, FRAME); clean.found = null; }
+  }
+  function cleanCancel() {
+    clearTimeout(clean.timer);
+    if (clean.filter) { clean.filter.cancel(); clean.filter = null; requestRender(); }
+    $('#clAmt').value = 0; $('#clAmtOut').textContent = 'off';
+  }
+  function cleanTap(p) {                               // keep / un-keep the speck under the pen
+    const f = clean.found, r = cleanRegion(); if (!f) return;
+    const slop = Math.max(4, 14 / state.zoom); let best = null, bd = Infinity;
+    for (const sp of f.list) {
+      const dx = Math.max(r.x + sp.x0 - p.x, 0, p.x - r.x - sp.x1 - 1), dy = Math.max(r.y + sp.y0 - p.y, 0, p.y - r.y - sp.y1 - 1), dd = Math.hypot(dx, dy);
+      if (dd < bd) { bd = dd; best = sp; }
+    }
+    if (!best || bd > slop) return;
+    const l = project.layer, list = cleanKept.get(l) || [], idAt = q => f.label[(q.y - r.y) * r.w + q.x - r.x], i = f.label.indexOf(best.id);
+    const rest = list.filter(q => !(q.x >= r.x && q.y >= r.y && q.x < r.x + r.w && q.y < r.y + r.h && idAt(q) === best.id));
+    if (rest.length === list.length) rest.push({ x: r.x + i % r.w, y: r.y + Math.floor(i / r.w) });
+    cleanKept.set(l, rest); cleanSync(true);
+  }
+  const cleanWhy = () => stroke || shape || drag || clean.busy ? 'busy' : project.layer.locked ? project.layer.name + ' is locked: unlock it to clean it' : '';
+  async function cleanRun(label, flt, fn, msg) {       // one undo step on this frame or on all frames
+    clean.busy = true; $('#clGo').disabled = $('#clApply').disabled = true;
+    try {
+      const n = await flt.commit(label, fn, flt.layers.length > 1 ? async (i, k) => { flash(`Cleaning frame ${i + 1} of ${k}...`); await new Promise(r => setTimeout(r, 20)); } : null);
+      if (flt.layers.length > 1) project.frames.forEach((_, i) => drawThumb(i));
+      flash(msg(n));
+    } catch (err) { flash('Could not clean the layer: ' + err.message); }
+    finally { clean.busy = false; $('#clGo').disabled = $('#clApply').disabled = false; clean.sig = ''; requestRender(); updateStatus(); }
+  }
+  $('#clGo').addEventListener('click', () => {
+    const why = cleanWhy(); if (why) { if (why !== 'busy') flash(why); return; }
+    stopPlayback(); const o = cleanOpts(), flt = new Engine.LayerFilter(project, xfAll), r = flt.r; let gone = 0;
+    cleanRun('Erase strays', flt, (im, l) => {
+      const d = new Uint8ClampedArray(im.data), f = CleanEdges.findSpecks(d, im.width, im.height, o); gone += CleanEdges.removeSpecks(d, f, isKept(f, r, l)); return d;
+    }, n => gone ? `Erased ${gone} stray${gone > 1 ? 's' : ''}` + (n > 1 ? ` in ${n} frames` : '') : 'No strays to erase');
+  });
+  function smoothPreview() {
+    const a = +$('#clAmt').value; $('#clAmtOut').textContent = a ? a : 'off';
+    clearTimeout(clean.timer); if (!a) { cleanCancel(); return; }
+    const why = cleanWhy(); if (why) { if (why !== 'busy') flash(why); cleanCancel(); return; }
+    clean.timer = setTimeout(() => {                     // wait for the slider to settle: one pass takes a fraction of a second
+      stopPlayback(); if (!clean.filter) clean.filter = new Engine.LayerFilter(project, xfAll);
+      clean.filter.preview(im => CleanEdges.smoothEdges(im.data, im.width, im.height, smoothOpts())); requestRender();
+    }, 90);
+  }
+  $('#clAmt').addEventListener('input', smoothPreview);
+  $('#clApply').addEventListener('click', () => {
+    clearTimeout(clean.timer); const o = smoothOpts(), why = cleanWhy(); if (!o.amount || why) { if (why && why !== 'busy') flash(why); else if (!o.amount) flash('Raise AMOUNT first'); return; }
+    const flt = clean.filter || new Engine.LayerFilter(project, xfAll); flt.cancel(); clean.filter = null; cleanCancel();
+    cleanRun('Smooth edges', flt, im => CleanEdges.smoothEdges(im.data, im.width, im.height, o), n => n > 1 ? `Smoothed edges in ${n} frames` : n ? 'Smoothed edges' : 'Nothing to smooth');
+  });
+  $('#clReset').addEventListener('click', cleanCancel);
+  $('#clCorners').addEventListener('click', () => { clean.corners = !clean.corners; $('#clCorners').classList.toggle('on', clean.corners); $('#clCorners').textContent = clean.corners ? 'KEEP SHARP' : 'ROUND THEM'; if (+$('#clAmt').value) smoothPreview(); });
+  $('#clXray').addEventListener('click', () => { clean.xray = !clean.xray; $('#clXray').classList.toggle('on', clean.xray); cleanSync(); });
+  $('#clSize').addEventListener('input', e => { $('#clSizeOut').textContent = e.target.value + ' px'; cleanSync(); });
+  $('#clFaint').addEventListener('input', e => { $('#clFaintOut').textContent = e.target.value + '%'; cleanSync(); });
+  $('#clAll').addEventListener('click', () => $('#xfAll').click());
+  // Canvas presses while the menu is open: pan as usual, tap a speck to keep it, and never draw by accident.
+  document.addEventListener('pointerdown', e => {
+    clean.panning = false;
+    if (!clean.open || !stage.contains(e.target) || e.pointerType === 'touch') return;
+    if (e.button === 1 || state.space || state.tool === 'hand') { clean.panning = true; setTimeout(() => { clean.panning = false; }, 0); return; }
+    e.stopImmediatePropagation(); e.preventDefault(); if (e.button === 0) cleanTap(toCanvas(e));
+  }, true);
 
   /* ---------- move layer ---------- */
   function afterMove(sh) {
@@ -7451,6 +7630,7 @@ const Pose = (() => {
   function syncApplyTo() {
     $('#xfAll').classList.toggle('on', xfAll);
     $('#xfAll').textContent = xfAll ? 'ALL FRAMES' : 'THIS FRAME';
+    $('#clAll').classList.toggle('on', xfAll); $('#clAll').textContent = $('#xfAll').textContent;
     const lb = $('#layerMenuBtn'); lb.classList.toggle('all', xfAll);
     lb.innerHTML = (xfAll ? 'LAYER &middot; ALL' : 'LAYER') + ' &#9662;';
     $('[data-tool="move"]').classList.toggle('allf', xfAll);
@@ -8627,6 +8807,7 @@ const Pose = (() => {
   const MENUS = {
     ex: { el: $('#exMenu'), btn: $('#exportMenuBtn') },
     layer: { el: $('#layerMenu'), btn: $('#layerMenuBtn') },
+    clean: { el: $('#cleanMenu'), btn: $('#cleanMenuBtn') },
     parts: { el: $('#partsMenu'), btn: $('#partsMenuBtn') },
     file: { el: $('#fileMenu'), btn: $('#fileMenuBtn') }
   };
@@ -8635,6 +8816,7 @@ const Pose = (() => {
       const on = open && n === name;
       m.el.hidden = !on; m.btn.classList.toggle('active', on);
     }
+    cleanOpen(open && name === 'clean');
     if (!open) return;
     const m = MENUS[name], r = m.btn.getBoundingClientRect();
     m.el.style.left = Math.max(4, Math.min(r.left, window.innerWidth - m.el.offsetWidth - 4)) + 'px';
@@ -8650,7 +8832,7 @@ const Pose = (() => {
   }
   document.addEventListener('pointerdown', e => {
     const m = Object.values(MENUS).find(x => !x.el.hidden);
-    if (m && !m.el.contains(e.target) && !m.btn.contains(e.target)) closeMenus();
+    if (m && !m.el.contains(e.target) && !m.btn.contains(e.target) && !clean.panning) closeMenus();
   }, true);
 
   /* ---------- init ---------- */
